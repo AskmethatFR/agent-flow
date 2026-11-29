@@ -8,10 +8,9 @@ import { replaceAtomically } from '../shared/atomic-write'
 import {
   attempt,
   codeOf,
-  isConfinableWorktree,
+  locateAgentFlow,
   readPlan,
   refusalFor,
-  resolveWorktree,
 } from '../shared/confinement'
 import type { Rejected } from '../shared/confinement'
 import { defaultLockPolicy, lockFileName, withLock } from '../shared/plan-lock'
@@ -68,13 +67,9 @@ const readModifyWrite = (io: PlanWriterIo, directory: string, transform: Transfo
 }
 
 const confine = (worktree: string): string | ValidationResult => {
-  if (!isConfinableWorktree(worktree)) {
-    return refuse('worktree must be an absolute path without . or .. segments')
-  }
-  const realWorktree = resolveWorktree(worktree, refuse)
-  if (typeof realWorktree !== 'string') return realWorktree
-  const directory = join(realWorktree, '.agent-flow')
-  return inspectDirectory(directory) ?? directory
+  const located = locateAgentFlow(worktree, refuse)
+  if (!('directory' in located)) return located
+  return inspectDirectory(located.directory) ?? located.directory
 }
 
 const isTransform = (prepared: Transform | Rejected): prepared is Transform => typeof prepared === 'function'

@@ -70,16 +70,22 @@ export const inspectAgentFlowDirectory = (directory: string, refuse: Refuse): Re
 
 export type Confined = { readonly realWorktree: string; readonly directory: string }
 
-// The paths derive from the worktree realpath, and .agent-flow must be a real directory
-// (docs/technical/decisions/plan-writer-confinement.md:86). Shared by the decision and fact writers.
-export const confineAgentFlow = (worktree: string, refuse: Refuse): Confined | Rejected => {
+// The paths derive from the worktree realpath (docs/technical/decisions/plan-writer-confinement.md:86).
+// Shared by every writer, which then inspects .agent-flow in its own way.
+export const locateAgentFlow = (worktree: string, refuse: Refuse): Confined | Rejected => {
   if (!isConfinableWorktree(worktree)) {
     return refuse('worktree must be an absolute path without . or .. segments')
   }
   const realWorktree = resolveWorktree(worktree, refuse)
   if (typeof realWorktree !== 'string') return realWorktree
-  const directory = join(realWorktree, '.agent-flow')
-  return inspectAgentFlowDirectory(directory, refuse) ?? { realWorktree, directory }
+  return { realWorktree, directory: join(realWorktree, '.agent-flow') }
+}
+
+// .agent-flow must be a real directory. Shared by the decision, fact and contract writers.
+export const confineAgentFlow = (worktree: string, refuse: Refuse): Confined | Rejected => {
+  const located = locateAgentFlow(worktree, refuse)
+  if (!('directory' in located)) return located
+  return inspectAgentFlowDirectory(located.directory, refuse) ?? located
 }
 
 export const confirmAgentFlowDirectory = (directory: string, refuse: Refuse): Rejected | undefined => {
