@@ -85,6 +85,7 @@ export function createRunRegistry(io: AppendIo): Registry {
       const marks = marksOf(file.text)
       if (marks === undefined) return refuse('holds a line that is not a run mark')
       if (timeOf(marks, run, 'start') === undefined) return refuse('has no start for this run')
+      if (marks.filter((mark) => mark.run === run && 'end' in mark).length > 1) return refuse('has already ended')
       return overlapsAnother(marks, run, end.getTime()) ? refuse('overlaps another vitest run') : undefined
     },
   }

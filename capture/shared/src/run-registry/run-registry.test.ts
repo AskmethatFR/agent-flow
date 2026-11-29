@@ -119,6 +119,13 @@ describe('the run registry', () => {
     expect(overlapOf(home, worktree, 'toolu_01', at(5))).toEqual(refuse('has no start for this run'))
   })
 
+  it('refuses a run that has already ended, at its second end', () => {
+    markStart(home, worktree, 'toolu_01', at(0))
+    markEnd(home, worktree, 'toolu_01', at(5))
+    markEnd(home, worktree, 'toolu_01', at(6))
+    expect(overlapOf(home, worktree, 'toolu_01', at(6))).toEqual(refuse('has already ended'))
+  })
+
   it('reads the first start of this run', () => {
     markStart(home, worktree, 'toolu_02', at(50))
     markEnd(home, worktree, 'toolu_02', at(200))

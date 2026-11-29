@@ -36,10 +36,10 @@ export const codeOf = (error: unknown): unknown => (error as NodeJS.ErrnoExcepti
 const hasDotSegment = (path: string): boolean =>
   path.split('/').some((segment) => segment === '.' || segment === '..')
 
-export const isConfinableWorktree = (worktree: unknown): worktree is string =>
+const isConfinableWorktree = (worktree: unknown): worktree is string =>
   typeof worktree === 'string' && isAbsolute(worktree) && !hasDotSegment(worktree)
 
-export const resolveWorktree = (worktree: string, refuse: Refuse): string | Rejected => {
+const resolveWorktree =(worktree: string, refuse: Refuse): string | Rejected => {
   try {
     return realpathSync(worktree)
   } catch {

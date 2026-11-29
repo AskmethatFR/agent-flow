@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { type SpawnSyncReturns, spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   existsSync,
   mkdirSync,
@@ -202,7 +202,8 @@ const spawnHook = (
     agent_type: agentType,
     tool_name: 'Bash',
     tool_input: { command, description: 'Run vitest' },
-    tool_use_id: 'toolu_01',
+    // Each run has its own id: a second end of one run leaves no line.
+    tool_use_id: `toolu_${randomUUID()}`,
   }
   // A run ends only if it was started: the host sends its PreToolUse first (S18).
   spawnEvent(world, { hook_event_name: 'PreToolUse', ...run })

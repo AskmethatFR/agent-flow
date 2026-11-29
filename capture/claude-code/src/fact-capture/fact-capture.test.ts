@@ -201,10 +201,17 @@ describe('captureFact', () => {
     expect(existsSync(factsPath)).toBe(false)
   })
 
+  // A run ends once: before a second end in one test, the registry is cleared and the run started again.
+  const startAgain = () => {
+    rmSync(join(home, '.local'), { recursive: true })
+    captureFact(starting('toolu_01'), worktree, () => new Date(end.getTime() - 60_000))
+  }
+
   it('appends one fact when the cwd or the project directory is a link that resolves to the worktree root', () => {
     const link = join(root, 'link')
     symlinkSync(worktree, link)
     expect(captureFact(passing({ cwd: link }), worktree, now)).toEqual({ accepted: true })
+    startAgain()
     expect(captureFact(passing({ cwd: worktree }), link, now)).toEqual({ accepted: true })
   })
 
@@ -227,6 +234,7 @@ describe('captureFact', () => {
     const endAt = (duration: number) => () => new Date(Math.floor(Math.min(mtimeMs, ctimeMs)) + duration)
     expect(captureFact(passing({ duration_ms: 4999 }), worktree, endAt(5000))).toEqual(stale)
     expect(existsSync(factsPath)).toBe(false)
+    startAgain()
     expect(captureFact(passing({ duration_ms: 5000 }), worktree, endAt(5000))).toEqual({ accepted: true })
   })
 
@@ -365,6 +373,16 @@ describe('captureFact with the run registry', () => {
     captureFact(starting('toolu_01'), worktree, at(-60_000))
     expect(captureFact(ending('toolu_01'), worktree, now)).toEqual({ accepted: true })
     expect(JSON.parse(readFileSync(factsPath, 'utf8'))).toMatchObject({ step: '7', passed: 8, total: 9 })
+  })
+
+  it('writes no second line for a second end of a run that already ended', () => {
+    captureFact(starting('toolu_01'), worktree, at(-60_000))
+    expect(captureFact(ending('toolu_01'), worktree, now)).toEqual({ accepted: true })
+    expect(captureFact(ending('toolu_01'), worktree, now)).toEqual({
+      accepted: false,
+      errors: [{ file: 'runs.jsonl', location: null, field: null, message: 'has already ended' }],
+    })
+    expect(readFileSync(factsPath, 'utf8').split('\n').filter((line) => line !== '')).toHaveLength(1)
   })
 
   it('writes no line while another run of the worktree has a start and no end', () => {
