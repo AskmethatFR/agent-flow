@@ -84,6 +84,17 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true })
 })
 
+// Agent types that name no role: the only-step and the several-steps tests both run over this table.
+const roleLessAgentTypes: [string, unknown][] = [
+  ['another prefix', 'other:qa'],
+  ['the prefix twice', 'agentic-team:agentic-team:qa'],
+  ['an agent name that is no role id', 'general-purpose'],
+  ['the bare prefix', 'agentic-team:'],
+  ['an empty agent type', ''],
+  ['no agent type (the main session)', undefined],
+  ['a non-string agent type', 42],
+]
+
 describe('appendFact', () => {
   it('appends the counts of the vitest report on the step of the host-observed role', () => {
     expect(appendFact(worktree, { agentType: 'qa', at })).toEqual({ accepted: true })
@@ -111,15 +122,7 @@ describe('appendFact', () => {
     expect(JSON.parse(readFileSync(factsPath, 'utf8'))).toMatchObject({ step: '1', role: 'dev-a', roleFrom: 'host' })
   })
 
-  it.each([
-    ['another prefix', 'other:qa'],
-    ['the prefix twice', 'agentic-team:agentic-team:qa'],
-    ['an agent name that is no role id', 'general-purpose'],
-    ['the bare prefix', 'agentic-team:'],
-    ['an empty agent type', ''],
-    ['no agent type (the main session)', undefined],
-    ['a non-string agent type', 42],
-  ])('marks the line only-step with no role for %s when one step alone is in progress', (_label, agentType) => {
+  it.each(roleLessAgentTypes)('marks the line only-step with no role for %s when one step alone is in progress', (_label, agentType) => {
     writeFileSync(join(agentFlow, 'plan.json'), planWith([stepOf('1', 'qa', 'in_progress')]))
     expect(appendFact(worktree, { agentType, at })).toEqual({ accepted: true })
     expect(readFileSync(factsPath, 'utf8')).toBe(
@@ -127,11 +130,7 @@ describe('appendFact', () => {
     )
   })
 
-  it.each([
-    ['another prefix', 'other:qa'],
-    ['no agent type (the main session)', undefined],
-    ['a non-string agent type', 42],
-  ])('writes nothing for %s when several steps are in progress', (_label, agentType) => {
+  it.each(roleLessAgentTypes)('writes nothing for %s when several steps are in progress', (_label, agentType) => {
     expect(appendFact(worktree, { agentType, at })).toEqual({
       accepted: false,
       errors: [{ file: 'verified-facts.jsonl', location: null, field: 'role', message: 'has no step in progress' }],
