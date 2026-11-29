@@ -92,11 +92,11 @@ const repo = fileURLToPath(new URL('../../', import.meta.url))
 const factHook = join(repo, 'capture/claude-code/src/fact-capture/hook.ts')
 const factsPathOf = (world: FactCaptureWorld): string => join(world.worktree, '.agent-flow', 'verified-facts.jsonl')
 
-Given('a plan whose step {string} is in progress for the role {word}', function (this: FactCaptureWorld, id: string, role: string): void {
-  this.root = realpathSync(mkdtempSync(join(tmpdir(), 'fact-capture-')))
-  this.worktree = join(this.root, 'worktree')
-  mkdirSync(join(this.worktree, '.agent-flow'), { recursive: true })
-  const step = {
+const planWithStepsInProgress = (world: FactCaptureWorld, inProgress: readonly (readonly [id: string, role: string])[]): void => {
+  world.root = realpathSync(mkdtempSync(join(tmpdir(), 'fact-capture-')))
+  world.worktree = join(world.root, 'worktree')
+  mkdirSync(join(world.worktree, '.agent-flow'), { recursive: true })
+  const steps = inProgress.map(([id, role]) => ({
     id,
     title: `${role}: work on the slice`,
     role,
@@ -104,12 +104,26 @@ Given('a plan whose step {string} is in progress for the role {word}', function 
     origin: 'planned',
     startedAt: '2026-11-23T11:00:00.000Z',
     endedAt: null,
-  }
+  }))
   writeFileSync(
-    join(this.worktree, '.agent-flow', 'plan.json'),
-    JSON.stringify({ issue: '#128', title: 'Vitest fact capture', steps: [step] }),
+    join(world.worktree, '.agent-flow', 'plan.json'),
+    JSON.stringify({ issue: '#128', title: 'Vitest fact capture', steps }),
   )
+}
+
+Given('a plan whose step {string} is in progress for the role {word}', function (this: FactCaptureWorld, id: string, role: string): void {
+  planWithStepsInProgress(this, [[id, role]])
 })
+
+Given(
+  'a plan whose steps {string} for the role {word} and {string} for the role {word} are in progress',
+  function (this: FactCaptureWorld, firstId: string, firstRole: string, secondId: string, secondRole: string): void {
+    planWithStepsInProgress(this, [
+      [firstId, firstRole],
+      [secondId, secondRole],
+    ])
+  },
+)
 
 // The host delivers a passing run as PostToolUse and a failing one as PostToolUseFailure
 // (docs/technical/decisions/evidence/verified-facts/capture-128/run.txt).
@@ -169,6 +183,10 @@ const spawnEvent = (world: FactCaptureWorld, event: object): void => {
   assert.equal(result.status, 0)
   assert.equal(result.stdout, '')
   assert.equal(result.stderr, '')
+  // The last event's outcome, for the Then steps that state it (S20).
+  world.status = result.status
+  world.stdout = result.stdout
+  world.stderr = result.stderr
 }
 
 const spawnHook = (
@@ -597,4 +615,8 @@ Then('the host record holds the same two lines as verified-facts.jsonl, in the s
   const facts = readFileSync(factsPathOf(this), 'utf8')
   assert.equal(facts.split('\n').length, 3, 'two lines, each ending with a newline')
   assert.equal(readFileSync(recordPathOf(this), 'utf8'), facts)
+})
+
+Then('nothing is written to the host record', function (this: FactCaptureWorld): void {
+  assert.equal(existsSync(recordPathOf(this)), false, 'the host record was written')
 })

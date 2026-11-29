@@ -152,3 +152,17 @@ Feature: Capture: verified facts are kept in a sixth contract file
     Given a plan whose step "1" is in progress for the role qa
     When two vitest runs of the worktree go through the hook in the order "start 1, end 1, start 2, end 2"
     Then the host record holds the same two lines as verified-facts.jsonl, in the same order
+
+  # Pins #128's interim behaviour: #129 changes it.
+  @scenario:S20
+  Scenario Outline: A run with no host role while two steps are in progress leaves no line
+    Given a plan whose steps "1" for the role dev-a and "2" for the role dev-b are in progress
+    When <runner> runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends passing, 3 of 3 tests passed
+    Then verified-facts.jsonl holds no line
+    And nothing is written to the host record
+    And the hook exits with status 0 and prints nothing on stdout or stderr
+
+    Examples:
+      | runner                        |
+      | the main session              |
+      | a subagent of type "other:qa" |
