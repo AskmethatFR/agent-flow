@@ -15,11 +15,13 @@ import {
   refusalFor,
 } from '../shared/confinement'
 import type { ContractFile, Rejected } from '../shared/confinement'
+import { hostStateFolder } from '../shared/host-state'
 
 // The run is [at - durationMs, at]: at is its end, durationMs its length (a safe non-negative integer).
 export type ObservedRun = { readonly agentType: unknown; readonly at: string; readonly durationMs: number }
 
-type Appender = (worktree: string, run: ObservedRun) => ValidationResult
+// home is the folder under which the capture host keeps its state (os.homedir() in the hook).
+type Appender = (worktree: string, run: ObservedRun, home: string) => ValidationResult
 
 const factsFile = 'verified-facts.jsonl'
 const reportPath = 'reports/vitest/vitest.json'
@@ -108,7 +110,7 @@ const relabelled = (refusal: ValidationResult & { accepted: false }): Validation
 }
 
 export function createFactAppender(io: AppendIo): Appender {
-  return function appendFact(worktree, run) {
+  return function appendFact(worktree, run, home) {
     const role = hostRoleOf(run.agentType) ?? null
     const confined = confineAgentFlow(worktree, refuse)
     if ('accepted' in confined) return confined
@@ -129,6 +131,13 @@ export function createFactAppender(io: AppendIo): Appender {
     })
     const checked = checkContractFile(factsFile, line)
     if (!checked.accepted) return checked
-    return appendLine(io, confined.directory, join(confined.directory, factsFile), line, refuse)
+    const written = appendLine(io, confined.directory, join(confined.directory, factsFile), line, refuse)
+    if (!written.accepted) return written
+    // Docs verified-facts.md S17: the record copy follows an accepted worktree append and only that, so
+    // a line the worktree refused never leaves a copy that could confirm a hand-copied line. A refused
+    // record append leaves the worktree line in place.
+    const folder = hostStateFolder(home, confined.realWorktree, refuse)
+    if (typeof folder !== 'string') return folder
+    return appendLine(io, folder, join(folder, factsFile), line, refuse)
   }
 }

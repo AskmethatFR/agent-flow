@@ -18,8 +18,9 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
 import { createFactAppender } from './fact-append'
@@ -34,7 +35,7 @@ const durationMs = 60_000
 let at: string
 
 const appendFact = (worktree: string, run: { agentType: unknown; at: string; durationMs?: number }) =>
-  appendFactOf(worktree, { durationMs, ...run })
+  appendFactOf(worktree, { durationMs, ...run }, home)
 
 const stepOf = (id: string, role: string, status: string) => ({
   id,
@@ -59,12 +60,16 @@ const vitestReport = (total: number, passed: number, failedSuites: number): stri
   })
 
 let root: string
+let home: string
 let worktree: string
 let agentFlow: string
 let factsPath: string
 
+// No test writes under the real home: the host record goes under a home inside the test root.
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'fact-append-')))
+  home = join(root, 'home')
+  mkdirSync(home)
   worktree = join(root, 'worktree')
   agentFlow = join(worktree, '.agent-flow')
   factsPath = join(agentFlow, 'verified-facts.jsonl')
@@ -244,7 +249,7 @@ describe('appendFact', () => {
         return (realIo.lstatSync as (path: string, ...rest: never[]) => unknown)(path, ...rest)
       }) as typeof lstatSync,
     })
-    expect(failing(worktree, { agentType: 'qa', at, durationMs })).toMatchObject({
+    expect(failing(worktree, { agentType: 'qa', at, durationMs }, home)).toMatchObject({
       accepted: false,
       errors: [{ file: 'reports/vitest/vitest.json', message: 'reports cannot be read' }],
     })
@@ -269,7 +274,7 @@ describe('appendFact', () => {
         return (realIo.openSync as (path: string, ...rest: never[]) => number)(path, ...rest)
       }) as typeof openSync,
     })
-    expect(swapping(worktree, { agentType: 'qa', at, durationMs })).toMatchObject({
+    expect(swapping(worktree, { agentType: 'qa', at, durationMs }, home)).toMatchObject({
       accepted: false,
       errors: [{ file: 'reports/vitest/vitest.json', message: 'reports/vitest must be a real directory' }],
     })
@@ -292,7 +297,7 @@ describe('appendFact', () => {
         return count
       }) as typeof readSync,
     })
-    expect(moving(worktree, { agentType: 'qa', at, durationMs })).toMatchObject({
+    expect(moving(worktree, { agentType: 'qa', at, durationMs }, home)).toMatchObject({
       accepted: false,
       errors: [{ file: 'reports/vitest/vitest.json', message: 'reports/vitest cannot be read' }],
     })
@@ -352,7 +357,7 @@ describe('appendFact', () => {
         return path.endsWith('vitest.json') ? aroundOpen(path, open) : open()
       }) as typeof openSync,
     })
-    expect(swapping(worktree, { agentType: 'qa', at, durationMs })).toEqual({
+    expect(swapping(worktree, { agentType: 'qa', at, durationMs }, home)).toEqual({
       accepted: false,
       errors: [{ file: 'reports/vitest/vitest.json', location: null, field: null, message: 'was replaced once read' }],
     })
@@ -370,7 +375,7 @@ describe('appendFact', () => {
         return path === report ? Object.assign(stats, { dev: stats.dev + 1 }) : stats
       }) as typeof lstatSync,
     })
-    expect(otherDevice(worktree, { agentType: 'qa', at, durationMs })).toMatchObject({
+    expect(otherDevice(worktree, { agentType: 'qa', at, durationMs }, home)).toMatchObject({
       accepted: false,
       errors: [{ file: 'reports/vitest/vitest.json', message: 'was replaced once read' }],
     })
@@ -458,6 +463,102 @@ describe('appendFact', () => {
   ])('writes nothing when %s', (_label, arrange, expected) => {
     expect(appendFact(arrange(), { agentType: 'qa', at })).toMatchObject(expected)
     expect(existsSync(factsPath)).toBe(false)
+  })
+})
+
+// Host record (docs/technical/decisions/verified-facts.md S17): each line the worktree append accepts
+// is also appended, byte for byte, to verified-facts.jsonl in the host state folder, and only after it.
+describe('appendFact host record', () => {
+  const recordPath = (): string =>
+    join(home, '.local/state/agent-flow/worktrees', createHash('sha256').update(worktree).digest('hex'), 'verified-facts.jsonl')
+
+  const recordRefusal = (message: string) => ({
+    accepted: false,
+    errors: [{ file: 'verified-facts.jsonl', location: null, field: null, message }],
+  })
+
+  it('keeps each line written in the record, byte for byte and in the same order', () => {
+    expect(appendFact(worktree, { agentType: 'qa', at })).toEqual({ accepted: true })
+    expect(readFileSync(recordPath(), 'utf8')).toBe(readFileSync(factsPath, 'utf8'))
+    const later = new Date(Date.parse(at) + 1000).toISOString()
+    expect(appendFact(worktree, { agentType: 'qa', at: later })).toEqual({ accepted: true })
+    const facts = readFileSync(factsPath, 'utf8')
+    expect(facts.split('\n')).toHaveLength(3)
+    expect(readFileSync(recordPath(), 'utf8')).toBe(facts)
+  })
+
+  // The worktree append is refused: nothing goes to the record, whether it held a line or not.
+  const refusedWorktreeAppend: [string, () => void, string][] = [
+    [
+      'a symlinked verified-facts.jsonl',
+      () => {
+        writeFileSync(join(root, 'outside.jsonl'), 'secret\n')
+        rmSync(factsPath, { force: true })
+        symlinkSync(join(root, 'outside.jsonl'), factsPath)
+      },
+      'must be a regular file, not a link',
+    ],
+    [
+      'an append past MAX_TEXT_LENGTH',
+      () => writeFileSync(factsPath, `${'x'.repeat(MAX_TEXT_LENGTH - 10)}\n`),
+      `exceeds ${MAX_TEXT_LENGTH} characters`,
+    ],
+  ]
+
+  it.each(refusedWorktreeAppend)('writes no record when the worktree append is refused: %s', (_label, arrange, message) => {
+    arrange()
+    expect(appendFact(worktree, { agentType: 'qa', at })).toEqual(recordRefusal(message))
+    expect(existsSync(recordPath())).toBe(false)
+  })
+
+  it.each(refusedWorktreeAppend)('leaves the record it holds unchanged when the worktree append is refused: %s', (_label, arrange) => {
+    expect(appendFact(worktree, { agentType: 'qa', at })).toEqual({ accepted: true })
+    const kept = readFileSync(recordPath(), 'utf8')
+    arrange()
+    expect(appendFact(worktree, { agentType: 'qa', at })).toMatchObject({ accepted: false })
+    expect(readFileSync(recordPath(), 'utf8')).toBe(kept)
+  })
+
+  // The record append is refused: the worktree line stays, and the refusal is returned.
+  it.each<[string, () => void, string]>([
+    [
+      'a symlinked record',
+      () => {
+        writeFileSync(join(root, 'outside.jsonl'), 'secret\n')
+        mkdirSync(dirname(recordPath()), { recursive: true })
+        symlinkSync(join(root, 'outside.jsonl'), recordPath())
+      },
+      'must be a regular file, not a link',
+    ],
+    [
+      'an oversized record',
+      () => {
+        mkdirSync(dirname(recordPath()), { recursive: true })
+        writeFileSync(recordPath(), `${'x'.repeat(MAX_TEXT_LENGTH - 10)}\n`)
+      },
+      `exceeds ${MAX_TEXT_LENGTH} characters`,
+    ],
+  ])('keeps the worktree line and refuses with %s', (_label, arrange, message) => {
+    arrange()
+    expect(appendFact(worktree, { agentType: 'qa', at })).toEqual(recordRefusal(message))
+    expect(readFileSync(factsPath, 'utf8')).toBe(
+      `${JSON.stringify({ at, tool: 'vitest', step: '2', attachment: 'role', role: 'qa', roleFrom: 'host', passed: 4, total: 5, failedSuites: 1 })}\n`,
+    )
+  })
+
+  it('leaves the target of a symlinked record untouched', () => {
+    writeFileSync(join(root, 'outside.jsonl'), 'secret\n')
+    mkdirSync(dirname(recordPath()), { recursive: true })
+    symlinkSync(join(root, 'outside.jsonl'), recordPath())
+    appendFact(worktree, { agentType: 'qa', at })
+    expect(readFileSync(join(root, 'outside.jsonl'), 'utf8')).toBe('secret\n')
+  })
+
+  it('keeps the worktree line and refuses when the home cannot be resolved', () => {
+    expect(appendFactOf(worktree, { agentType: 'qa', at, durationMs }, join(root, 'missing-home'))).toEqual(
+      recordRefusal('home cannot be resolved'),
+    )
+    expect(readFileSync(factsPath, 'utf8')).toContain('"tool":"vitest"')
   })
 })
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   existsSync,
   mkdirSync,
@@ -570,3 +571,18 @@ Then(
     assert.deepEqual(counts, written.split(', ').map((run) => runCounts[run]))
   },
 )
+
+// S19: the host record is verified-facts.jsonl in the state folder of the worktree realpath.
+const recordPathOf = (world: FactCaptureWorld): string =>
+  join(
+    homeOf(world),
+    '.local/state/agent-flow/worktrees',
+    createHash('sha256').update(realpathSync(world.worktree)).digest('hex'),
+    'verified-facts.jsonl',
+  )
+
+Then('the host record holds the same two lines as verified-facts.jsonl, in the same order', function (this: FactCaptureWorld): void {
+  const facts = readFileSync(factsPathOf(this), 'utf8')
+  assert.equal(facts.split('\n').length, 3, 'two lines, each ending with a newline')
+  assert.equal(readFileSync(recordPathOf(this), 'utf8'), facts)
+})

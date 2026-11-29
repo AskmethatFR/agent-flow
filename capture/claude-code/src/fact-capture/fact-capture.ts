@@ -83,5 +83,5 @@ export function captureFact(
   if (typeof run !== 'string') return undefined
   const overlap = overlapOf(home, projectDir, run, now())
   if (overlap !== undefined) return overlap
-  return appendFact(projectDir, { agentType: field(payload, 'agent_type'), at: now().toISOString(), durationMs })
+  return appendFact(projectDir, { agentType: field(payload, 'agent_type'), at: now().toISOString(), durationMs }, home)
 }

@@ -143,3 +143,9 @@ Feature: Capture: verified facts are kept in a sixth contract file
     Given a plan whose step "1" is in progress for the role qa
     When a vitest run of the worktree ends through the hook with no start registered
     Then verified-facts.jsonl holds no line
+
+  @scenario:S19
+  Scenario: Each line the hook writes is also kept, byte for byte, in the host record
+    Given a plan whose step "1" is in progress for the role qa
+    When two vitest runs of the worktree go through the hook in the order "start 1, end 1, start 2, end 2"
+    Then the host record holds the same two lines as verified-facts.jsonl, in the same order

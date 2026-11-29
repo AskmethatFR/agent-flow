@@ -478,6 +478,10 @@ The instants come from the hook's own clock (S16, the run window). `runs.jsonl` 
 
 **A run whose own start is missing is refused** (`fact-capture.ts:83`, `run-registry.ts:87`): a `PostToolUse` or `PostToolUseFailure` of a command in the grammar writes no line when its `tool_use_id` is missing or not a string, or when `runs.jsonl` holds no start for it, whether or not another run is in flight. Pinned by `fact-capture/S18` and by `fact-capture.test.ts` ("writes no line for a ...").
 
+**The record of the lines written** (`capture/shared/src/fact-append/fact-append.ts`, `fact-capture/S19`). Each line the hook appends to `.agent-flow/verified-facts.jsonl` is also appended to `verified-facts.jsonl` in the same host state folder (`<home>/.local/state/agent-flow/worktrees/<sha256 hex of the worktree realpath>/verified-facts.jsonl`): the record holds byte-identical copies of the lines the hook wrote, in the order it wrote them, and nothing else. It is written only through `appendLine`, so the no-follow open, the `nlink`, realpath and device and inode checks and the `MAX_TEXT_LENGTH` bound apply to it as to `runs.jsonl`; a symlinked or oversized record is refused with no write.
+- **Order**: the worktree append comes first, and the record append only after it succeeded. A line the worktree refused (a linked `verified-facts.jsonl`, an append past `MAX_TEXT_LENGTH`) leaves no copy, since an orphan copy could later confirm a line the agent copied by hand.
+- **A refused record append** leaves the worktree line in place: the line is on disk, and the reader of S17 will show it as unconfirmed, not as verified. The hook still exits 0 and prints nothing (G4).
+
 Rejected options:
 - The registry in `.agent-flow`: the contract check refuses every name that is not a contract file (`fact-capture/S9`), and the agent can write there, so it could erase a start or add an end.
 - An inode and `ctime` record instead of the registry: the S13 Overlap MUST rejects it.
