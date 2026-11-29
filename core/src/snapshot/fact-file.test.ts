@@ -49,6 +49,11 @@ const strykerLine = (detected: number, surviving: number): string =>
 const unattachedLine = (): string =>
   factLine({ step: null, attachment: 'unattached', role: null, roleFrom: null })
 
+const noRecord = { unavailable: 'missing' } as const
+
+// Every line of the file is also in the host record, as the hook writes it (S17).
+const recordedEntriesOf = (file: string) => factEntriesOf(file, file)
+
 const factsOf = (verifiedFacts: readonly { step: string; text: string }[], ...ids: string[]) =>
   buildSnapshot({ plan: planOf(...ids), verifiedFacts: { entries: verifiedFacts, unattached: [], errors: [] } }, now)
 
@@ -57,7 +62,7 @@ describe('factEntriesOf', () => {
     const first = factLine()
     const second = factLine({ step: 's2', tool: 'cucumber-js' })
     const file = `${first}\n${unattachedLine()}\n${second}\n`
-    expect(factEntriesOf(file)).toEqual({
+    expect(recordedEntriesOf(file)).toEqual({
       entries: [
         { step: 's1', text: first },
         { step: 's2', text: second },
@@ -71,18 +76,18 @@ describe('factEntriesOf', () => {
     const first = `${unattachedLine()} `
     const second = factLine({ step: null, attachment: 'unattached', role: null, roleFrom: null, tool: 'cucumber-js' })
     const file = `${first}\n${factLine()}\n${second}\n`
-    expect(factEntriesOf(file).unattached).toEqual([first, second])
+    expect(recordedEntriesOf(file).unattached).toEqual([first, second])
   })
 
   it('gives no entry and no error for a missing file', () => {
-    expect(factEntriesOf({ unavailable: 'missing' })).toEqual({ entries: [], unattached: [], errors: [] })
+    expect(factEntriesOf({ unavailable: 'missing' }, noRecord)).toEqual({ entries: [], unattached: [], errors: [] })
   })
 
   it.each([
     ['unreadable', 'cannot be read'],
     ['too-large', 'exceeds 1048576 characters'],
   ] as const)('gives one verified-facts.jsonl error and no entry for a %s file', (unavailable, message) => {
-    expect(factEntriesOf({ unavailable })).toEqual({
+    expect(factEntriesOf({ unavailable }, noRecord)).toEqual({
       entries: [],
       unattached: [],
       errors: [{ file: 'verified-facts.jsonl', location: null, field: null, message }],
@@ -91,10 +96,91 @@ describe('factEntriesOf', () => {
 
   it('keeps the contract error of a malformed line next to the entries of the valid ones', () => {
     const valid = factLine()
-    expect(factEntriesOf(`not json\n${valid}\n`)).toEqual({
+    expect(recordedEntriesOf(`not json\n${valid}\n`)).toEqual({
       entries: [{ step: 's1', text: valid }],
       unattached: [],
       errors: [{ file: 'verified-facts.jsonl', location: 1, field: null, message: 'is not valid JSON' }],
+    })
+  })
+})
+
+describe('factEntriesOf against the host record', () => {
+  const unconfirmed = (location: number) => ({
+    file: 'verified-facts.jsonl',
+    location,
+    field: null,
+    message: 'is not confirmed by the capture host',
+  })
+
+  it('keeps only the lines the record holds, and gives each other line one error at its line', () => {
+    const captured = factLine()
+    const forged = factLine({ passed: 7, total: 7 })
+    const forgedUnattached = unattachedLine()
+    expect(factEntriesOf(`${captured}\n${forged}\n${forgedUnattached}\n`, `${captured}\n`)).toEqual({
+      entries: [{ step: 's1', text: captured }],
+      unattached: [],
+      errors: [unconfirmed(2), unconfirmed(3)],
+    })
+  })
+
+  it('confirms a line the record holds after a leading separator', () => {
+    const captured = factLine()
+    expect(factEntriesOf(`${captured}\n`, `\n${captured}\n`)).toEqual({
+      entries: [{ step: 's1', text: captured }],
+      unattached: [],
+      errors: [],
+    })
+  })
+
+  it.each([
+    ['the same line with a trailing space', (line: string) => `${line} \n`],
+    ['the line inside a longer one', (line: string) => `x${line}\n`],
+    ['two lines that join into the line', (line: string) => `${line.slice(0, 10)}\n${line.slice(10)}\n`],
+  ])('does not confirm a line when the record holds only %s', (_name, recordOf) => {
+    const captured = factLine()
+    expect(factEntriesOf(`${captured}\n`, recordOf(captured)).errors).toEqual([unconfirmed(1)])
+  })
+
+  it('puts the errors of the contract before those of the unconfirmed lines', () => {
+    expect(factEntriesOf(`${factLine()}\nnot json\n`, '').errors).toEqual([
+      { file: 'verified-facts.jsonl', location: 2, field: null, message: 'is not valid JSON' },
+      unconfirmed(1),
+    ])
+  })
+
+  it('confirms nothing and adds no other error when the record is missing', () => {
+    expect(factEntriesOf(`${factLine()}\n${unattachedLine()}\n`, noRecord)).toEqual({
+      entries: [],
+      unattached: [],
+      errors: [unconfirmed(1), unconfirmed(2)],
+    })
+  })
+
+  it.each([
+    ['unreadable', 'cannot be read'],
+    ['too-large', 'exceeds 1048576 characters'],
+  ] as const)('confirms nothing and adds one record error when the record is %s', (unavailable, message) => {
+    expect(factEntriesOf(`${factLine()}\n`, { unavailable })).toEqual({
+      entries: [],
+      unattached: [],
+      errors: [{ file: 'verified-facts-record', location: null, field: null, message }, unconfirmed(1)],
+    })
+  })
+
+  it('adds no record error when the fact file itself is missing', () => {
+    expect(factEntriesOf(noRecord, { unavailable: 'unreadable' }).errors).toEqual([])
+  })
+
+  it('shows the first 100 unconfirmed lines and one bound error past them', () => {
+    const lines = Array.from({ length: 101 }, (_, index) => factLine({ passed: index, total: 101 }))
+    const { errors } = factEntriesOf(`${lines.join('\n')}\n`, noRecord)
+    expect(errors).toHaveLength(101)
+    expect(errors[99]).toEqual(unconfirmed(100))
+    expect(errors[100]).toEqual({
+      file: 'verified-facts.jsonl',
+      location: null,
+      field: null,
+      message: 'too many errors, only the first 100 are shown',
     })
   })
 })
@@ -169,7 +255,7 @@ describe('the fact of an entry against the fact of its report', () => {
         { plan: planOf('s1'), [kind === 'test' ? 'testReports' : 'mutationReports']: [{ step: 's1', text }] },
         now,
       )
-      const { entries, errors } = factEntriesOf(`${lineOfReport(kind, text)}\n`)
+      const { entries, errors } = recordedEntriesOf(`${lineOfReport(kind, text)}\n`)
       const fromLine = factsOf(entries, 's1')
       const same =
         fromReport.steps[0]?.facts.length === 1 &&
@@ -223,21 +309,21 @@ describe('buildSnapshot verified-facts entries', () => {
   })
 
   it('gives no entry and no error for an unattached line', () => {
-    const { entries, errors } = factEntriesOf(`${unattachedLine()}\n`)
+    const { entries, errors } = recordedEntriesOf(`${unattachedLine()}\n`)
     const snapshot = factsOf(entries, 's1')
     expect(snapshot.steps[0]?.facts).toEqual([])
     expect([...errors, ...snapshot.errors]).toEqual([])
   })
 
   it('gives no entry and no error for a missing file', () => {
-    const { entries } = factEntriesOf({ unavailable: 'missing' })
+    const { entries } = factEntriesOf({ unavailable: 'missing' }, noRecord)
     const snapshot = factsOf(entries, 's1')
     expect(snapshot.steps[0]?.facts).toEqual([])
     expect(snapshot.errors).toEqual([])
   })
 
   it('gives each step the fact of its own line', () => {
-    const { entries } = factEntriesOf(`${factLine()}\n${factLine({ step: 's2', passed: 1, total: 2 })}\n`)
+    const { entries } = recordedEntriesOf(`${factLine()}\n${factLine({ step: 's2', passed: 1, total: 2 })}\n`)
     const snapshot = factsOf(entries, 's1', 's2')
     expect(snapshot.steps.map((step) => step.facts.map((fact) => fact.label))).toEqual([
       ['5 of 5 passed'],
@@ -328,7 +414,7 @@ describe('buildSnapshot verified-facts entries', () => {
             text: JSON.stringify({ numTotalTests: 2, numPassedTests: 2, numFailedTestSuites: 0 }),
           },
         ],
-        verifiedFacts: factEntriesOf({ unavailable: 'unreadable' }),
+        verifiedFacts: factEntriesOf({ unavailable: 'unreadable' }, noRecord),
       },
       now,
     )
@@ -340,7 +426,7 @@ describe('buildSnapshot verified-facts entries', () => {
 
   it('gives a malformed line its error while the lines around it still give facts', () => {
     const file = `${factLine({ passed: 1, total: 1 })}\nnot json\n${factLine({ passed: 3, total: 3 })}\n`
-    const snapshot = buildSnapshot({ plan: planOf('s1'), verifiedFacts: factEntriesOf(file) }, now)
+    const snapshot = buildSnapshot({ plan: planOf('s1'), verifiedFacts: recordedEntriesOf(file) }, now)
     expect(snapshot.steps[0]?.facts.map((fact) => fact.label)).toEqual(['1 of 1 passed', '3 of 3 passed'])
     expect(snapshot.errors).toEqual([
       { file: 'verified-facts.jsonl', location: 2, field: null, message: 'is not valid JSON' },
@@ -349,7 +435,7 @@ describe('buildSnapshot verified-facts entries', () => {
 
   it('reads the last 200 entries and adds one bound error for 201', () => {
     const file = Array.from({ length: 201 }, (_, index) => factLine({ passed: index, total: 300 })).join('\n')
-    const snapshot = buildSnapshot({ plan: planOf('s1'), verifiedFacts: factEntriesOf(file) }, now)
+    const snapshot = buildSnapshot({ plan: planOf('s1'), verifiedFacts: recordedEntriesOf(file) }, now)
     const labels = snapshot.steps[0]?.facts.map((fact) => fact.label)
     expect(labels).toHaveLength(50)
     expect(labels?.at(-1)).toBe('200 of 300 passed')
@@ -365,7 +451,7 @@ describe('buildSnapshot verified-facts entries', () => {
   })
 
   it('adds no fact-file error when the plan is unusable', () => {
-    const snapshot = buildSnapshot({ plan: 'not json', verifiedFacts: factEntriesOf({ unavailable: 'unreadable' }) }, now)
+    const snapshot = buildSnapshot({ plan: 'not json', verifiedFacts: factEntriesOf({ unavailable: 'unreadable' }, noRecord) }, now)
     expect(snapshot.steps).toEqual([])
     expect(snapshot.errors.map((error) => error.file)).toEqual(['plan.json'])
   })
@@ -399,12 +485,12 @@ describe('buildSnapshot verified-facts entries', () => {
   })
 
   it('marks the step of an attached entry as having run a tool, and only that step', () => {
-    const snapshot = buildSnapshot({ plan: planOf('s1', 's2'), verifiedFacts: factEntriesOf(`${factLine()}\n`) }, now)
+    const snapshot = buildSnapshot({ plan: planOf('s1', 's2'), verifiedFacts: recordedEntriesOf(`${factLine()}\n`) }, now)
     expect(snapshot.steps.map((step) => step.ranTool)).toEqual([true, false])
   })
 
   it('gives an unattached line of the file its issue-level fact, through factEntriesOf', () => {
-    const verifiedFacts = factEntriesOf(`${unattachedLine()}\n${factLine()}\n`)
+    const verifiedFacts = recordedEntriesOf(`${unattachedLine()}\n${factLine()}\n`)
     const snapshot = buildSnapshot(
       { plan: planOf('s1'), verifiedFacts, unattachedEntries: verifiedFacts.unattached },
       now,

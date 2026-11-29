@@ -116,6 +116,7 @@ When(
       io: fs,
       now: () => new Date('2026-11-01T10:00:00.000Z'),
       ciStatus: passingCiOf('678b2c7355d66c094c072c5dcc2cb8ec26d70c68'),
+      home: join(this.root, 'home'),
     })
     const reply = await getSnapshot({ workspaceId }, workspaceOf(this.worktree), this.agents)
     assert.equal(reply.kind, 'snapshot')

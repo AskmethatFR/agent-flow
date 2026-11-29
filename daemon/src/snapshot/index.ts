@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import * as fs from 'node:fs'
+import { homedir } from 'node:os'
 import { createGhRunner, resolveGh } from './ci-status'
 import { createGetSnapshot } from './get-snapshot'
 
@@ -13,4 +14,5 @@ export const getSnapshot = createGetSnapshot({
   io: fs,
   now: () => new Date(),
   ciStatus: createGhRunner(execFile, resolveGh(process.env)),
+  home: homedir(),
 })

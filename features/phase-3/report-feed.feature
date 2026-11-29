@@ -2,7 +2,7 @@
 # origin: #112
 @feature:report-feed
 Feature: Verified facts in the snapshot
-  The daemon reads the worktree's verified-fact file, the sixth `.agent-flow` file, and hands its text to core; core reads the lines. It reads no report file at a default tool path.
+  The daemon reads the worktree's verified-fact file, the sixth `.agent-flow` file, and the capture host's record of the lines the hook wrote, and hands both texts to core; core keeps only the lines the record holds. It reads no report file at a default tool path.
 
   @scenario:S1
   Scenario: The snapshot carries a verified fact read from the worktree
@@ -59,3 +59,12 @@ Feature: Verified facts in the snapshot
     Then the snapshot carries the issue-level verified fact "12 of 14 passed" from "vitest"
     And the snapshot carries no verified fact
     And the snapshot has no error
+
+  @scenario:S7
+  Scenario: Only a line the capture host recorded shows as verified
+    Given a worktree has the step "dev-a" in progress
+    And the fact hook captured a vitest run of 5 passed out of 5 in that worktree
+    And a vitest line of 7 passed out of 7 on step "s1" was appended by hand to the verified-fact file of that worktree
+    When the panel asks for the snapshot of that worktree without agents
+    Then the step "s1" of the snapshot carries the verified fact "5 of 5 passed" from "vitest"
+    And the snapshot has the single error at line 2 of "verified-facts.jsonl" saying "is not confirmed by the capture host"

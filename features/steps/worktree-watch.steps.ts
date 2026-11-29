@@ -86,6 +86,7 @@ const requestSnapshot = (world: WorktreeWatchWorld, workspaceId: string): Promis
     io: recordingIo(world.paths),
     now: clock,
     ciStatus: passingCiOf('678b2c7355d66c094c072c5dcc2cb8ec26d70c68'),
+    home: join(world.root, 'home'),
   })(
     { workspaceId },
     world.source,

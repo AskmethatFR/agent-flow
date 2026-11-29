@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import { linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -5,7 +6,7 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
-import { readAgentFlowFile } from './read-agent-flow-file'
+import { readAgentFlowFile, readHostRecord } from './read-agent-flow-file'
 import type { ReadIo } from './read-agent-flow-file'
 
 const cap = 4 * MAX_TEXT_LENGTH
@@ -345,6 +346,85 @@ describe('readAgentFlowFile', () => {
     }
     read(spying)
     expect(flags).toEqual([fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK])
+  })
+
+  describe('the host record', () => {
+    const home = (): string => join(root, 'home')
+    const worktreeNamed = (name: string): string => {
+      mkdirSync(join(root, name), { recursive: true })
+      return join(root, name)
+    }
+    const stateFolderOf = (realHome: string, worktree: string): string =>
+      join(realHome, '.local/state/agent-flow/worktrees', createHash('sha256').update(worktree).digest('hex'))
+    const withRecord = (worktree: string, text: string | Buffer, realHome = home()): void => {
+      mkdirSync(stateFolderOf(realHome, worktree), { recursive: true })
+      writeFileSync(join(stateFolderOf(realHome, worktree), 'verified-facts.jsonl'), text)
+    }
+
+    it("returns the text of the worktree's record in the host state folder, not another worktree's", () => {
+      const worktree = worktreeNamed('a')
+      withRecord(worktree, 'line of a\n')
+      withRecord(worktreeNamed('b'), 'line of b\n')
+      expect(readHostRecord(realIo, home(), worktree)).toBe('line of a\n')
+    })
+
+    it('resolves a linked home to its real path first', () => {
+      const worktree = worktreeNamed('a')
+      const realHome = join(root, 'real-home')
+      withRecord(worktree, 'line\n', realHome)
+      symlinkSync(realHome, home())
+      expect(readHostRecord(realIo, home(), worktree)).toBe('line\n')
+    })
+
+    it('refuses a relative home as unreadable, before resolving any path', () => {
+      const resolved: string[] = []
+      const spying: ReadIo = {
+        ...realIo,
+        realpathSync: ((path: fs.PathLike) => {
+          resolved.push(String(path))
+          return fs.realpathSync(path)
+        }) as ReadIo['realpathSync'],
+      }
+      expect(readHostRecord(spying, 'home', worktreeNamed('a'))).toEqual({ unavailable: 'unreadable' })
+      expect(resolved).toEqual([])
+    })
+
+    it.each([
+      ['the home', () => {}],
+      ['the state folder', () => mkdirSync(home())],
+      ['the record', (worktree: string) => mkdirSync(stateFolderOf(home(), worktree), { recursive: true })],
+    ])('reports a missing record as missing when %s does not exist', (_name, prepare) => {
+      const worktree = worktreeNamed('a')
+      prepare(worktree)
+      expect(readHostRecord(realIo, home(), worktree)).toEqual({ unavailable: 'missing' })
+    })
+
+    it('reports a linked state folder as unreadable', () => {
+      const worktree = worktreeNamed('a')
+      const outside = join(root, 'outside')
+      mkdirSync(outside)
+      writeFileSync(join(outside, 'verified-facts.jsonl'), 'forged\n')
+      mkdirSync(join(stateFolderOf(home(), worktree), '..'), { recursive: true })
+      symlinkSync(outside, stateFolderOf(home(), worktree))
+      expect(readHostRecord(realIo, home(), worktree)).toEqual({ unavailable: 'unreadable' })
+    })
+
+    it('reports a linked record as unreadable', () => {
+      const worktree = worktreeNamed('a')
+      writeFileSync(join(root, 'forged.jsonl'), 'forged\n')
+      mkdirSync(stateFolderOf(home(), worktree), { recursive: true })
+      symlinkSync(join(root, 'forged.jsonl'), join(stateFolderOf(home(), worktree), 'verified-facts.jsonl'))
+      expect(readHostRecord(realIo, home(), worktree)).toEqual({ unavailable: 'unreadable' })
+    })
+
+    it('reads a record of MAX_TEXT_LENGTH bytes whole and refuses one byte more as too-large', () => {
+      const worktree = worktreeNamed('a')
+      withRecord(worktree, Buffer.alloc(MAX_TEXT_LENGTH, 0x61))
+      const text = readHostRecord(realIo, home(), worktree)
+      expect(typeof text === 'string' && text.length).toBe(MAX_TEXT_LENGTH)
+      withRecord(worktree, Buffer.alloc(MAX_TEXT_LENGTH + 1, 0x61))
+      expect(readHostRecord(realIo, home(), worktree)).toEqual({ unavailable: 'too-large' })
+    })
   })
 
   it('returns the text even when closing the descriptor fails', () => {

@@ -57,24 +57,39 @@ export type FactEntries = {
   readonly errors: readonly ContractError[]
 }
 
-// Each valid line keeps its own text, in file order: an attached line becomes a step-level entry,
-// a step: null line goes to unattached, the input of SnapshotFiles.unattachedEntries.
-export const factEntriesOf = (file: AgentFlowFile): FactEntries => {
+const unavailableErrors = (file: string, { unavailable }: FileUnavailable): ContractError[] =>
+  unavailable === 'missing' ? [] : [unavailableError(file, unavailable)]
+
+const recordFile = 'verified-facts-record'
+
+// The lines of the capture host's record, compared as lines, never as bytes: a record appended
+// after a hand edit can start with a separator (verified-facts.md S17).
+const recordedLinesOf = (record: AgentFlowFile): ReadonlySet<string> =>
+  typeof record === 'string' ? new Set(record.split('\n')) : new Set()
+
+// Each valid line the record holds keeps its own text, in file order: an attached line becomes a
+// step-level entry, a step: null line goes to unattached, the input of
+// SnapshotFiles.unattachedEntries. A valid line the record does not hold gives one error at its line.
+export const factEntriesOf = (file: AgentFlowFile, record: AgentFlowFile): FactEntries => {
   if (typeof file !== 'string') {
-    const errors = file.unavailable === 'missing' ? [] : [unavailableError(verifiedFactsContract.file, file.unavailable)]
-    return { entries: [], unattached: [], errors }
+    return { entries: [], unattached: [], errors: unavailableErrors(verifiedFactsContract.file, file) }
   }
   const lines = file.split('\n')
   const { records, errors } = readJsonl(verifiedFactsContract, file)
+  const recorded = recordedLinesOf(record)
   const entries: VerifiedFactEntry[] = []
   const unattached: string[] = []
-  for (const { record, location } of records) {
-    const { step } = record as { step: string | null }
+  const unconfirmed: ContractError[] = []
+  for (const { record: parsed, location } of records) {
+    const { step } = parsed as { step: string | null }
     const text = lines[location - 1] as string
-    if (step === null) unattached.push(text)
+    if (!recorded.has(text)) {
+      unconfirmed.push({ file: verifiedFactsContract.file, location, field: null, message: 'is not confirmed by the capture host' })
+    } else if (step === null) unattached.push(text)
     else entries.push({ step, text })
   }
-  return { entries, unattached, errors }
+  const recordErrors = typeof record === 'string' ? [] : unavailableErrors(recordFile, record)
+  return { entries, unattached, errors: [...errors, ...recordErrors, ...capErrors(verifiedFactsContract.file, unconfirmed)] }
 }
 
 export type SnapshotDecision = {

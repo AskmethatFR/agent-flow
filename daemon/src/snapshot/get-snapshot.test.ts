@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -44,7 +45,24 @@ const ciStatus = async (worktree: string): Promise<CiStatusRead> => {
   return ciRead()
 }
 
-const handler = createGetSnapshot({ io, now: () => now, ciStatus })
+// The home of the snapshot: a folder of the test root, never the real home.
+const homeOf = (): string => join(root, 'home')
+
+let handler: ReturnType<typeof createGetSnapshot>
+
+// The host record holds the lines the capture hook wrote for the worktree (verified-facts.md S17).
+const recordPathOf = (worktree: string): string =>
+  join(
+    homeOf(),
+    '.local/state/agent-flow/worktrees',
+    createHash('sha256').update(realpathSync(worktree)).digest('hex'),
+    'verified-facts.jsonl',
+  )
+
+const writeRecord = (worktree: string, text: string): void => {
+  mkdirSync(join(recordPathOf(worktree), '..'), { recursive: true })
+  writeFileSync(recordPathOf(worktree), text)
+}
 
 const agentsOf = (entries: readonly AgentEntry[]): AgentSource => ({
   list: async (options) => {
@@ -65,6 +83,7 @@ beforeEach(() => {
   listed = []
   ciAsked = []
   ciRead = async () => ({ status: passingRollup })
+  handler = createGetSnapshot({ io, now: () => now, ciStatus, home: homeOf() })
 })
 
 afterEach(() => {
@@ -187,7 +206,7 @@ describe('getSnapshot', () => {
 
   it('uses the clock it is given', async () => {
     const worktree = worktreeWith('a', planWith('#1', 'in_progress'))
-    const later = createGetSnapshot({ io, now: () => new Date('2026-11-01T11:00:00.000Z'), ciStatus })
+    const later = createGetSnapshot({ io, now: () => new Date('2026-11-01T11:00:00.000Z'), ciStatus, home: homeOf() })
     const reply = await later({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }), noAgents)
     expect(reply).toMatchObject({
       snapshot: { steps: [{ timeSpent: { label: '2 h', milliseconds: 7_200_000 } }] },
@@ -269,6 +288,7 @@ describe('getSnapshot', () => {
     it('carries the verified fact of verified-facts.jsonl on its step', async () => {
       const worktree = worktreeWith('a', planWith('#1', 'todo'))
       writeFileSync(join(worktree, '.agent-flow', 'verified-facts.jsonl'), `${factLine('s1')}\n`)
+      writeRecord(worktree, `${factLine('s1')}\n`)
       const snapshot = await snapshotOf(worktree)
       expect(snapshot.errors).toEqual([])
       expect(snapshot.steps[0]?.facts).toEqual([
@@ -292,6 +312,7 @@ describe('getSnapshot', () => {
         })
       const lines = [unattached('cucumber-js', 7), factLine('s1'), unattached('vitest', 9)]
       writeFileSync(join(worktree, '.agent-flow', 'verified-facts.jsonl'), `${lines.join('\n')}\n`)
+      writeRecord(worktree, `${lines.join('\n')}\n`)
       const snapshot = await snapshotOf(worktree)
       expect(snapshot.errors).toEqual([])
       expect(snapshot.unattachedFacts).toEqual([
@@ -302,6 +323,20 @@ describe('getSnapshot', () => {
         { origin: 'verified', source: 'vitest', label: '1791 of 1791 passed' },
       ])
       expect(snapshot.steps[0]?.ranTool).toBe(true)
+    })
+
+    it('shows only the lines the host record of the home holds, and one error for each other line', async () => {
+      const worktree = worktreeWith('a', planWith('#1', 'todo'))
+      const forged = factLine('s1').replace('1791', '1790')
+      writeFileSync(join(worktree, '.agent-flow', 'verified-facts.jsonl'), `${factLine('s1')}\n${forged}\n`)
+      writeRecord(worktree, `${factLine('s1')}\n`)
+      const snapshot = await snapshotOf(worktree)
+      expect(snapshot.steps[0]?.facts).toEqual([
+        { origin: 'verified', source: 'vitest', label: '1791 of 1791 passed' },
+      ])
+      expect(snapshot.errors).toEqual([
+        { file: 'verified-facts.jsonl', location: 2, field: null, message: 'is not confirmed by the capture host' },
+      ])
     })
 
     it('gives no fact and no error when verified-facts.jsonl is missing', async () => {
@@ -424,7 +459,7 @@ describe('getSnapshot', () => {
         { agent: { status: 'running' }, project: null },
       ]
       await snapshotWith(worktree, noRoots)
-      expect(resolved.filter((path) => !path.startsWith(worktree))).toEqual([])
+      expect(resolved.filter((path) => !path.startsWith(worktree) && path !== homeOf())).toEqual([])
     })
 
     it.each([
