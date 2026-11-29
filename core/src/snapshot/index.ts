@@ -1,4 +1,10 @@
-export { MAX_DECISIONS_PER_STEP, MAX_REPORTS_PER_BUILD, buildSnapshot } from './snapshot'
+export {
+  MAX_DECISIONS_PER_STEP,
+  MAX_REPORTS_PER_BUILD,
+  MAX_UNATTACHED_FACTS,
+  buildSnapshot,
+  factEntriesOf,
+} from './snapshot'
 export { readTestReport } from './test-report'
 export type {
   AgentFlowFile,

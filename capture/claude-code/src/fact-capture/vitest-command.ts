@@ -1,5 +1,5 @@
 // The command is untrusted text: it is accepted only when it matches, whole, the closed grammar
-// below (docs/technical/decisions/verified-facts.md, S14). It is split on single spaces only, so
+// below (docs/technical/decisions/verified-facts.md, S16). It is split on single spaces only, so
 // an empty token (two spaces, a leading or trailing one) and any character outside the
 // productions, quotes, `$`, `\`, globs and shell operators included, refuse the command.
 // After `[npx ]vitest run`, the tokens may come in any order; each fixed flag exactly once.
