@@ -152,6 +152,24 @@ const writeReport = (
 // inside [end - duration_ms, end]. The hook starts some 110 ms after the spawn on an idle machine,
 // seconds under CPU oversubscription: a run that must leave a fact lasts far longer than that.
 const freshRunDuration = 60_000
+
+// The hook keeps its host state under the home: each spawned hook gets a home inside the scenario's
+// root, never the real one.
+const homeOf = (world: FactCaptureWorld): string => join(world.root, 'home')
+
+const spawnEvent = (world: FactCaptureWorld, event: object): void => {
+  mkdirSync(homeOf(world), { recursive: true })
+  const result = spawnSync(join(repo, 'node_modules/.bin/tsx'), [factHook], {
+    cwd: world.worktree,
+    input: JSON.stringify(event),
+    encoding: 'utf8',
+    env: { ...process.env, CLAUDE_PROJECT_DIR: world.worktree, HOME: homeOf(world) },
+  })
+  assert.equal(result.status, 0)
+  assert.equal(result.stdout, '')
+  assert.equal(result.stderr, '')
+}
+
 const spawnHook = (
   world: FactCaptureWorld,
   agentType: string | undefined,
@@ -159,25 +177,17 @@ const spawnHook = (
   outcome: string,
   durationMs: number,
 ): void => {
-  const result = spawnSync(join(repo, 'node_modules/.bin/tsx'), [factHook], {
+  spawnEvent(world, {
+    ...endedEventOf(outcome),
+    ...interruptOf(outcome),
     cwd: world.worktree,
-    input: JSON.stringify({
-      ...endedEventOf(outcome),
-      ...interruptOf(outcome),
-      cwd: world.worktree,
-      agent_id: 'a1b2c3',
-      agent_type: agentType,
-      tool_name: 'Bash',
-      tool_input: { command, description: 'Run vitest' },
-      tool_use_id: 'toolu_01',
-      duration_ms: durationMs,
-    }),
-    encoding: 'utf8',
-    env: { ...process.env, CLAUDE_PROJECT_DIR: world.worktree },
+    agent_id: 'a1b2c3',
+    agent_type: agentType,
+    tool_name: 'Bash',
+    tool_input: { command, description: 'Run vitest' },
+    tool_use_id: 'toolu_01',
+    duration_ms: durationMs,
   })
-  assert.equal(result.status, 0)
-  assert.equal(result.stdout, '')
-  assert.equal(result.stderr, '')
 }
 
 const runVitest = (
@@ -470,6 +480,7 @@ const agentFlowListingOf = (world: FactCaptureWorld): readonly string[] | null =
 
 When('the fact hook runs through its registered command on a passing vitest run', function (this: FactCaptureWorld): void {
   this.agentFlowBefore = agentFlowListingOf(this)
+  mkdirSync(homeOf(this), { recursive: true })
   const event = {
     ...endedEventOf('passing'),
     cwd: this.worktree,
@@ -485,7 +496,7 @@ When('the fact hook runs through its registered command on a passing vitest run'
     input: JSON.stringify(event),
     timeout: 10_000,
     encoding: 'utf8',
-    env: { ...process.env, AGENT_FLOW_HOME: repo, CLAUDE_PROJECT_DIR: this.worktree },
+    env: { ...process.env, AGENT_FLOW_HOME: repo, CLAUDE_PROJECT_DIR: this.worktree, HOME: homeOf(this) },
   })
   this.status = result.status
   this.stdout = result.stdout
@@ -502,3 +513,54 @@ Then('the hook exits with status 0 and prints nothing on stdout or stderr', func
   assert.equal(this.stdout, '')
   assert.equal(this.stderr, '')
 })
+
+// S17: each run has its own tool_use_id and its own report counts, so a line names the run that left it.
+const runCounts: Record<string, readonly [number, number]> = { '1': [3, 3], '2': [4, 4] }
+
+const runEventOf = (world: FactCaptureWorld, run: string): object => ({
+  cwd: world.worktree,
+  agent_id: 'a1b2c3',
+  agent_type: 'qa',
+  tool_name: 'Bash',
+  tool_input: { command: vitestCommand, description: 'Run vitest' },
+  tool_use_id: `toolu_0${run}`,
+})
+
+// A start is the host's PreToolUse of the run; an end writes the run's report, then its PostToolUse.
+When(
+  'two vitest runs of the worktree go through the hook in the order {string}',
+  function (this: FactCaptureWorld, order: string): void {
+    for (const event of order.split(', ')) {
+      const [kind, run] = event.split(' ') as [string, string]
+      const counts = runCounts[run]
+      assert.ok(counts, `unknown run ${run}`)
+      if (kind === 'start') {
+        spawnEvent(this, { hook_event_name: 'PreToolUse', ...runEventOf(this, run) })
+      } else {
+        assert.equal(kind, 'end', `unknown event ${event}`)
+        writeReport(this, ...counts)
+        spawnEvent(this, { ...endedEventOf('passing'), ...runEventOf(this, run), duration_ms: freshRunDuration })
+      }
+    }
+  },
+)
+
+Then(
+  'verified-facts.jsonl holds the lines of the runs {string}, in that order',
+  function (this: FactCaptureWorld, written: string): void {
+    if (written === 'none') {
+      assert.equal(existsSync(factsPathOf(this)), false, 'verified-facts.jsonl was written')
+      return
+    }
+    const content = readFileSync(factsPathOf(this), 'utf8')
+    assert.ok(content.endsWith('\n'), 'the file ends with a newline')
+    const counts = content
+      .slice(0, -1)
+      .split('\n')
+      .map((line) => {
+        const { passed, total } = JSON.parse(line)
+        return [passed, total]
+      })
+    assert.deepEqual(counts, written.split(', ').map((run) => runCounts[run]))
+  },
+)

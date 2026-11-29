@@ -455,10 +455,35 @@ Consequences, each pinned by a test (`vitest-command.test.ts`): no leading envir
 
 **Role resolution** sits in `capture/shared` (`capture/shared/src/fact-append/fact-append.ts:33-37`): the event's `agent_type` gives the role when it is a bare `ROLE_IDS` value or one with the `agentic-team:` prefix (G2), with `roleFrom: "host"`. Otherwise the role is `null`, never `''`, and `roleFrom` is `null`.
 
-**Not met by #128: the Overlap MUST and its "Test owed by #128"** (S13 MUSTs). #112 reads the file (S15), so a misattributed line written by the hook reaches a reader. By the user's ruling both this MUST and the provenance MUST below are not met yet and are owed by later tasks of #128, in PR #160.
+**Met by S17: the Overlap MUST and its "Test owed by #128"** (S13 MUSTs). The first #128 writer did not meet it, and #112 reads the file (S15), so a misattributed line would have reached a reader. The run registry of S17 meets it, and `fact-capture/S17` is the owed test. By the user's ruling the provenance MUST below is still not met and is owed by a later task of #128, in PR #160.
 
 **Not met by #128: the provenance of a line** (Security F1 on #128). `verified-facts.jsonl` sits in `.agent-flow`, which the agent can write, so the agent can forge a "verified" line. Two forgery paths were proved: (a) a forged hook event with `agent_type` `"agentic-team:qa"`, piped to `hook.ts` next to a report the agent had just written, gave a `roleFrom: "host"` line with 500 passed of 500; (b) a plain `printf ... >> .agent-flow/verified-facts.jsonl` appended a line too, and the contract check (`checkWorktree`) accepted it. This defeats "keeps tool facts apart from agent claims" (`:119`) and is broader than the residuals of S12 (report text: a process beside the tool, an agent-written config), which forge a report the hook then reads, not the line itself. The repository's precedent keeps provenance outside the worktree (`host-adapter-boundary.md:133`). #112 reads the file (S15), so a forged line reaches a reader. It is owed by a later task of #128, in PR #160, with this MUST:
 - **MUST** (that task, not met yet): the reader of #112 shows a line as verified only when host state outside the worktree (or an authenticator keyed outside it) confirms the hook wrote it. Lines written before that check exists are not shown as verified.
+
+### S17 Capture host state outside the worktree (#128, #161)
+
+**Location** (`capture/shared/src/shared/host-state.ts`). The capture host keeps its own state in `<os.homedir()>/.local/state/agent-flow/worktrees/<sha256 hex of the worktree realpath>/`, outside the worktree. The folder name comes from the realpath of `CLAUDE_PROJECT_DIR` only, never from event text, and the folder exists only for a worktree whose `.agent-flow` is a real directory. Only the hook creates it: each missing folder of the chain, from `.local` down, is created with mode `0700`, and each folder, created or found, is `lstat`ed and refused when it is a link or not a directory. The home must be an absolute path and is resolved to its realpath first, so a home under a linked `/home` still works. This is the exception of `host-adapter-boundary.md:133` (user ruling 2026-11-29).
+
+**The run registry** (`capture/shared/src/run-registry/run-registry.ts`). The fact hook is also registered on `PreToolUse`, matcher `Bash`, with the same command and timeout as on the two end events (`capture/claude-code/settings.json`, pinned by `hook.test.ts`). It appends to `runs.jsonl` in the folder above:
+- a start, `{"run": <tool_use_id>, "tool": "vitest", "start": <ISO instant>}`, at the `PreToolUse` of any Bash command whose text contains `vitest`, in the grammar of S16 or not, so a run that cannot leave a fact still blocks the others;
+- an end, `{"run": <tool_use_id>, "end": <ISO instant>}`, at every `PostToolUse` or `PostToolUseFailure` of such a command, an interrupted one included; a run moved to the background (S16) gets no end.
+
+The instants come from the hook's own clock (S16, the run window). `runs.jsonl` is written only through `appendLine` (`capture/shared/src/shared/confined-append.ts:28`), so the no-follow open, the `nlink`, realpath and device and inode checks and the `MAX_TEXT_LENGTH` bound apply. It is read with `readContractFile` (no-follow, regular file, bounded), and a line counts only when it is, byte for byte, a line the registry writes.
+
+**The overlap rule** (`overlapsAnother`, a pure function, like the freshness check of `fact-append.ts:45-48`). Once a run's end has been marked, and only for a run that could leave a fact, no line is written if any other run of the worktree has a start no later than this run's end and either no end or an end no earlier than this run's start. Runs of other worktrees are in other folders and never count. This is pinned by `fact-capture/S17` (the second run in flight, the second run inside the window, the second run after the first) and by `run-registry.test.ts` (each bound, to the millisecond).
+
+**A start with no end blocks** (user ruling 2026-11-29, strict, as the Overlap MUST says). Cost: a run moved to the background, a run killed along with its hook, or a lost end event leaves a start with no end. Every later vitest fact in that worktree is then blocked until `runs.jsonl` is cleared by hand. A registry that reaches `MAX_TEXT_LENGTH` blocks the same way, since no end can be appended.
+
+**Failures.** Any failure of the registry writes no fact line: a home that does not resolve, a folder that is a link, a `runs.jsonl` that is a link or cannot be read, a malformed line, or an append past the ceiling. The hook still exits 0 and prints nothing (G4).
+
+**A run whose own start is missing** (no `PreToolUse` was seen, or the event has no `tool_use_id`) keeps the S16 behaviour in this task: the rule is not applied to it. A later task of #128 refuses it.
+
+Rejected options:
+- The registry in `.agent-flow`: the contract check refuses every name that is not a contract file (`fact-capture/S9`), and the agent can write there, so it could erase a start or add an end.
+- An inode and `ctime` record instead of the registry: the S13 Overlap MUST rejects it.
+- Treating a start with no end as stale after a delay: rejected by the strict ruling above.
+
+Residual: without the Bash sandbox, the agent can also write under the home, so it can delete `runs.jsonl` and with it the starts (the residuals of the #128 plan).
 
 ### Consequences per fact kind (AC6)
 

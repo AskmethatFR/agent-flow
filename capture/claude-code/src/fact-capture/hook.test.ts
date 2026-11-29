@@ -50,6 +50,8 @@ beforeEach(() => {
   factsPath = join(worktree, '.agent-flow', 'verified-facts.jsonl')
   mkdirSync(join(worktree, '.agent-flow'), { recursive: true })
   mkdirSync(join(worktree, 'reports', 'vitest'), { recursive: true })
+  // The hook keeps its host state under HOME: a spawned hook gets this one, never the real home.
+  mkdirSync(join(root, 'home'))
   const step = {
     id: '3',
     title: 'qa: review',
@@ -76,12 +78,13 @@ const runRegistered = (command: string, input: string, env: Record<string, strin
     input,
     timeout: factEntry.hooks[0]!.timeout * 1000,
     encoding: 'utf8',
-    env: { ...process.env, AGENT_FLOW_HOME: repo, CLAUDE_PROJECT_DIR: worktree, ...env },
+    env: { ...process.env, AGENT_FLOW_HOME: repo, CLAUDE_PROJECT_DIR: worktree, HOME: join(root, 'home'), ...env },
   })
 
 describe('fact hook registration', () => {
-  it('registers the fact hook, matcher Bash, on PostToolUse after the step hook and on PostToolUseFailure', () => {
-    expect(Object.keys(settings.hooks)).toEqual(['PostToolUse', 'PostToolUseFailure'])
+  it('registers the fact hook, matcher Bash, on PreToolUse, on PostToolUse after the step hook and on PostToolUseFailure', () => {
+    expect(Object.keys(settings.hooks)).toEqual(['PreToolUse', 'PostToolUse', 'PostToolUseFailure'])
+    expect(settings.hooks.PreToolUse).toEqual([factEntry])
     expect(settings.hooks.PostToolUse.slice(1)).toEqual([factEntry])
     expect(settings.hooks.PostToolUseFailure).toEqual([factEntry])
   })
@@ -121,7 +124,7 @@ describe('fact hook process', { timeout: 30_000 }, () => {
       cwd: lone,
       input: passingEvent(),
       encoding: 'utf8',
-      env: { ...process.env, CLAUDE_PROJECT_DIR: worktree },
+      env: { ...process.env, CLAUDE_PROJECT_DIR: worktree, HOME: join(root, 'home') },
     })
     expect(result.status).toBe(0)
     expect(result.stdout).toBe('')

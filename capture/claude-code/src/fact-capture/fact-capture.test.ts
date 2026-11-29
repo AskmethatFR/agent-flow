@@ -1,10 +1,24 @@
-import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
-import { captureFact } from './fact-capture'
+import { captureFact as captureFactUnder } from './fact-capture'
+
+// The host state goes under the injected home, inside the test's root, never under the real home.
+const captureFact = (input: string, projectDir: string | undefined, clock: () => Date) =>
+  captureFactUnder(input, projectDir, clock, home)
 
 const literal = 'npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json'
 // Each test's run ends five seconds after its own fixture is written and lasts a minute: the report
@@ -40,9 +54,11 @@ const passing = (overlays: Record<string, unknown> = {}, response: Record<string
 const root = join(realpathSync(tmpdir()), `fact-capture-${randomUUID()}`)
 const worktree = join(root, 'worktree')
 const factsPath = join(worktree, '.agent-flow', 'verified-facts.jsonl')
+const home = join(root, 'home')
 
 beforeEach(() => {
   mkdirSync(root, { mode: 0o700 })
+  mkdirSync(home)
   mkdirSync(join(worktree, '.agent-flow'), { recursive: true })
   mkdirSync(join(worktree, 'reports', 'vitest'), { recursive: true })
   writeFileSync(join(worktree, '.agent-flow', 'plan.json'), JSON.stringify({ issue: '#128', title: 'Facts', steps: [qaStep] }))
@@ -225,6 +241,141 @@ describe('captureFact', () => {
 
   it('writes nothing for an input one character past MAX_TEXT_LENGTH', () => {
     expect(captureFact(paddedTo(MAX_TEXT_LENGTH + 1), worktree, now)).toBeUndefined()
+    expect(existsSync(factsPath)).toBe(false)
+  })
+})
+
+// Overlap (docs verified-facts.md S17): each vitest run of the worktree is marked in runs.jsonl, in
+// the host state folder of the worktree realpath, at its PreToolUse (start) and its end.
+describe('captureFact with the run registry', () => {
+  const registryOf = (tree: string) =>
+    join(home, '.local/state/agent-flow/worktrees', createHash('sha256').update(tree).digest('hex'), 'runs.jsonl')
+  const registry = () => registryOf(worktree)
+  const at = (offset: number) => () => new Date(end.getTime() + offset)
+  const starting = (run: string, overlays: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      hook_event_name: 'PreToolUse',
+      cwd: worktree,
+      agent_type: 'qa',
+      tool_name: 'Bash',
+      tool_input: { command: literal, description: 'Run vitest' },
+      tool_use_id: run,
+      ...overlays,
+    })
+  const ending = (run: string, overlays: Record<string, unknown> = {}, response: Record<string, unknown> = {}) =>
+    passing({ tool_use_id: run, ...overlays }, response)
+  const startLine = (run: string, clock: () => Date) => JSON.stringify({ run, tool: 'vitest', start: clock().toISOString() })
+  const endLine = (run: string, clock: () => Date) => JSON.stringify({ run, end: clock().toISOString() })
+
+  it('marks the start of a vitest run on its PreToolUse, and writes no fact', () => {
+    expect(captureFact(starting('toolu_01'), worktree, at(-60_000))).toEqual({ accepted: true })
+    expect(readFileSync(registry(), 'utf8')).toBe(`${startLine('toolu_01', at(-60_000))}\n`)
+    expect(existsSync(factsPath)).toBe(false)
+  })
+
+  it('marks the start of any Bash command that mentions vitest, in the grammar or not', () => {
+    const command = 'vitest --watch'
+    expect(captureFact(starting('toolu_01', { tool_input: { command } }), worktree, now)).toEqual({ accepted: true })
+    expect(readFileSync(registry(), 'utf8')).toBe(`${startLine('toolu_01', now)}\n`)
+  })
+
+  it.each<[string, string]>([
+    ['a command that does not mention vitest', starting('toolu_01', { tool_input: { command: 'npm test' } })],
+    ['no command', starting('toolu_01', { tool_input: {} })],
+    ['another tool', starting('toolu_01', { tool_name: 'Agent' })],
+    ['no tool_use_id', starting('toolu_01', { tool_use_id: undefined })],
+    ['a tool_use_id that is not a string', starting('toolu_01', { tool_use_id: 1 })],
+  ])('marks nothing and creates nothing under the home for %s', (_label, input) => {
+    expect(captureFact(input, worktree, now)).toBeUndefined()
+    expect(existsSync(join(home, '.local'))).toBe(false)
+  })
+
+  it('marks nothing and creates nothing under the home in a worktree with no .agent-flow', () => {
+    rmSync(join(worktree, '.agent-flow'), { recursive: true })
+    expect(captureFact(starting('toolu_01'), worktree, now)).toMatchObject({ accepted: false })
+    expect(existsSync(join(home, '.local'))).toBe(false)
+  })
+
+  it.each<[string, string]>([
+    ['a passing run', ending('toolu_01')],
+    ['a failing run', ending('toolu_01', { hook_event_name: 'PostToolUseFailure', tool_response: undefined, is_interrupt: false })],
+    ['an interrupted run', ending('toolu_01', {}, { interrupted: true })],
+    ['an interrupted failing run', ending('toolu_01', { hook_event_name: 'PostToolUseFailure', tool_response: undefined, is_interrupt: true })],
+    ['a run of a command outside the vitest grammar', ending('toolu_01', { tool_input: { command: 'vitest --watch' } })],
+  ])('marks the end of %s', (_label, input) => {
+    captureFact(starting('toolu_01'), worktree, at(-60_000))
+    captureFact(input, worktree, now)
+    expect(readFileSync(registry(), 'utf8')).toBe(`${startLine('toolu_01', at(-60_000))}\n${endLine('toolu_01', now)}\n`)
+  })
+
+  it.each<[string, string]>([
+    ['a run moved to the background', ending('toolu_01', {}, { backgroundTaskId: 'b1' })],
+    ['a PreToolUse', starting('toolu_01')],
+    ['an event with no name', ending('toolu_01', { hook_event_name: undefined })],
+  ])('marks no end for %s', (_label, input) => {
+    captureFact(starting('toolu_01'), worktree, at(-60_000))
+    captureFact(input, worktree, now)
+    expect(readFileSync(registry(), 'utf8')).not.toContain('"end"')
+  })
+
+  it('appends the fact of a run that no other run overlaps', () => {
+    captureFact(starting('toolu_01'), worktree, at(-60_000))
+    expect(captureFact(ending('toolu_01'), worktree, now)).toEqual({ accepted: true })
+    expect(JSON.parse(readFileSync(factsPath, 'utf8'))).toMatchObject({ step: '7', passed: 8, total: 9 })
+  })
+
+  it('writes no line while another run of the worktree has a start and no end', () => {
+    captureFact(starting('toolu_02'), worktree, at(-50_000))
+    captureFact(starting('toolu_01'), worktree, at(-40_000))
+    expect(captureFact(ending('toolu_01'), worktree, now)).toEqual({
+      accepted: false,
+      errors: [{ file: 'runs.jsonl', location: null, field: null, message: 'overlaps another vitest run' }],
+    })
+    expect(existsSync(factsPath)).toBe(false)
+  })
+
+  it('appends the fact when the other run ended before this run started', () => {
+    captureFact(starting('toolu_02'), worktree, at(-50_000))
+    captureFact(ending('toolu_02'), worktree, at(-45_000))
+    captureFact(starting('toolu_01'), worktree, at(-40_000))
+    expect(captureFact(ending('toolu_01'), worktree, now)).toEqual({ accepted: true })
+    expect(JSON.parse(readFileSync(factsPath, 'utf8'))).toMatchObject({ step: '7', passed: 8, total: 9 })
+  })
+
+  it('appends the fact when the other run in flight is in another worktree', () => {
+    const other = join(root, 'other')
+    mkdirSync(join(other, '.agent-flow'), { recursive: true })
+    captureFact(starting('toolu_02', { cwd: other }), other, at(-50_000))
+    captureFact(starting('toolu_01'), worktree, at(-40_000))
+    expect(captureFact(ending('toolu_01'), worktree, now)).toEqual({ accepted: true })
+    expect(readFileSync(registryOf(other), 'utf8')).toBe(`${startLine('toolu_02', at(-50_000))}\n`)
+  })
+
+  it('writes no line when the registry holds a line that is not a run mark', () => {
+    captureFact(starting('toolu_01'), worktree, at(-60_000))
+    appendFileSync(registry(), 'garbage\n')
+    expect(captureFact(ending('toolu_01'), worktree, now)).toMatchObject({ accepted: false })
+    expect(existsSync(factsPath)).toBe(false)
+  })
+
+  it('writes no line and leaves the target alone when the registry is a link', () => {
+    captureFact(starting('toolu_01'), worktree, at(-60_000))
+    const outside = join(root, 'outside.jsonl')
+    writeFileSync(outside, `${startLine('toolu_01', at(-60_000))}\n`)
+    rmSync(registry())
+    symlinkSync(outside, registry())
+    expect(captureFact(ending('toolu_01'), worktree, now)).toMatchObject({ accepted: false })
+    expect(existsSync(factsPath)).toBe(false)
+    expect(readFileSync(outside, 'utf8')).toBe(`${startLine('toolu_01', at(-60_000))}\n`)
+  })
+
+  // Valid marks that overlap nothing (ends of a run with no start), a few bytes under the ceiling.
+  it('writes no line when the registry is too full for the end of the run', () => {
+    captureFact(starting('toolu_01'), worktree, at(-60_000))
+    const filler = `${endLine('toolu_09', at(-70_000))}\n`
+    appendFileSync(registry(), filler.repeat(Math.floor((MAX_TEXT_LENGTH - 200) / filler.length)))
+    while (statSync(registry()).size + filler.length <= MAX_TEXT_LENGTH) appendFileSync(registry(), filler)
+    expect(captureFact(ending('toolu_01'), worktree, now)).toMatchObject({ accepted: false })
     expect(existsSync(factsPath)).toBe(false)
   })
 })

@@ -125,3 +125,15 @@ Feature: Capture: verified facts are kept in a sixth contract file
     Given a plan whose step "1" is in progress for the role qa
     When a subagent of type "qa" runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends failing, with a cucumber-shaped report
     Then verified-facts.jsonl holds no line
+
+  @scenario:S17
+  Scenario Outline: A vitest run that another vitest run of the worktree overlaps leaves no fact
+    Given a plan whose step "1" is in progress for the role qa
+    When two vitest runs of the worktree go through the hook in the order "<order>"
+    Then verified-facts.jsonl holds the lines of the runs "<written>", in that order
+
+    Examples:
+      | case                                                       | order                          | written |
+      | the second run started and has no end at the first's end   | start 1, start 2, end 1        | none    |
+      | the second run started and ended inside the first's window | start 1, start 2, end 2, end 1 | none    |
+      | the second run started after the first ended               | start 1, end 1, start 2, end 2 | 1, 2    |
