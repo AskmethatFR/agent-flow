@@ -109,6 +109,13 @@ Given(
 )
 
 Given(
+  'an exact copy of the captured line was appended by hand to the verified-fact file of that worktree',
+  function (this: ReportFeedWorld): void {
+    appendFileSync(factFileOf(this), fs.readFileSync(factFileOf(this), 'utf8'))
+  },
+)
+
+Given(
   'the verified-fact file of that worktree has an unattached vitest line of {int} passed out of {int}',
   function (this: ReportFeedWorld, passed: number, total: number): void {
     const line = JSON.stringify({

@@ -409,6 +409,14 @@ describe('readAgentFlowFile', () => {
       expect(readHostRecord(realIo, home(), worktree)).toEqual({ unavailable: 'unreadable' })
     })
 
+    it('reports a state folder reached through a linked .local as unreadable', () => {
+      const worktree = worktreeNamed('a')
+      withRecord(worktree, 'forged\n', join(root, 'outside'))
+      mkdirSync(home())
+      symlinkSync(join(root, 'outside', '.local'), join(home(), '.local'))
+      expect(readHostRecord(realIo, home(), worktree)).toEqual({ unavailable: 'unreadable' })
+    })
+
     it('reports a linked record as unreadable', () => {
       const worktree = worktreeNamed('a')
       writeFileSync(join(root, 'forged.jsonl'), 'forged\n')

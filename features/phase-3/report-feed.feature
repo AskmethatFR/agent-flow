@@ -68,3 +68,12 @@ Feature: Verified facts in the snapshot
     When the panel asks for the snapshot of that worktree without agents
     Then the step "s1" of the snapshot carries the verified fact "5 of 5 passed" from "vitest"
     And the snapshot has the single error at line 2 of "verified-facts.jsonl" saying "is not confirmed by the capture host"
+
+  @scenario:S8
+  Scenario: A line copied by hand shows once and the copy gives one error
+    Given a worktree has the step "dev-a" in progress
+    And the fact hook captured a vitest run of 5 passed out of 5 in that worktree
+    And an exact copy of the captured line was appended by hand to the verified-fact file of that worktree
+    When the panel asks for the snapshot of that worktree without agents
+    Then the step "s1" of the snapshot carries the verified fact "5 of 5 passed" from "vitest"
+    And the snapshot has the single error at line 2 of "verified-facts.jsonl" saying "is not confirmed by the capture host"

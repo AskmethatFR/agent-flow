@@ -141,6 +141,36 @@ describe('factEntriesOf against the host record', () => {
     expect(factEntriesOf(`${captured}\n`, recordOf(captured)).errors).toEqual([unconfirmed(1)])
   })
 
+  it('shows two equal lines when the record holds both copies', () => {
+    const captured = factLine()
+    expect(factEntriesOf(`${captured}\n${captured}\n`, `${captured}\n${captured}\n`)).toEqual({
+      entries: [
+        { step: 's1', text: captured },
+        { step: 's1', text: captured },
+      ],
+      unattached: [],
+      errors: [],
+    })
+  })
+
+  it('confirms one equal line per record copy, in file order, and gives the later one the error', () => {
+    const captured = factLine()
+    expect(factEntriesOf(`${captured}\n${captured}\n`, `${captured}\n`)).toEqual({
+      entries: [{ step: 's1', text: captured }],
+      unattached: [],
+      errors: [unconfirmed(2)],
+    })
+  })
+
+  it('gives no error when the record holds more copies than the file', () => {
+    const captured = factLine()
+    expect(factEntriesOf(`${captured}\n`, `${captured}\n${captured}\n`)).toEqual({
+      entries: [{ step: 's1', text: captured }],
+      unattached: [],
+      errors: [],
+    })
+  })
+
   it('puts the errors of the contract before those of the unconfirmed lines', () => {
     expect(factEntriesOf(`${factLine()}\nnot json\n`, '').errors).toEqual([
       { file: 'verified-facts.jsonl', location: 2, field: null, message: 'is not valid JSON' },

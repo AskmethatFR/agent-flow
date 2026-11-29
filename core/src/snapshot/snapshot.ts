@@ -63,9 +63,15 @@ const unavailableErrors = (file: string, { unavailable }: FileUnavailable): Cont
 const recordFile = 'verified-facts-record'
 
 // The lines of the capture host's record, compared as lines, never as bytes: a record appended
-// after a hand edit can start with a separator (verified-facts.md S17).
-const recordedLinesOf = (record: AgentFlowFile): ReadonlySet<string> =>
-  typeof record === 'string' ? new Set(record.split('\n')) : new Set()
+// after a hand edit can start with a separator (verified-facts.md S17). Each line is counted: a copy
+// confirms one fact line only (verified-facts.md S18).
+const recordedLinesOf = (record: AgentFlowFile): Map<string, number> => {
+  const counts = new Map<string, number>()
+  if (typeof record === 'string') {
+    for (const line of record.split('\n')) counts.set(line, (counts.get(line) ?? 0) + 1)
+  }
+  return counts
+}
 
 // Each valid line the record holds keeps its own text, in file order: an attached line becomes a
 // step-level entry, a step: null line goes to unattached, the input of
@@ -83,9 +89,13 @@ export const factEntriesOf = (file: AgentFlowFile, record: AgentFlowFile): FactE
   for (const { record: parsed, location } of records) {
     const { step } = parsed as { step: string | null }
     const text = lines[location - 1] as string
-    if (!recorded.has(text)) {
+    const copies = recorded.get(text) ?? 0
+    if (copies === 0) {
       unconfirmed.push({ file: verifiedFactsContract.file, location, field: null, message: 'is not confirmed by the capture host' })
-    } else if (step === null) unattached.push(text)
+      continue
+    }
+    recorded.set(text, copies - 1)
+    if (step === null) unattached.push(text)
     else entries.push({ step, text })
   }
   const recordErrors = typeof record === 'string' ? [] : unavailableErrors(recordFile, record)
