@@ -476,7 +476,7 @@ The instants come from the hook's own clock (S16, the run window). `runs.jsonl` 
 
 **Failures.** Any failure of the registry writes no fact line: a home that does not resolve, a folder that is a link, a `runs.jsonl` that is a link or cannot be read, a malformed line, or an append past the ceiling. The hook still exits 0 and prints nothing (G4).
 
-**A run whose own start is missing** (no `PreToolUse` was seen, or the event has no `tool_use_id`) keeps the S16 behaviour in this task: the rule is not applied to it. A later task of #128 refuses it.
+**A run whose own start is missing is refused** (`fact-capture.ts:83`, `run-registry.ts:87`): a `PostToolUse` or `PostToolUseFailure` of a command in the grammar writes no line when its `tool_use_id` is missing or not a string, or when `runs.jsonl` holds no start for it, whether or not another run is in flight. Pinned by `fact-capture/S18` and by `fact-capture.test.ts` ("writes no line for a ...").
 
 Rejected options:
 - The registry in `.agent-flow`: the contract check refuses every name that is not a contract file (`fact-capture/S9`), and the agent can write there, so it could erase a start or add an end.

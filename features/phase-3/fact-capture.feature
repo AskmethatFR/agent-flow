@@ -137,3 +137,9 @@ Feature: Capture: verified facts are kept in a sixth contract file
       | the second run started and has no end at the first's end   | start 1, start 2, end 1        | none    |
       | the second run started and ended inside the first's window | start 1, start 2, end 2, end 1 | none    |
       | the second run started after the first ended               | start 1, end 1, start 2, end 2 | 1, 2    |
+
+  @scenario:S18
+  Scenario: A vitest run whose start was never registered leaves no fact
+    Given a plan whose step "1" is in progress for the role qa
+    When a vitest run of the worktree ends through the hook with no start registered
+    Then verified-facts.jsonl holds no line

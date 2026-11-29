@@ -95,6 +95,8 @@ describe('fact hook process', { timeout: 30_000 }, () => {
     ['PostToolUse', 'a passing run', passingEvent],
     ['PostToolUseFailure', 'a failing run', failingEvent],
   ])('writes one fact through the command registered on %s for %s, silently, with exit 0', (event, _label, input) => {
+    // The run was started: the host sends its PreToolUse first (a run with no start leaves no line).
+    runRegistered(settings.hooks.PreToolUse[0].hooks[0].command, eventOf('PreToolUse', {}))
     const result = runRegistered(settings.hooks[event].at(-1).hooks[0].command, input())
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)

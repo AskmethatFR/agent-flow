@@ -41,8 +41,7 @@ describe('overlapsAnother', () => {
     expect(overlapsAnother([...own, { run: 'b', start: 50 }, { run: 'b', end: 99 }, { run: 'b', end: 150 }], 'a', 200)).toBe(false)
   })
 
-  // shortcut: a run whose own start is missing keeps the behaviour before the registry (#161 S14);
-  // S15 refuses it.
+  // The refusal of such a run is overlapOf's (see 'refuses a run with no start of its own').
   it('leaves a run with no start of its own unjudged, whatever the other runs', () => {
     expect(overlapsAnother([{ run: 'b', start: 150 }], 'a', 200)).toBe(false)
   })
@@ -112,6 +111,20 @@ describe('the run registry', () => {
     markStart(home, worktree, 'toolu_01', at(0))
     markEnd(home, worktree, 'toolu_01', at(5))
     expect(overlapOf(home, worktree, 'toolu_01', at(5))).toBeUndefined()
+  })
+
+  it('refuses a run with no start of its own, whatever the other runs', () => {
+    markStart(home, worktree, 'toolu_02', at(1))
+    markEnd(home, worktree, 'toolu_01', at(5))
+    expect(overlapOf(home, worktree, 'toolu_01', at(5))).toEqual(refuse('has no start for this run'))
+  })
+
+  it('reads the first start of this run', () => {
+    markStart(home, worktree, 'toolu_02', at(50))
+    markEnd(home, worktree, 'toolu_02', at(200))
+    markStart(home, worktree, 'toolu_01', at(100))
+    markStart(home, worktree, 'toolu_01', at(300))
+    expect(overlapOf(home, worktree, 'toolu_01', at(400))).toEqual(overlapping)
   })
 
   it('finds the overlap of another run of the worktree still in flight', () => {

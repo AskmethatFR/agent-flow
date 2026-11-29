@@ -22,10 +22,10 @@ const timeOf = (marks: readonly RunMark[], run: string, key: 'start' | 'end'): n
 
 // Overlap (docs/technical/decisions/verified-facts.md S17): another run of the worktree overlaps this
 // one when it started no later than this end and has no end, or ended no earlier than this start. A
-// start with no end blocks, whatever the reason the end never came (ruling 2026-11-29).
+// start with no end blocks, whatever the reason the end never came (ruling 2026-11-29). A run with
+// no start of its own overlaps nothing here: overlapOf refuses it before this is asked.
 export const overlapsAnother = (marks: readonly RunMark[], run: string, end: number): boolean => {
   const start = timeOf(marks, run, 'start')
-  // shortcut: a run with no start of its own keeps the behaviour before the registry; S15 refuses it.
   if (start === undefined) return false
   return marks.some((mark) => {
     if (mark.run === run || !('start' in mark) || mark.start > end) return false
@@ -84,6 +84,7 @@ export function createRunRegistry(io: AppendIo): Registry {
       if ('accepted' in file) return file
       const marks = marksOf(file.text)
       if (marks === undefined) return refuse('holds a line that is not a run mark')
+      if (timeOf(marks, run, 'start') === undefined) return refuse('has no start for this run')
       return overlapsAnother(marks, run, end.getTime()) ? refuse('overlaps another vitest run') : undefined
     },
   }

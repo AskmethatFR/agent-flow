@@ -41,17 +41,11 @@ const isDuration = (value: unknown): value is number => Number.isSafeInteger(val
 // Scope (docs/technical/decisions/verified-facts.md): the event belongs to the worktree only when
 // the realpath of its cwd is the realpath of the worktree root. A missing, relative or unresolvable
 // cwd, or a subdirectory or another tree, is not that root. A project directory that does not
-// resolve is not judged here: the writer refuses it, as it always did.
+// resolve is no root either: the registry refuses it at the end mark, before this is asked.
 const isElsewhere = (cwd: unknown, projectDir: string): boolean => {
   if (typeof cwd !== 'string' || !isAbsolute(cwd)) return true
-  let root: string
   try {
-    root = realpathSync(projectDir)
-  } catch {
-    return false
-  }
-  try {
-    return realpathSync(cwd) !== root
+    return realpathSync(cwd) !== realpathSync(projectDir)
   } catch {
     return true
   }
@@ -84,7 +78,10 @@ export function captureFact(
   if (isElsewhere(field(payload, 'cwd'), projectDir)) return undefined
   const durationMs = field(payload, 'duration_ms')
   if (!isDuration(durationMs)) return undefined
-  const overlap = registered ? overlapOf(home, projectDir, run, now()) : undefined
+  // A run is the one its PreToolUse started: with no string tool_use_id there is no start to find,
+  // and a string one that was never started is refused by the registry.
+  if (typeof run !== 'string') return undefined
+  const overlap = overlapOf(home, projectDir, run, now())
   if (overlap !== undefined) return overlap
   return appendFact(projectDir, { agentType: field(payload, 'agent_type'), at: now().toISOString(), durationMs })
 }

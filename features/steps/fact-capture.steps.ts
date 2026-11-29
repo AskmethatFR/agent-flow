@@ -177,17 +177,17 @@ const spawnHook = (
   outcome: string,
   durationMs: number,
 ): void => {
-  spawnEvent(world, {
-    ...endedEventOf(outcome),
-    ...interruptOf(outcome),
+  const run = {
     cwd: world.worktree,
     agent_id: 'a1b2c3',
     agent_type: agentType,
     tool_name: 'Bash',
     tool_input: { command, description: 'Run vitest' },
     tool_use_id: 'toolu_01',
-    duration_ms: durationMs,
-  })
+  }
+  // A run ends only if it was started: the host sends its PreToolUse first (S18).
+  spawnEvent(world, { hook_event_name: 'PreToolUse', ...run })
+  spawnEvent(world, { ...endedEventOf(outcome), ...interruptOf(outcome), ...run, duration_ms: durationMs })
 }
 
 const runVitest = (
@@ -544,6 +544,12 @@ When(
     }
   },
 )
+
+// S18: the end of a run arrives with no PreToolUse before it.
+When('a vitest run of the worktree ends through the hook with no start registered', function (this: FactCaptureWorld): void {
+  writeReport(this, ...(runCounts['1'] as readonly [number, number]))
+  spawnEvent(this, { ...endedEventOf('passing'), ...runEventOf(this, '1'), duration_ms: freshRunDuration })
+})
 
 Then(
   'verified-facts.jsonl holds the lines of the runs {string}, in that order',

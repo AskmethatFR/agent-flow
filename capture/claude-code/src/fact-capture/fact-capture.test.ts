@@ -44,7 +44,20 @@ const passing = (overlays: Record<string, unknown> = {}, response: Record<string
     tool_name: 'Bash',
     tool_input: { command: literal, description: 'Run vitest' },
     tool_response: { stdout: 'JSON report written', stderr: '', interrupted: false, isImage: false, ...response },
+    tool_use_id: 'toolu_01',
     duration_ms: 60_000,
+    ...overlays,
+  })
+
+// The PreToolUse of a run: the host starts it before it ends it.
+const starting = (run: string, overlays: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    hook_event_name: 'PreToolUse',
+    cwd: worktree,
+    agent_type: 'qa',
+    tool_name: 'Bash',
+    tool_input: { command: literal, description: 'Run vitest' },
+    tool_use_id: run,
     ...overlays,
   })
 
@@ -74,6 +87,11 @@ afterEach(() => {
 })
 
 describe('captureFact', () => {
+  // Every run below was started: a run with no start leaves no line (docs verified-facts.md S17).
+  beforeEach(() => {
+    captureFact(starting('toolu_01'), worktree, () => new Date(end.getTime() - 60_000))
+  })
+
   it('appends one fact, at the run end, for a passing run of the literal vitest command', () => {
     expect(captureFact(passing(), worktree, now)).toEqual({ accepted: true })
     expect(readFileSync(factsPath, 'utf8')).toBe(
@@ -114,7 +132,7 @@ describe('captureFact', () => {
     ['a run whose interrupted flag is missing', passing({ tool_response: { stdout: '' } })],
     ['a run moved to the background, not ended', passing({}, { backgroundTaskId: 'b1', timedOutAfterMs: 3000 })],
     ['a run moved to the background, whatever its interrupted flag', passing({ tool_response: { backgroundTaskId: 'b1' } })],
-    ['a PreToolUse event', passing({ hook_event_name: 'PreToolUse' })],
+    ['a PreToolUse event with no tool_use_id', passing({ hook_event_name: 'PreToolUse', tool_use_id: undefined })],
     ['an event with no name', passing({ hook_event_name: undefined })],
     ['another tool', passing({ tool_name: 'Agent' })],
     ['no tool name', passing({ tool_name: undefined })],
@@ -174,11 +192,13 @@ describe('captureFact', () => {
     expect(captureFact(passing({ cwd: process.cwd() }), '', now)).toBeUndefined()
   })
 
-  it('leaves a project directory that does not resolve to the refusal of the writer', () => {
+  // The end of the run is marked first, so the registry refuses it before the writer is reached.
+  it('refuses a project directory that does not resolve, and writes no line', () => {
     expect(captureFact(passing(), join(root, 'missing'), now)).toEqual({
       accepted: false,
-      errors: [{ file: 'verified-facts.jsonl', location: null, field: null, message: 'worktree cannot be resolved' }],
+      errors: [{ file: 'runs.jsonl', location: null, field: null, message: 'worktree cannot be resolved' }],
     })
+    expect(existsSync(factsPath)).toBe(false)
   })
 
   it('appends one fact when the cwd or the project directory is a link that resolves to the worktree root', () => {
@@ -252,16 +272,6 @@ describe('captureFact with the run registry', () => {
     join(home, '.local/state/agent-flow/worktrees', createHash('sha256').update(tree).digest('hex'), 'runs.jsonl')
   const registry = () => registryOf(worktree)
   const at = (offset: number) => () => new Date(end.getTime() + offset)
-  const starting = (run: string, overlays: Record<string, unknown> = {}) =>
-    JSON.stringify({
-      hook_event_name: 'PreToolUse',
-      cwd: worktree,
-      agent_type: 'qa',
-      tool_name: 'Bash',
-      tool_input: { command: literal, description: 'Run vitest' },
-      tool_use_id: run,
-      ...overlays,
-    })
   const ending = (run: string, overlays: Record<string, unknown> = {}, response: Record<string, unknown> = {}) =>
     passing({ tool_use_id: run, ...overlays }, response)
   const startLine = (run: string, clock: () => Date) => JSON.stringify({ run, tool: 'vitest', start: clock().toISOString() })
@@ -316,6 +326,39 @@ describe('captureFact with the run registry', () => {
     captureFact(starting('toolu_01'), worktree, at(-60_000))
     captureFact(input, worktree, now)
     expect(readFileSync(registry(), 'utf8')).not.toContain('"end"')
+  })
+
+  // A run is the one its PreToolUse started: an end with no string tool_use_id, or with one that
+  // was never started, is not observed, whether or not another run is in flight.
+  const noStart = {
+    accepted: false,
+    errors: [{ file: 'runs.jsonl', location: null, field: null, message: 'has no start for this run' }],
+  }
+  const unobserved: [string, Record<string, unknown>, unknown][] = [
+    ['no tool_use_id', { tool_use_id: undefined }, undefined],
+    ['a tool_use_id that is not a string', { tool_use_id: 1 }, undefined],
+    ['a tool_use_id that was never started', { tool_use_id: 'toolu_09' }, noStart],
+  ]
+  const posts: [string, Record<string, unknown>][] = [
+    ['PostToolUse', {}],
+    ['PostToolUseFailure', { hook_event_name: 'PostToolUseFailure', tool_response: undefined, is_interrupt: false }],
+  ]
+  it.each(
+    unobserved.flatMap(([id, ofId, refusal]) =>
+      posts.flatMap(([post, ofPost]) =>
+        [false, true].map((inFlight): [string, Record<string, unknown>, Record<string, unknown>, unknown, boolean] => [
+          `${post} with ${id}${inFlight ? ', another run in flight' : ''}`,
+          ofId,
+          ofPost,
+          refusal,
+          inFlight,
+        ]),
+      ),
+    ),
+  )('writes no line for a %s', (_label, ofId, ofPost, refusal, inFlight) => {
+    if (inFlight) captureFact(starting('toolu_02'), worktree, at(-50_000))
+    expect(captureFact(ending('toolu_01', { ...ofPost, ...ofId }), worktree, now)).toEqual(refusal)
+    expect(existsSync(factsPath)).toBe(false)
   })
 
   it('appends the fact of a run that no other run overlaps', () => {
