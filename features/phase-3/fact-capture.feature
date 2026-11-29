@@ -22,7 +22,7 @@ Feature: Capture: verified facts are kept in a sixth contract file
     Given a plan whose step "1" is in progress for the role qa
     And a subagent of type "qa" runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends passing, 3 of 3 tests passed
     When a subagent of type "qa" runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends failing, 2 of 5 tests passed
-    Then verified-facts.jsonl holds two lines in run order, on step "1", the first with 3 passed of 3 and the second with 2 passed of 5
+    Then verified-facts.jsonl holds two lines in run order, on step "1", the first with 3 passed of 3 and 0 failed suites, the second with 2 passed of 5 and 1 failed suites
     And the whole verified-facts.jsonl passes the contract check
 
   @scenario:S4
@@ -110,15 +110,18 @@ Feature: Capture: verified facts are kept in a sixth contract file
   Scenario Outline: A run in a worktree with no valid plan, or with no .agent-flow, leaves nothing and prints nothing
     Given a worktree in the state "<state>"
     And a fresh vitest report of 3 of 3 tests passed
-    When the fact hook runs through its registered command on a passing vitest run
+    When the fact hook runs through its registered command on a <outcome> vitest run
     Then nothing is created under .agent-flow
     And the hook exits with status 0 and prints nothing on stdout or stderr
 
     Examples:
-      | state                             |
-      | with no plan.json                 |
-      | with a contract-invalid plan.json |
-      | with no .agent-flow               |
+      | state                             | outcome |
+      | with no plan.json                 | passing |
+      | with no plan.json                 | failing |
+      | with a contract-invalid plan.json | passing |
+      | with a contract-invalid plan.json | failing |
+      | with no .agent-flow               | passing |
+      | with no .agent-flow               | failing |
 
   @scenario:S16
   Scenario: A cucumber-shaped report at the vitest path leaves no fact

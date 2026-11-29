@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { type SpawnSyncReturns, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   existsSync,
@@ -376,14 +376,16 @@ Then(
 )
 
 Then(
-  'verified-facts.jsonl holds two lines in run order, on step {string}, the first with {int} passed of {int} and the second with {int} passed of {int}',
+  'verified-facts.jsonl holds two lines in run order, on step {string}, the first with {int} passed of {int} and {int} failed suites, the second with {int} passed of {int} and {int} failed suites',
   function (
     this: FactCaptureWorld,
     step: string,
     firstPassed: number,
     firstTotal: number,
+    firstFailedSuites: number,
     secondPassed: number,
     secondTotal: number,
+    secondFailedSuites: number,
   ): void {
     const content = readFileSync(factsPathOf(this), 'utf8')
     assert.ok(content.endsWith('\n'), 'the file ends with a newline')
@@ -391,7 +393,7 @@ Then(
     assert.equal(lines.length, 2, 'exactly two lines, none empty')
     const facts = lines.map((line) => JSON.parse(line))
     const withoutAt = ({ at: _at, ...rest }: Record<string, unknown>): Record<string, unknown> => rest
-    const expected = (passed: number, total: number): Record<string, unknown> => ({
+    const expected = (passed: number, total: number, failedSuites: number): Record<string, unknown> => ({
       tool: 'vitest',
       step,
       attachment: 'role',
@@ -399,9 +401,12 @@ Then(
       roleFrom: 'host',
       passed,
       total,
-      failedSuites: total === passed ? 0 : 1,
+      failedSuites,
     })
-    assert.deepEqual(facts.map(withoutAt), [expected(firstPassed, firstTotal), expected(secondPassed, secondTotal)])
+    assert.deepEqual(facts.map(withoutAt), [
+      expected(firstPassed, firstTotal, firstFailedSuites),
+      expected(secondPassed, secondTotal, secondFailedSuites),
+    ])
     assert.ok(facts[0].at <= facts[1].at, 'the second line was written after the first')
   },
 )
@@ -434,16 +439,26 @@ Then(
 // S15: the hook runs as capture/claude-code/settings.json registers it, through sh, with the event on stdin.
 const vitestCommand = 'npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json'
 
-const registeredFactCommand = (): string => {
+const registeredFactCommand = (event: string): string => {
   const settings = JSON.parse(readFileSync(join(repo, 'capture/claude-code/settings.json'), 'utf8')) as {
-    hooks: { PostToolUse: { matcher: string; hooks: { command: string }[] }[] }
+    hooks: Record<string, { matcher: string; hooks: { command: string }[] }[]>
   }
-  const commands = settings.hooks.PostToolUse.filter((entry) => entry.matcher === 'Bash')
+  const commands = (settings.hooks[event] ?? [])
+    .filter((entry) => entry.matcher === 'Bash')
     .flatMap((entry) => entry.hooks.map((hook) => hook.command))
     .filter((command) => command.includes('fact-capture/hook.ts'))
-  assert.equal(commands.length, 1, 'one fact hook is registered on Bash')
+  assert.equal(commands.length, 1, `one fact hook is registered on Bash for ${event}`)
   return commands[0] as string
 }
+
+const runRegistered = (world: FactCaptureWorld, event: string, payload: object): SpawnSyncReturns<string> =>
+  spawnSync('sh', ['-c', registeredFactCommand(event)], {
+    cwd: world.worktree,
+    input: JSON.stringify(payload),
+    timeout: 10_000,
+    encoding: 'utf8',
+    env: { ...process.env, AGENT_FLOW_HOME: repo, CLAUDE_PROJECT_DIR: world.worktree, HOME: homeOf(world) },
+  })
 
 const contractInvalidPlan = JSON.stringify({
   issue: '#128',
@@ -479,26 +494,23 @@ const agentFlowListingOf = (world: FactCaptureWorld): readonly string[] | null =
   return existsSync(directory) ? readdirSync(directory).sort() : null
 }
 
-When('the fact hook runs through its registered command on a passing vitest run', function (this: FactCaptureWorld): void {
+// The run starts (the registered PreToolUse) before it ends (the registered end event of its outcome):
+// without the start the hook writes nothing, so the scenario would pass for any worktree state.
+When('the fact hook runs through its registered command on a {word} vitest run', function (this: FactCaptureWorld, outcome: string): void {
   this.agentFlowBefore = agentFlowListingOf(this)
   mkdirSync(homeOf(this), { recursive: true })
-  const event = {
-    ...endedEventOf('passing'),
+  const run = {
     cwd: this.worktree,
     agent_id: 'a1b2c3',
     agent_type: 'qa',
     tool_name: 'Bash',
     tool_input: { command: vitestCommand, description: 'Run vitest' },
     tool_use_id: 'toolu_01',
-    duration_ms: freshRunDuration,
   }
-  const result = spawnSync('sh', ['-c', registeredFactCommand()], {
-    cwd: this.worktree,
-    input: JSON.stringify(event),
-    timeout: 10_000,
-    encoding: 'utf8',
-    env: { ...process.env, AGENT_FLOW_HOME: repo, CLAUDE_PROJECT_DIR: this.worktree, HOME: homeOf(this) },
-  })
+  const start = runRegistered(this, 'PreToolUse', { hook_event_name: 'PreToolUse', ...run })
+  assert.equal(start.status, 0, start.stderr)
+  const ended = endedEventOf(outcome) as { hook_event_name: string }
+  const result = runRegistered(this, ended.hook_event_name, { ...ended, ...run, duration_ms: freshRunDuration })
   this.status = result.status
   this.stdout = result.stdout
   this.stderr = result.stderr
