@@ -10,13 +10,15 @@ type Fact = Snapshot['steps'][number]['facts'][number]
 const BADGE: Record<Fact['origin'], string> = { verified: 'Verified', declared: 'Declared' }
 
 type StepDetailProps = {
+  status: Snapshot['steps'][number]['status']
+  ranTool: Snapshot['steps'][number]['ranTool']
   decisions: readonly Decision[]
   omittedDecisions: number
   facts: readonly Fact[]
   textColor: string
 }
 
-export const StepDetail = ({ decisions, omittedDecisions, facts, textColor }: StepDetailProps) => (
+export const StepDetail = ({ status, ranTool, decisions, omittedDecisions, facts, textColor }: StepDetailProps) => (
   <View>
     {decisions.length === 0 ? <Text style={{ color: textColor }}>No decision logged for this step.</Text> : null}
     {decisions.map(({ title, why, rejected, role, confidence }, index) => (
@@ -37,5 +39,10 @@ export const StepDetail = ({ decisions, omittedDecisions, facts, textColor }: St
         <Text style={{ color: textColor }}>{`Source: ${toDisplayText(source)}`}</Text>
       </View>
     ))}
+    {status === 'done' && ranTool === false ? (
+      <Text style={{ color: textColor }}>
+        {toDisplayText('No test or mutation tool ran in this step, so it has no verified fact.')}
+      </Text>
+    ) : null}
   </View>
 )
