@@ -106,3 +106,32 @@ each keyword in turn and loosens each anchor and character range (`^`, `$`,
 `[0-5]` to `[0-9]`, `\\.` to `.`), runs the core tests after each change,
 restores the file, and reports every mutant the tests did not kill. Run it from
 the target repo at the feature barrier of a ticket that adds or changes a schema.
+
+## 2026-11-30 — TDD provenance was unmeasurable, and is still half-blind under OpenCode (found on #129)
+
+Three separate defects, all in the `agentic-skills` harness, all producing a
+green-looking signal that carried no information:
+
+1. **Permitted edits were never logged.** `claude/hooks/tdd_guard.py` called
+   `_tdd.append` only on the deny path, so a lane that followed TDD logged
+   `EDITS: test 0, prod 0` and `RED_TO_GREEN_CYCLES: 0` — always. Every lane in
+   the #116 and #129 sessions showed this, including lanes in merged PRs. Fixed:
+   append a `{"t": "edit"}` event on permit, in the shape `bin/tdd-log` reads.
+2. **Green runs were recorded as `unknown` under OpenCode.** `_tdd.outcome`
+   returned `pass` only when `returnCode == 0`, and OpenCode's shell result
+   carries no exit code (`result.output.exit` absent; `tests/fixtures/opencode/
+   shell-after-none.json` shows the honest shape). So no red/green pair could
+   ever close. Fixed: when the code is `None`, trust the runner's own pass
+   marker, exactly as the piped branch already did. A failure marker or a broken
+   run is ruled out earlier in the same function, so a red run cannot turn green.
+3. **`team-impact` and `tdd-log` are not npm packages.** Lanes were told to run
+   `team-impact <base>`; `npx team-impact` 404s and its `exit 4` was read as
+   "no test selected". The real binaries are in
+   `agentic-skills/claude/bin/` (also symlinked into `PATH` by the plugin's
+   `ctx.shell.hook("create.before")`, which only applies to shells that already
+   carry `env`). Briefs must name the full path until the shim covers bare calls.
+
+Still open: the plugin's `PLUGIN_ROOT` resolves to the working tree
+(`agentic-skills/claude`), not the `.claude/plugins/cache` copy, so a fix applied
+to the cache has no effect. Confirm the path before editing, and re-check the live
+file after switching branches — a `git switch` in that repo reverts a hot edit.
