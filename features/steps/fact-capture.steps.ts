@@ -125,6 +125,10 @@ Given(
   },
 )
 
+Given('a plan whose steps are all not started', function (this: FactCaptureWorld): void {
+  planWithStepsInProgress(this, [])
+})
+
 // The host delivers a passing run as PostToolUse and a failing one as PostToolUseFailure
 // (docs/technical/decisions/evidence/verified-facts/capture-128/run.txt).
 const endedEventOf = (outcome: string): object =>

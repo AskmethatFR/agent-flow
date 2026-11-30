@@ -404,6 +404,14 @@ describe('appendFact', () => {
     expect(existsSync(factsPath)).toBe(false)
   })
 
+  it('marks the line unattached when no step is in progress', () => {
+    writeFileSync(join(agentFlow, 'plan.json'), planWith([stepOf('1', 'qa', 'todo')]))
+    expect(appendFact(worktree, { agentType: 'qa', at })).toEqual({ accepted: true })
+    expect(readFileSync(factsPath, 'utf8')).toBe(
+      `${JSON.stringify({ at, tool: 'vitest', step: null, attachment: 'unattached', role: 'qa', roleFrom: 'host', passed: 4, total: 5, failedSuites: 1 })}\n`,
+    )
+  })
+
   const refusedBy = (file: string, message: string) => ({ accepted: false, errors: [{ file, message }] })
 
   it.each<[string, () => string, object]>([
@@ -426,14 +434,6 @@ describe('appendFact', () => {
       'plan.json is contract-invalid',
       () => (writeFileSync(join(agentFlow, 'plan.json'), '{"steps":"none"}'), worktree),
       { accepted: false, errors: [{ file: 'plan.json' }, { file: 'plan.json' }, { file: 'plan.json' }] },
-    ],
-    [
-      'no step is in progress',
-      () => (writeFileSync(join(agentFlow, 'plan.json'), planWith([stepOf('1', 'qa', 'todo')])), worktree),
-      {
-        accepted: false,
-        errors: [{ file: 'verified-facts.jsonl', field: 'step', message: 'no step is in progress' }],
-      },
     ],
     [
       'the report is missing',

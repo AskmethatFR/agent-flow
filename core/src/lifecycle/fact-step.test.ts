@@ -51,11 +51,8 @@ describe('factStepOf', () => {
   it.each<[string, unknown]>([
     ['a named role', 'qa'],
     ['a null role', null],
-  ])('still refuses %s when no step is in progress', (_name, role) => {
-    expect(factStepOf(planText(step('s1', 'dev-a')), role)).toEqual({
-      accepted: false,
-      errors: [{ file: 'decisions.jsonl', location: null, field: 'step', message: 'no step is in progress' }],
-    })
+  ])('leaves a fact unattached for %s when no step is in progress', (_name, role) => {
+    expect(factStepOf(planText(step('s1', 'dev-a')), role)).toEqual(unattached)
   })
 
   it.each<[string, string]>([

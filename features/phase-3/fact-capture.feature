@@ -26,18 +26,23 @@ Feature: Capture: verified facts are kept in a sixth contract file
     And the whole verified-facts.jsonl passes the contract check
 
   @scenario:S3
-  Scenario Outline: A run with no matching step while several steps are in progress leaves an unattached fact
-    Given a plan whose steps "1" for the role dev-a and "2" for the role dev-b are in progress
+  Scenario Outline: A run with no matching step leaves an unattached fact
+    Given <plan>
     When <runner> runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends passing, 3 of 3 tests passed
     Then verified-facts.jsonl holds one line on no step, attachment unattached, role <role>, roleFrom <roleFrom>, with 3 passed of 3 and 0 failed suites
     And the whole verified-facts.jsonl passes the contract check
     And the host record holds that line
 
     Examples:
-      | runner                        | role | roleFrom |
-      | a subagent of type "qa"       | qa   | host     |
-      | the main session              | null | null     |
-      | a subagent of type "other:qa" | null | null     |
+      | plan                                                                                 | runner                        | role | roleFrom |
+      | a plan whose steps "1" for the role dev-a and "2" for the role dev-b are in progress | a subagent of type "qa"       | qa   | host     |
+      | a plan whose steps "1" for the role dev-a and "2" for the role dev-b are in progress | the main session              | null | null     |
+      | a plan whose steps "1" for the role dev-a and "2" for the role dev-b are in progress | a subagent of type "other:qa" | null | null     |
+
+    Examples: No step in progress
+      | plan                                    | runner                  | role | roleFrom |
+      | a plan whose steps are all not started | a subagent of type "qa" | qa   | host     |
+      | a plan whose steps are all not started | the main session        | null | null     |
 
   @scenario:S4
   Scenario Outline: A run attaches to the only step in progress when it is another role's, marked only-step

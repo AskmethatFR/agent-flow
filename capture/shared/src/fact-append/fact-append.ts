@@ -6,14 +6,7 @@ import { ROLE_IDS, factStepOf } from '@agent-flow/core/lifecycle'
 import { readTestReport } from '@agent-flow/core/snapshot'
 import { appendLine } from '../shared/confined-append'
 import type { AppendIo } from '../shared/confined-append'
-import {
-  confineAgentFlow,
-  decisionsFile,
-  inspectFolder,
-  readContractFile,
-  readPlan,
-  refusalFor,
-} from '../shared/confinement'
+import { confineAgentFlow, inspectFolder, readContractFile, readPlan, refusalFor } from '../shared/confinement'
 import type { ContractFile, Rejected } from '../shared/confinement'
 import { hostStateFolder } from '../shared/host-state'
 
@@ -102,13 +95,6 @@ const vitestCountsOf = (io: AppendIo, realWorktree: string, run: ObservedRun): C
   return source === 'vitest' ? { passed, total, failedSuites } : refuseReport('is not a vitest JSON report')
 }
 
-// factStepOf names the decisions file in the one error of its own refusals (decision-append's
-// file); a fact refusal names the file the writer is writing. A plan refusal stays as it is.
-const relabelled = (refusal: ValidationResult & { accepted: false }): ValidationResult => {
-  const [first] = refusal.errors
-  return first.file === decisionsFile ? refuse(first.message, first.field) : refusal
-}
-
 export function createFactAppender(io: AppendIo): Appender {
   return function appendFact(worktree, run, home) {
     const role = hostRoleOf(run.agentType) ?? null
@@ -117,7 +103,7 @@ export function createFactAppender(io: AppendIo): Appender {
     const plan = readPlan(io, join(confined.directory, 'plan.json'))
     if ('accepted' in plan) return plan
     const step = factStepOf(plan.text, role)
-    if (!step.accepted) return relabelled(step)
+    if (!step.accepted) return step
     const counts = vitestCountsOf(io, confined.realWorktree, run)
     if ('accepted' in counts) return counts
     const line = JSON.stringify({

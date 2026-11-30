@@ -71,7 +71,8 @@ export function factStepOf(plan: string, role: unknown): FactStepResult {
   const read = readPlan(plan)
   if (!read.accepted) return read
   const choice = stepChoiceOf(read.plan.steps, role)
-  if (choice.kind === 'none') return refused('step', 'no step is in progress')
-  if (choice.kind === 'ambiguous') return { accepted: true, stepId: null, attachment: 'unattached' }
+  if (choice.kind === 'none' || choice.kind === 'ambiguous') {
+    return { accepted: true, stepId: null, attachment: 'unattached' }
+  }
   return { accepted: true, stepId: choice.stepId, attachment: choice.kind }
 }
