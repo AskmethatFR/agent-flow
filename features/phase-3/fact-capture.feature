@@ -4,6 +4,83 @@
 Feature: Capture: verified facts are kept in a sixth contract file
   Every tool run the capture host observes leaves one line in `.agent-flow/verified-facts.jsonl`, so a fact outlives the run. The file is a frozen contract file like the five before it: the contract check accepts it and still refuses any other name.
 
+  @scenario:S1
+  Scenario Outline: A qa subagent's vitest run leaves one fact on its step
+    Given a plan whose step "1" is in progress for the role qa
+    When a subagent of type "<agentType>" runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends <outcome>, <passed> of <total> tests passed
+    Then verified-facts.jsonl holds one line on step "1", attachment role, role qa, roleFrom host, with <passed> passed of <total> and <failedSuites> failed suites
+    And the whole verified-facts.jsonl passes the contract check
+
+    Examples:
+      | agentType        | outcome | passed | total | failedSuites |
+      | qa               | passing | 3      | 3     | 0            |
+      | qa               | failing | 2      | 3     | 1            |
+      | agentic-team:qa  | passing | 3      | 3     | 0            |
+
+  @scenario:S2
+  Scenario: Two vitest runs leave two facts, in run order
+    Given a plan whose step "1" is in progress for the role qa
+    And a subagent of type "qa" runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends passing, 3 of 3 tests passed
+    When a subagent of type "qa" runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends failing, 2 of 5 tests passed
+    Then verified-facts.jsonl holds two lines in run order, on step "1", the first with 3 passed of 3 and 0 failed suites, the second with 2 passed of 5 and 1 failed suites
+    And the whole verified-facts.jsonl passes the contract check
+
+  @scenario:S4
+  Scenario Outline: A run attaches to the only step in progress when it is another role's, marked only-step
+    Given a plan whose step "1" is in progress for the role dev-a
+    When <runner> runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends passing, 3 of 3 tests passed
+    Then verified-facts.jsonl holds one line on step "1", attachment only-step, role <role>, roleFrom <roleFrom>, with 3 passed of 3 and 0 failed suites
+    And the whole verified-facts.jsonl passes the contract check
+
+    Examples:
+      | runner                             | role | roleFrom |
+      | a subagent of type "qa"            | qa   | host     |
+      | a subagent of type "other:qa"      | null | null     |
+      | the main session                   | null | null     |
+
+  @scenario:S5
+  Scenario Outline: A report that was not written during the run leaves no fact
+    Given a plan whose step "1" is in progress for the role qa
+    And a vitest report of 3 of 3 tests passed, "<state>"
+    When a subagent of type "qa" runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends passing, after 631 ms
+    Then verified-facts.jsonl holds no line
+
+    Examples:
+      | case                                                                         | state                                            |
+      | a report written before the run                                              | written before the run                           |
+      | a report whose mtime was moved into the run but which was changed before it | mtime moved into the run, changed before the run |
+
+  @scenario:S6
+  Scenario Outline: A run that is not exactly the vitest form, or that did not end, leaves no fact
+    Given a plan whose step "1" is in progress for the role qa
+    When a subagent of type "qa" runs "<command>" and it ends <outcome>, 3 of 3 tests passed
+    Then verified-facts.jsonl holds no line
+
+    Examples:
+      | case                         | command                                                                                                | outcome     |
+      | an echo into the report path | echo {} > reports/vitest/vitest.json                                                                   | passing     |
+      | a chained command            | npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json && echo done                    | passing     |
+      | an interrupted run           | npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json                                 | interrupted |
+      | a configuration file         | npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json --config x                      | passing     |
+      | a leading NODE_OPTIONS       | NODE_OPTIONS=--require=./x.cjs npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json | passing     |
+
+  @scenario:S7
+  Scenario: A red report carrying failure messages leaves a counts-only line and leaves decisions.jsonl untouched
+    Given a plan whose step "1" is in progress for the role qa
+    And a decisions.jsonl holding one valid line
+    When a subagent of type "qa" runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends failing, 2 of 3 tests passed, the report carrying failure messages
+    Then verified-facts.jsonl holds one line on step "1", attachment role, role qa, roleFrom host, with 2 passed of 3 and 1 failed suites
+    And that line carries none of the failure text, the report source or the run output
+    And decisions.jsonl is byte-identical to what it was
+    And the contract check accepts the worktree
+
+  @scenario:S8
+  Scenario: A verified-facts.jsonl that is a link leaves no line and its target unchanged
+    Given a plan whose step "1" is in progress for the role qa
+    And a verified-facts.jsonl that is a link to a file outside the worktree
+    When a subagent of type "qa" runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends passing, 3 of 3 tests passed
+    Then the file outside the worktree is byte-identical to what it was
+
   @scenario:S9
   Scenario: The contract check accepts the sixth file and still refuses other names
     Given a worktree whose .agent-flow holds a valid verified-facts.jsonl and a stray verified-facts.json
@@ -21,3 +98,71 @@ Feature: Capture: verified facts are kept in a sixth contract file
       | key             |
       | failureMessages |
       | error_message   |
+
+  @scenario:S14
+  Scenario: An append that would pass the size ceiling is refused whole
+    Given a plan whose step "1" is in progress for the role qa
+    And a verified-facts.jsonl of valid lines, too full for one more line
+    When a subagent of type "qa" runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends passing, 3 of 3 tests passed
+    Then verified-facts.jsonl is byte-identical to what it was
+
+  @scenario:S15
+  Scenario Outline: A run in a worktree with no valid plan, or with no .agent-flow, leaves nothing and prints nothing
+    Given a worktree in the state "<state>"
+    And a fresh vitest report of 3 of 3 tests passed
+    When the fact hook runs through its registered command on a <outcome> vitest run
+    Then nothing is created under .agent-flow
+    And the hook exits with status 0 and prints nothing on stdout or stderr
+
+    Examples:
+      | state                             | outcome |
+      | with no plan.json                 | passing |
+      | with no plan.json                 | failing |
+      | with a contract-invalid plan.json | passing |
+      | with a contract-invalid plan.json | failing |
+      | with no .agent-flow               | passing |
+      | with no .agent-flow               | failing |
+
+  @scenario:S16
+  Scenario: A cucumber-shaped report at the vitest path leaves no fact
+    Given a plan whose step "1" is in progress for the role qa
+    When a subagent of type "qa" runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends failing, with a cucumber-shaped report
+    Then verified-facts.jsonl holds no line
+
+  @scenario:S17
+  Scenario Outline: A vitest run that another vitest run of the worktree overlaps leaves no fact
+    Given a plan whose step "1" is in progress for the role qa
+    When two vitest runs of the worktree go through the hook in the order "<order>"
+    Then verified-facts.jsonl holds the lines of the runs "<written>", in that order
+
+    Examples:
+      | case                                                       | order                          | written |
+      | the second run started and has no end at the first's end   | start 1, start 2, end 1        | none    |
+      | the second run started and ended inside the first's window | start 1, start 2, end 2, end 1 | none    |
+      | the second run started after the first ended               | start 1, end 1, start 2, end 2 | 1, 2    |
+
+  @scenario:S18
+  Scenario: A vitest run whose start was never registered leaves no fact
+    Given a plan whose step "1" is in progress for the role qa
+    When a vitest run of the worktree ends through the hook with no start registered
+    Then verified-facts.jsonl holds no line
+
+  @scenario:S19
+  Scenario: Each line the hook writes is also kept, byte for byte, in the host record
+    Given a plan whose step "1" is in progress for the role qa
+    When two vitest runs of the worktree go through the hook in the order "start 1, end 1, start 2, end 2"
+    Then the host record holds the same two lines as verified-facts.jsonl, in the same order
+
+  # Pins #128's interim behaviour: #129 changes it.
+  @scenario:S20
+  Scenario Outline: A run with no host role while two steps are in progress leaves no line
+    Given a plan whose steps "1" for the role dev-a and "2" for the role dev-b are in progress
+    When <runner> runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends passing, 3 of 3 tests passed
+    Then verified-facts.jsonl holds no line
+    And nothing is written to the host record
+    And the hook exits with status 0 and prints nothing on stdout or stderr
+
+    Examples:
+      | runner                        |
+      | the main session              |
+      | a subagent of type "other:qa" |

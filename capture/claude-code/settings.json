@@ -1,5 +1,17 @@
 {
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${AGENT_FLOW_HOME:?}/node_modules/.bin/tsx\" --no-cache --tsconfig \"${AGENT_FLOW_HOME:?}/tsconfig.json\" \"${AGENT_FLOW_HOME:?}/capture/claude-code/src/fact-capture/hook.ts\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "TaskCreate|TaskUpdate",
@@ -7,6 +19,28 @@
           {
             "type": "command",
             "command": "\"${AGENT_FLOW_HOME:?}/node_modules/.bin/tsx\" --no-cache --tsconfig \"${AGENT_FLOW_HOME:?}/tsconfig.json\" \"${AGENT_FLOW_HOME:?}/capture/claude-code/src/step-timing/hook.ts\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${AGENT_FLOW_HOME:?}/node_modules/.bin/tsx\" --no-cache --tsconfig \"${AGENT_FLOW_HOME:?}/tsconfig.json\" \"${AGENT_FLOW_HOME:?}/capture/claude-code/src/fact-capture/hook.ts\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${AGENT_FLOW_HOME:?}/node_modules/.bin/tsx\" --no-cache --tsconfig \"${AGENT_FLOW_HOME:?}/tsconfig.json\" \"${AGENT_FLOW_HOME:?}/capture/claude-code/src/fact-capture/hook.ts\"",
             "timeout": 10
           }
         ]

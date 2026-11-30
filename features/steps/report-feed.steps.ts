@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs'
-import { execFileSync } from 'node:child_process'
-import { linkSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { appendFileSync, linkSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Given, Then, When } from '@cucumber/cucumber'
 import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
 import type { Snapshot } from '@agent-flow/core/snapshot'
@@ -11,8 +13,29 @@ import type { AgentSource, WorkspaceSource } from '@agent-flow/daemon/snapshot'
 import { passingCiOf } from './passing-ci'
 
 type ReportFeedWorld = {
+  root: string
   worktree: string
   snapshot: Snapshot
+}
+
+// The home of the capture hook and of the snapshot: a folder of the scenario's root, never the real
+// home, as in fact-capture.steps.ts.
+const homeOf = (world: ReportFeedWorld): string => join(world.root, 'home')
+
+// The host record holds a copy of each line the hook wrote (verified-facts.md S17).
+const recordPathOf = (world: ReportFeedWorld): string =>
+  join(
+    homeOf(world),
+    '.local/state/agent-flow/worktrees',
+    createHash('sha256').update(realpathSync(world.worktree)).digest('hex'),
+    'verified-facts.jsonl',
+  )
+
+// A Given line stands for a line the hook wrote: it goes to the worktree file and to the record.
+const writeCapturedLines = (world: ReportFeedWorld, text: string): void => {
+  writeFileSync(factFileOf(world), text)
+  mkdirSync(join(recordPathOf(world), '..'), { recursive: true })
+  writeFileSync(recordPathOf(world), text)
 }
 
 const noAgents: AgentSource = { list: async () => ({ entries: [] }) }
@@ -39,7 +62,56 @@ const factFileOf = (world: ReportFeedWorld): string => join(world.worktree, '.ag
 Given(
   'the verified-fact file of that worktree has a vitest line of {int} passed out of {int} on step {string}',
   function (this: ReportFeedWorld, passed: number, total: number, step: string): void {
-    writeFileSync(factFileOf(this), validLine(step, passed, total))
+    writeCapturedLines(this, validLine(step, passed, total))
+  },
+)
+
+const repo = fileURLToPath(new URL('../../', import.meta.url))
+
+// The real fact hook, spawned as fact-capture.steps.ts does: the host sends PreToolUse, then the
+// PostToolUse of a run that wrote its report just before it ended.
+const spawnFactHook = (world: ReportFeedWorld, event: object): void => {
+  mkdirSync(homeOf(world), { recursive: true })
+  const result = spawnSync(join(repo, 'node_modules/.bin/tsx'), [join(repo, 'capture/claude-code/src/fact-capture/hook.ts')], {
+    cwd: world.worktree,
+    input: JSON.stringify(event),
+    encoding: 'utf8',
+    env: { ...process.env, CLAUDE_PROJECT_DIR: world.worktree, HOME: homeOf(world) },
+  })
+  assert.equal(result.status, 0)
+}
+
+Given(
+  'the fact hook captured a vitest run of {int} passed out of {int} in that worktree',
+  function (this: ReportFeedWorld, passed: number, total: number): void {
+    const run = {
+      cwd: this.worktree,
+      tool_name: 'Bash',
+      tool_input: { command: 'npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json' },
+      tool_use_id: 'toolu_s7',
+    }
+    spawnFactHook(this, { hook_event_name: 'PreToolUse', ...run })
+    mkdirSync(join(this.worktree, 'reports', 'vitest'), { recursive: true })
+    writeFileSync(
+      join(this.worktree, 'reports', 'vitest', 'vitest.json'),
+      JSON.stringify({ numTotalTests: total, numPassedTests: passed, numFailedTests: total - passed, numFailedTestSuites: 0, testResults: [] }),
+    )
+    const tool_response = { stdout: '', stderr: '', interrupted: false, isImage: false, noOutputExpected: false }
+    spawnFactHook(this, { hook_event_name: 'PostToolUse', tool_response, ...run, duration_ms: 60_000 })
+  },
+)
+
+Given(
+  'a vitest line of {int} passed out of {int} on step {string} was appended by hand to the verified-fact file of that worktree',
+  function (this: ReportFeedWorld, passed: number, total: number, step: string): void {
+    appendFileSync(factFileOf(this), validLine(step, passed, total))
+  },
+)
+
+Given(
+  'an exact copy of the captured line was appended by hand to the verified-fact file of that worktree',
+  function (this: ReportFeedWorld): void {
+    appendFileSync(factFileOf(this), fs.readFileSync(factFileOf(this), 'utf8'))
   },
 )
 
@@ -57,7 +129,7 @@ Given(
       total,
       failedSuites: 0,
     })
-    writeFileSync(factFileOf(this), `${line}\n`)
+    writeCapturedLines(this, `${line}\n`)
   },
 )
 
@@ -107,6 +179,7 @@ When(
       io: fs,
       now: () => new Date('2026-11-01T10:00:00.000Z'),
       ciStatus: passingCiOf('678b2c7355d66c094c072c5dcc2cb8ec26d70c68'),
+      home: homeOf(this),
     })
     const reply = await getSnapshot({ workspaceId: 'w1' }, workspaceOf(this.worktree), noAgents)
     assert.equal(reply.kind, 'snapshot')
@@ -144,6 +217,13 @@ Then(
   'the snapshot has the single error {string} saying {string}',
   function (this: ReportFeedWorld, file: string, message: string): void {
     assert.deepEqual(this.snapshot.errors, [{ file, location: null, field: null, message }])
+  },
+)
+
+Then(
+  'the snapshot has the single error at line {int} of {string} saying {string}',
+  function (this: ReportFeedWorld, location: number, file: string, message: string): void {
+    assert.deepEqual(this.snapshot.errors, [{ file, location, field: null, message }])
   },
 )
 

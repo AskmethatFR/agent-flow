@@ -2,14 +2,7 @@ import type * as NodeFs from 'node:fs'
 import { join } from 'node:path'
 import { capErrors, checkContractFile, contractFileNames, notContractFileError } from '@agent-flow/core/contracts'
 import type { ContractError, ValidationResult } from '@agent-flow/core/contracts'
-import {
-  confirmAgentFlowDirectory,
-  inspectAgentFlowDirectory,
-  isConfinableWorktree,
-  readContractFile,
-  refusalFor,
-  resolveWorktree,
-} from '../shared/confinement'
+import { confineAgentFlow, confirmAgentFlowDirectory, readContractFile, refusalFor } from '../shared/confinement'
 import type { ReadIo, Rejected } from '../shared/confinement'
 
 export type ContractCheckIo = ReadIo & Pick<typeof NodeFs, 'readdirSync'>
@@ -56,15 +49,9 @@ const checkEntries = (io: ContractCheckIo, directory: string, names: readonly st
 
 export function createContractCheck(io: ContractCheckIo): (worktree: string) => CheckResult {
   return function checkWorktree(worktree) {
-    if (!isConfinableWorktree(worktree)) {
-      return refuse('worktree must be an absolute path without . or .. segments')
-    }
-    const realWorktree = resolveWorktree(worktree, refuse)
-    if (typeof realWorktree !== 'string') return realWorktree
-    const directory = join(realWorktree, '.agent-flow')
-    const directoryRefusal = inspectAgentFlowDirectory(directory, refuse)
-    if (directoryRefusal !== undefined) return directoryRefusal
-    const names = listNames(io, directory)
-    return 'accepted' in names ? names : checkEntries(io, directory, names)
+    const confined = confineAgentFlow(worktree, refuse)
+    if ('accepted' in confined) return confined
+    const names = listNames(io, confined.directory)
+    return 'accepted' in names ? names : checkEntries(io, confined.directory, names)
   }
 }

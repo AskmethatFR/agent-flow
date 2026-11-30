@@ -8,10 +8,9 @@ import {
   attempt,
   confirmAgentFlowDirectory,
   inspectAgentFlowDirectory,
-  isConfinableWorktree,
+  locateAgentFlow,
   readPlan,
   refusalFor,
-  resolveWorktree,
 } from '../shared/confinement'
 import type { ReadIo } from '../shared/confinement'
 
@@ -33,12 +32,9 @@ export function createPlanSeeder(io: PlanSeederIo): Seeder {
   return function seedPlan(worktree, issue, title) {
     const plan = createPlan(issue, title)
     if (!plan.accepted) return plan
-    if (!isConfinableWorktree(worktree)) {
-      return refuse('worktree must be an absolute path without . or .. segments')
-    }
-    const realWorktree = resolveWorktree(worktree, refuse)
-    if (typeof realWorktree !== 'string') return realWorktree
-    const directory = join(realWorktree, '.agent-flow')
+    const located = locateAgentFlow(worktree, refuse)
+    if (!('directory' in located)) return located
+    const { directory } = located
     attempt(() => mkdirSync(directory))
     const directoryRefusal = inspectAgentFlowDirectory(directory, refuse)
     if (directoryRefusal !== undefined) return directoryRefusal

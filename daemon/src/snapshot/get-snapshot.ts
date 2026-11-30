@@ -5,7 +5,7 @@ import { agentStatusOf } from './agent-status'
 import type { AgentSource } from './agent-status'
 import { ciStatusErrorOf, ciStatusOf } from './ci-status'
 import type { CiStatusSource } from './ci-status'
-import { readAgentFlowFile } from './read-agent-flow-file'
+import { readAgentFlowFile, readHostRecord } from './read-agent-flow-file'
 import type { ReadIo } from './read-agent-flow-file'
 import { realPathOf, worktreeRootOf } from './worktree-root'
 import type { WorktreeBearing } from './worktree-root'
@@ -24,6 +24,8 @@ export type GetSnapshotDeps = {
   readonly io: ReadIo
   readonly now: () => Date
   readonly ciStatus: CiStatusSource
+  // The home whose host state holds the capture record (verified-facts.md S17).
+  readonly home: string
 }
 
 const input = z.strictObject({ workspaceId: z.string().min(1).max(256) })
@@ -44,7 +46,7 @@ const lookupOf = async (
 }
 
 export const createGetSnapshot =
-  ({ io, now, ciStatus }: GetSnapshotDeps) =>
+  ({ io, now, ciStatus, home }: GetSnapshotDeps) =>
   async (
     request: unknown,
     workspaces: WorkspaceSource,
@@ -61,7 +63,10 @@ export const createGetSnapshot =
     if (realWorktree === null) return refused
     const plan = readAgentFlowFile(io, realWorktree, 'plan.json')
     const decisions = readAgentFlowFile(io, realWorktree, 'decisions.jsonl')
-    const verifiedFacts = factEntriesOf(readAgentFlowFile(io, realWorktree, 'verified-facts.jsonl'))
+    const verifiedFacts = factEntriesOf(
+      readAgentFlowFile(io, realWorktree, 'verified-facts.jsonl'),
+      readHostRecord(io, home, realWorktree),
+    )
     const [agentStatus, ci] = await Promise.all([
       agentStatusOf(agents, io, realWorktree),
       ciStatusOf(ciStatus, realWorktree),

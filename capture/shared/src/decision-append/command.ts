@@ -1,11 +1,12 @@
 import type { ValidationResult } from '@agent-flow/core/contracts'
+import { decisionsFile } from '../shared/confinement'
 import { appendDecision } from './index'
 
 const usage = 'usage: agent-flow-decision <worktree> <decision-json>\n'
 
 const notJson: ValidationResult = {
   accepted: false,
-  errors: [{ file: 'decisions.jsonl', location: null, field: null, message: 'is not valid JSON' }],
+  errors: [{ file: decisionsFile, location: null, field: null, message: 'is not valid JSON' }],
 }
 
 const parse = (text: string): { readonly value: unknown } | ValidationResult => {

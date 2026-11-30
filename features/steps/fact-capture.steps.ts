@@ -1,8 +1,22 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { type SpawnSyncReturns, spawnSync } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Given, Then } from '@cucumber/cucumber'
+import { fileURLToPath } from 'node:url'
+import { Given, Then, When } from '@cucumber/cucumber'
+import { MAX_TEXT_LENGTH, checkContractFile } from '@agent-flow/core/contracts'
 
 // The When step and the cleanup are those of contract-check.steps.ts: the two files share the
 // World fields root, worktree, status, stdout and stderr.
@@ -12,6 +26,7 @@ type FactCaptureWorld = {
   status: number | null
   stdout: string
   stderr: string
+  agentFlowBefore?: readonly string[] | null
 }
 
 const attachedVitestLine = JSON.stringify({
@@ -73,6 +88,356 @@ Then(
   },
 )
 
+const repo = fileURLToPath(new URL('../../', import.meta.url))
+const factHook = join(repo, 'capture/claude-code/src/fact-capture/hook.ts')
+const factsPathOf = (world: FactCaptureWorld): string => join(world.worktree, '.agent-flow', 'verified-facts.jsonl')
+
+const planWithStepsInProgress = (world: FactCaptureWorld, inProgress: readonly (readonly [id: string, role: string])[]): void => {
+  world.root = realpathSync(mkdtempSync(join(tmpdir(), 'fact-capture-')))
+  world.worktree = join(world.root, 'worktree')
+  mkdirSync(join(world.worktree, '.agent-flow'), { recursive: true })
+  const steps = inProgress.map(([id, role]) => ({
+    id,
+    title: `${role}: work on the slice`,
+    role,
+    status: 'in_progress',
+    origin: 'planned',
+    startedAt: '2026-11-23T11:00:00.000Z',
+    endedAt: null,
+  }))
+  writeFileSync(
+    join(world.worktree, '.agent-flow', 'plan.json'),
+    JSON.stringify({ issue: '#128', title: 'Vitest fact capture', steps }),
+  )
+}
+
+Given('a plan whose step {string} is in progress for the role {word}', function (this: FactCaptureWorld, id: string, role: string): void {
+  planWithStepsInProgress(this, [[id, role]])
+})
+
+Given(
+  'a plan whose steps {string} for the role {word} and {string} for the role {word} are in progress',
+  function (this: FactCaptureWorld, firstId: string, firstRole: string, secondId: string, secondRole: string): void {
+    planWithStepsInProgress(this, [
+      [firstId, firstRole],
+      [secondId, secondRole],
+    ])
+  },
+)
+
+// The host delivers a passing run as PostToolUse and a failing one as PostToolUseFailure
+// (docs/technical/decisions/evidence/verified-facts/capture-128/run.txt).
+const endedEventOf = (outcome: string): object =>
+  outcome === 'passing'
+    ? {
+        hook_event_name: 'PostToolUse',
+        tool_response: { stdout: 'JSON report written', stderr: '', interrupted: false, isImage: false, noOutputExpected: false },
+      }
+    : { hook_event_name: 'PostToolUseFailure', error: 'Exit code 1', is_interrupt: false }
+
+// An interrupted run is a failing one whose is_interrupt is true: the host's stand-in for
+// tool_response.interrupted (docs/technical/decisions/evidence/verified-facts/capture-128/run.txt H2).
+const interruptOf = (outcome: string): object => (outcome === 'interrupted' ? { is_interrupt: true } : {})
+
+const reportPathOf = (world: FactCaptureWorld): string => join(world.worktree, 'reports', 'vitest', 'vitest.json')
+
+const writeReport = (
+  world: FactCaptureWorld,
+  passed: number,
+  total: number,
+  assertionResults: readonly object[] = [],
+  message = '',
+): void => {
+  mkdirSync(join(world.worktree, 'reports', 'vitest'), { recursive: true })
+  const failed = total - passed
+  writeFileSync(
+    reportPathOf(world),
+    JSON.stringify({
+      numTotalTests: total,
+      numPassedTests: passed,
+      numFailedTests: failed,
+      numFailedTestSuites: failed === 0 ? 0 : 1,
+      testResults: [{ name: 'tests/a.test.ts', message, assertionResults }],
+    }),
+  )
+}
+
+// The main session's events carry no agent_type (docs/technical/decisions/verified-facts.md S12 (a)).
+// The hook reads its own clock as the end of the run, so a report written just before the spawn is
+// inside [end - duration_ms, end]. The hook starts some 110 ms after the spawn on an idle machine,
+// seconds under CPU oversubscription: a run that must leave a fact lasts far longer than that.
+const freshRunDuration = 60_000
+
+// The hook keeps its host state under the home: each spawned hook gets a home inside the scenario's
+// root, never the real one.
+const homeOf = (world: FactCaptureWorld): string => join(world.root, 'home')
+
+const spawnEvent = (world: FactCaptureWorld, event: object): void => {
+  mkdirSync(homeOf(world), { recursive: true })
+  const result = spawnSync(join(repo, 'node_modules/.bin/tsx'), [factHook], {
+    cwd: world.worktree,
+    input: JSON.stringify(event),
+    encoding: 'utf8',
+    env: { ...process.env, CLAUDE_PROJECT_DIR: world.worktree, HOME: homeOf(world) },
+  })
+  assert.equal(result.status, 0)
+  assert.equal(result.stdout, '')
+  assert.equal(result.stderr, '')
+  // The last event's outcome, for the Then steps that state it (S20).
+  world.status = result.status
+  world.stdout = result.stdout
+  world.stderr = result.stderr
+}
+
+const spawnHook = (
+  world: FactCaptureWorld,
+  agentType: string | undefined,
+  command: string,
+  outcome: string,
+  durationMs: number,
+): void => {
+  const run = {
+    cwd: world.worktree,
+    agent_id: 'a1b2c3',
+    agent_type: agentType,
+    tool_name: 'Bash',
+    tool_input: { command, description: 'Run vitest' },
+    // Each run has its own id: a second end of one run leaves no line.
+    tool_use_id: `toolu_${randomUUID()}`,
+  }
+  // A run ends only if it was started: the host sends its PreToolUse first (S18).
+  spawnEvent(world, { hook_event_name: 'PreToolUse', ...run })
+  spawnEvent(world, { ...endedEventOf(outcome), ...interruptOf(outcome), ...run, duration_ms: durationMs })
+}
+
+const runVitest = (
+  world: FactCaptureWorld,
+  agentType: string | undefined,
+  command: string,
+  outcome: string,
+  passed: number,
+  total: number,
+): void => {
+  writeReport(world, passed, total)
+  spawnHook(world, agentType, command, outcome, freshRunDuration)
+}
+
+const sleep = (ms: number): void => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+// The report is prepared, then a second passes before the run is observed: longer than the
+// 631 ms the run lasts, so a report of this step cannot have been written during it.
+const pauseBeforeRun = 1000
+
+const preparations: Record<string, (world: FactCaptureWorld) => void> = {
+  'written before the run': () => {},
+  // The mtime is set 700 ms ahead, inside the run to come; the ctime stays at this step's instant.
+  'mtime moved into the run, changed before the run': (world) => {
+    const mtime = new Date(Date.now() + 700)
+    utimesSync(reportPathOf(world), mtime, mtime)
+  },
+}
+
+Given(
+  'a vitest report of {int} of {int} tests passed, {string}',
+  function (this: FactCaptureWorld, passed: number, total: number, state: string): void {
+    const prepare = preparations[state]
+    assert.ok(prepare, `unknown report state ${state}`)
+    writeReport(this, passed, total)
+    prepare(this)
+    sleep(pauseBeforeRun)
+  },
+)
+
+When(
+  'a subagent of type {string} runs {string} and it ends {word}, after {int} ms',
+  function (this: FactCaptureWorld, agentType: string, command: string, outcome: string, durationMs: number): void {
+    spawnHook(this, agentType, command, outcome, durationMs)
+  },
+)
+
+When(
+  'a subagent of type {string} runs {string} and it ends {word}, {int} of {int} tests passed',
+  function (this: FactCaptureWorld, agentType: string, command: string, outcome: string, passed: number, total: number): void {
+    runVitest(this, agentType, command, outcome, passed, total)
+  },
+)
+
+When(
+  'the main session runs {string} and it ends {word}, {int} of {int} tests passed',
+  function (this: FactCaptureWorld, command: string, outcome: string, passed: number, total: number): void {
+    runVitest(this, undefined, command, outcome, passed, total)
+  },
+)
+
+// A red vitest report as the reporter writes it: each failed assertion carries its failure messages.
+const reportFailureText = 'AssertionError: expected 1 to be 2 at /home/runner/work/report-marker/path.test.ts:7'
+
+When(
+  'a subagent of type {string} runs {string} and it ends {word}, {int} of {int} tests passed, the report carrying failure messages',
+  function (this: FactCaptureWorld, agentType: string, command: string, outcome: string, passed: number, total: number): void {
+    const failedAssertion = {
+      ancestorTitles: [],
+      fullName: 'a fails',
+      status: 'failed',
+      title: 'a fails',
+      failureMessages: [reportFailureText],
+    }
+    writeReport(this, passed, total, [failedAssertion], reportFailureText)
+    spawnHook(this, agentType, command, outcome, freshRunDuration)
+  },
+)
+
+// A cucumber-js JSON report is a top-level array of features (core/src/snapshot/test-report.ts).
+When(
+  'a subagent of type {string} runs {string} and it ends {word}, with a cucumber-shaped report',
+  function (this: FactCaptureWorld, agentType: string, command: string, outcome: string): void {
+    mkdirSync(join(this.worktree, 'reports', 'vitest'), { recursive: true })
+    const step = { name: 'a step', result: { status: 'failed', error_message: reportFailureText } }
+    writeFileSync(reportPathOf(this), JSON.stringify([{ uri: 'a.feature', elements: [{ steps: [step] }] }]))
+    spawnHook(this, agentType, command, outcome, freshRunDuration)
+  },
+)
+
+const decisionsLine = JSON.stringify({
+  at: '2026-11-23T11:30:00.000Z',
+  step: '1',
+  role: 'qa',
+  kind: 'decision',
+  title: 'Keep the counts only',
+  why: 'A fact must not carry failure text',
+  confidence: 'high',
+})
+
+const decisionsPathOf = (world: FactCaptureWorld): string => join(world.worktree, '.agent-flow', 'decisions.jsonl')
+
+Given('a decisions.jsonl holding one valid line', function (this: FactCaptureWorld): void {
+  writeFileSync(decisionsPathOf(this), `${decisionsLine}\n`)
+})
+
+Then('that line carries none of the failure text, the report source or the run output', function (this: FactCaptureWorld): void {
+  const content = readFileSync(factsPathOf(this), 'utf8')
+  assert.ok(!content.includes(reportFailureText), 'the failure text reached the fact')
+  assert.ok(!content.includes('report-marker'), 'a fragment of the failure text reached the fact')
+  assert.ok(!content.includes('source'), 'the report source reached the fact')
+  assert.ok(!content.includes('JSON report written'), 'the run output reached the fact')
+})
+
+Then('decisions.jsonl is byte-identical to what it was', function (this: FactCaptureWorld): void {
+  assert.equal(readFileSync(decisionsPathOf(this), 'utf8'), `${decisionsLine}\n`)
+})
+
+const outsidePathOf = (world: FactCaptureWorld): string => join(world.root, 'outside.jsonl')
+const outsideContent = 'a file outside the worktree\n'
+
+Given('a verified-facts.jsonl that is a link to a file outside the worktree', function (this: FactCaptureWorld): void {
+  writeFileSync(outsidePathOf(this), outsideContent)
+  symlinkSync(outsidePathOf(this), factsPathOf(this))
+})
+
+Then('the file outside the worktree is byte-identical to what it was', function (this: FactCaptureWorld): void {
+  assert.equal(readFileSync(outsidePathOf(this), 'utf8'), outsideContent)
+})
+
+// Valid lines (the contract accepts the file), a few bytes under the ceiling: one more fact line
+// does not fit. The content is kept to compare after the run.
+const nearlyFullFacts = `${attachedVitestLine}\n`.repeat(Math.floor((MAX_TEXT_LENGTH - 100) / (attachedVitestLine.length + 1)))
+
+Given('a verified-facts.jsonl of valid lines, too full for one more line', function (this: FactCaptureWorld): void {
+  writeFileSync(factsPathOf(this), nearlyFullFacts)
+})
+
+Then('verified-facts.jsonl is byte-identical to what it was', function (this: FactCaptureWorld): void {
+  assert.equal(readFileSync(factsPathOf(this), 'utf8'), nearlyFullFacts)
+})
+
+const launcher = join(repo, 'capture/shared/bin/agent-flow-check.mjs')
+
+Then('the contract check accepts the worktree', function (this: FactCaptureWorld): void {
+  const result = spawnSync(process.execPath, [launcher, this.worktree], { cwd: this.root, encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(JSON.parse(result.stdout), { checked: ['decisions.jsonl', 'plan.json', 'verified-facts.jsonl'] })
+  assert.equal(result.stderr, '')
+})
+
+// A role that the host did not observe is written as null in the file; the feature writes it "null".
+const nullable = (word: string): string | null => (word === 'null' ? null : word)
+
+Then(
+  'verified-facts.jsonl holds one line on step {string}, attachment {word}, role {word}, roleFrom {word}, with {int} passed of {int} and {int} failed suites',
+  function (
+    this: FactCaptureWorld,
+    step: string,
+    attachment: string,
+    role: string,
+    roleFrom: string,
+    passed: number,
+    total: number,
+    failedSuites: number,
+  ): void {
+    const lines = readFileSync(factsPathOf(this), 'utf8').split('\n')
+    assert.equal(lines.length, 2, 'one line ending with a newline')
+    assert.equal(lines[1], '')
+    const { at, ...rest } = JSON.parse(lines[0] as string)
+    assert.match(at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+    assert.deepEqual(rest, {
+      tool: 'vitest',
+      step,
+      attachment,
+      role: nullable(role),
+      roleFrom: nullable(roleFrom),
+      passed,
+      total,
+      failedSuites,
+    })
+  },
+)
+
+Then(
+  'verified-facts.jsonl holds two lines in run order, on step {string}, the first with {int} passed of {int} and {int} failed suites, the second with {int} passed of {int} and {int} failed suites',
+  function (
+    this: FactCaptureWorld,
+    step: string,
+    firstPassed: number,
+    firstTotal: number,
+    firstFailedSuites: number,
+    secondPassed: number,
+    secondTotal: number,
+    secondFailedSuites: number,
+  ): void {
+    const content = readFileSync(factsPathOf(this), 'utf8')
+    assert.ok(content.endsWith('\n'), 'the file ends with a newline')
+    const lines = content.slice(0, -1).split('\n')
+    assert.equal(lines.length, 2, 'exactly two lines, none empty')
+    const facts = lines.map((line) => JSON.parse(line))
+    const withoutAt = ({ at: _at, ...rest }: Record<string, unknown>): Record<string, unknown> => rest
+    const expected = (passed: number, total: number, failedSuites: number): Record<string, unknown> => ({
+      tool: 'vitest',
+      step,
+      attachment: 'role',
+      role: 'qa',
+      roleFrom: 'host',
+      passed,
+      total,
+      failedSuites,
+    })
+    assert.deepEqual(facts.map(withoutAt), [
+      expected(firstPassed, firstTotal, firstFailedSuites),
+      expected(secondPassed, secondTotal, secondFailedSuites),
+    ])
+    assert.ok(facts[0].at <= facts[1].at, 'the second line was written after the first')
+  },
+)
+
+Then('verified-facts.jsonl holds no line', function (this: FactCaptureWorld): void {
+  assert.equal(existsSync(factsPathOf(this)), false, 'verified-facts.jsonl was written')
+})
+
+Then('the whole verified-facts.jsonl passes the contract check', function (this: FactCaptureWorld): void {
+  assert.deepEqual(checkContractFile('verified-facts.jsonl', readFileSync(factsPathOf(this), 'utf8')), { accepted: true })
+})
+
 Then('the failure text appears in neither its output nor its error output', function (this: FactCaptureWorld): void {
   assert.ok(!this.stdout.includes(failureText), 'the failure text reached stdout')
   assert.ok(!this.stderr.includes(failureText), 'the failure text reached stderr')
@@ -89,3 +454,170 @@ Then(
     ])
   },
 )
+
+// S15: the hook runs as capture/claude-code/settings.json registers it, through sh, with the event on stdin.
+const vitestCommand = 'npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json'
+
+const registeredFactCommand = (event: string): string => {
+  const settings = JSON.parse(readFileSync(join(repo, 'capture/claude-code/settings.json'), 'utf8')) as {
+    hooks: Record<string, { matcher: string; hooks: { command: string }[] }[]>
+  }
+  const commands = (settings.hooks[event] ?? [])
+    .filter((entry) => entry.matcher === 'Bash')
+    .flatMap((entry) => entry.hooks.map((hook) => hook.command))
+    .filter((command) => command.includes('fact-capture/hook.ts'))
+  assert.equal(commands.length, 1, `one fact hook is registered on Bash for ${event}`)
+  return commands[0] as string
+}
+
+const runRegistered = (world: FactCaptureWorld, event: string, payload: object): SpawnSyncReturns<string> =>
+  spawnSync('sh', ['-c', registeredFactCommand(event)], {
+    cwd: world.worktree,
+    input: JSON.stringify(payload),
+    timeout: 10_000,
+    encoding: 'utf8',
+    env: { ...process.env, AGENT_FLOW_HOME: repo, CLAUDE_PROJECT_DIR: world.worktree, HOME: homeOf(world) },
+  })
+
+const contractInvalidPlan = JSON.stringify({
+  issue: '#128',
+  title: 'Vitest fact capture',
+  steps: [{ id: '1', title: 'qa: work', role: 'qa', status: 'started', origin: 'planned', startedAt: null, endedAt: null }],
+})
+
+const worktreeStates: Record<string, (worktree: string) => void> = {
+  'with no plan.json': (worktree) => mkdirSync(join(worktree, '.agent-flow'), { recursive: true }),
+  'with a contract-invalid plan.json': (worktree) => {
+    mkdirSync(join(worktree, '.agent-flow'), { recursive: true })
+    writeFileSync(join(worktree, '.agent-flow', 'plan.json'), contractInvalidPlan)
+  },
+  'with no .agent-flow': () => {},
+}
+
+Given('a worktree in the state {string}', function (this: FactCaptureWorld, state: string): void {
+  this.root = realpathSync(mkdtempSync(join(tmpdir(), 'fact-capture-')))
+  this.worktree = join(this.root, 'worktree')
+  mkdirSync(this.worktree, { recursive: true })
+  const prepare = worktreeStates[state]
+  assert.ok(prepare, `unknown worktree state ${state}`)
+  prepare(this.worktree)
+})
+
+Given('a fresh vitest report of {int} of {int} tests passed', function (this: FactCaptureWorld, passed: number, total: number): void {
+  writeReport(this, passed, total)
+})
+
+// The sorted entries of .agent-flow, or null when the directory does not exist.
+const agentFlowListingOf = (world: FactCaptureWorld): readonly string[] | null => {
+  const directory = join(world.worktree, '.agent-flow')
+  return existsSync(directory) ? readdirSync(directory).sort() : null
+}
+
+// The run starts (the registered PreToolUse) before it ends (the registered end event of its outcome):
+// without the start the hook writes nothing, so the scenario would pass for any worktree state.
+When('the fact hook runs through its registered command on a {word} vitest run', function (this: FactCaptureWorld, outcome: string): void {
+  this.agentFlowBefore = agentFlowListingOf(this)
+  mkdirSync(homeOf(this), { recursive: true })
+  const run = {
+    cwd: this.worktree,
+    agent_id: 'a1b2c3',
+    agent_type: 'qa',
+    tool_name: 'Bash',
+    tool_input: { command: vitestCommand, description: 'Run vitest' },
+    tool_use_id: 'toolu_01',
+  }
+  const start = runRegistered(this, 'PreToolUse', { hook_event_name: 'PreToolUse', ...run })
+  assert.equal(start.status, 0, start.stderr)
+  const ended = endedEventOf(outcome) as { hook_event_name: string }
+  const result = runRegistered(this, ended.hook_event_name, { ...ended, ...run, duration_ms: freshRunDuration })
+  this.status = result.status
+  this.stdout = result.stdout
+  this.stderr = result.stderr
+})
+
+Then('nothing is created under .agent-flow', function (this: FactCaptureWorld): void {
+  assert.deepEqual(agentFlowListingOf(this), this.agentFlowBefore, '.agent-flow changed')
+  assert.equal(existsSync(factsPathOf(this)), false, 'verified-facts.jsonl was written')
+})
+
+Then('the hook exits with status 0 and prints nothing on stdout or stderr', function (this: FactCaptureWorld): void {
+  assert.equal(this.status, 0)
+  assert.equal(this.stdout, '')
+  assert.equal(this.stderr, '')
+})
+
+// S17: each run has its own tool_use_id and its own report counts, so a line names the run that left it.
+const runCounts: Record<string, readonly [number, number]> = { '1': [3, 3], '2': [4, 4] }
+
+const runEventOf = (world: FactCaptureWorld, run: string): object => ({
+  cwd: world.worktree,
+  agent_id: 'a1b2c3',
+  agent_type: 'qa',
+  tool_name: 'Bash',
+  tool_input: { command: vitestCommand, description: 'Run vitest' },
+  tool_use_id: `toolu_0${run}`,
+})
+
+// A start is the host's PreToolUse of the run; an end writes the run's report, then its PostToolUse.
+When(
+  'two vitest runs of the worktree go through the hook in the order {string}',
+  function (this: FactCaptureWorld, order: string): void {
+    for (const event of order.split(', ')) {
+      const [kind, run] = event.split(' ') as [string, string]
+      const counts = runCounts[run]
+      assert.ok(counts, `unknown run ${run}`)
+      if (kind === 'start') {
+        spawnEvent(this, { hook_event_name: 'PreToolUse', ...runEventOf(this, run) })
+      } else {
+        assert.equal(kind, 'end', `unknown event ${event}`)
+        writeReport(this, ...counts)
+        spawnEvent(this, { ...endedEventOf('passing'), ...runEventOf(this, run), duration_ms: freshRunDuration })
+      }
+    }
+  },
+)
+
+// S18: the end of a run arrives with no PreToolUse before it.
+When('a vitest run of the worktree ends through the hook with no start registered', function (this: FactCaptureWorld): void {
+  writeReport(this, ...(runCounts['1'] as readonly [number, number]))
+  spawnEvent(this, { ...endedEventOf('passing'), ...runEventOf(this, '1'), duration_ms: freshRunDuration })
+})
+
+Then(
+  'verified-facts.jsonl holds the lines of the runs {string}, in that order',
+  function (this: FactCaptureWorld, written: string): void {
+    if (written === 'none') {
+      assert.equal(existsSync(factsPathOf(this)), false, 'verified-facts.jsonl was written')
+      return
+    }
+    const content = readFileSync(factsPathOf(this), 'utf8')
+    assert.ok(content.endsWith('\n'), 'the file ends with a newline')
+    const counts = content
+      .slice(0, -1)
+      .split('\n')
+      .map((line) => {
+        const { passed, total } = JSON.parse(line)
+        return [passed, total]
+      })
+    assert.deepEqual(counts, written.split(', ').map((run) => runCounts[run]))
+  },
+)
+
+// S19: the host record is verified-facts.jsonl in the state folder of the worktree realpath.
+const recordPathOf = (world: FactCaptureWorld): string =>
+  join(
+    homeOf(world),
+    '.local/state/agent-flow/worktrees',
+    createHash('sha256').update(realpathSync(world.worktree)).digest('hex'),
+    'verified-facts.jsonl',
+  )
+
+Then('the host record holds the same two lines as verified-facts.jsonl, in the same order', function (this: FactCaptureWorld): void {
+  const facts = readFileSync(factsPathOf(this), 'utf8')
+  assert.equal(facts.split('\n').length, 3, 'two lines, each ending with a newline')
+  assert.equal(readFileSync(recordPathOf(this), 'utf8'), facts)
+})
+
+Then('nothing is written to the host record', function (this: FactCaptureWorld): void {
+  assert.equal(existsSync(recordPathOf(this)), false, 'the host record was written')
+})

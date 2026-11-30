@@ -11,6 +11,7 @@ import { passingRollupOf } from './passing-ci'
 type GhCall = { readonly args: readonly string[]; readonly cwd: string }
 
 type CiStatusRpcWorld = {
+  root: string
   worktree: string
   gh: ExecFile
   ghCalls: GhCall[]
@@ -77,6 +78,7 @@ When(
       io: fs,
       now: () => new Date('2026-11-01T10:00:00.000Z'),
       ciStatus: createGhRunner(this.gh, '/usr/bin/gh'),
+      home: join(this.root, 'home'),
     })
     const reply = await getSnapshot({ workspaceId }, workspaceOf(this.worktree), noAgents)
     assert.equal(reply.kind, 'snapshot')

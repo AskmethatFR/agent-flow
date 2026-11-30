@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import type * as NodeFs from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
 import type { AgentFlowFile } from '@agent-flow/core/snapshot'
+import { realPathOf } from './worktree-root'
 
 export type ReadIo = Pick<
   typeof NodeFs,
@@ -55,8 +57,8 @@ const readBounded = (io: ReadIo, fd: number, limit: number): AgentFlowFile => {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-export const readAgentFlowFile = (io: ReadIo, realWorktree: string, name: FileName): AgentFlowFile => {
-  const directory = join(realWorktree, '.agent-flow')
+// The directory must be a real directory at its own real path, so no folder above it is a link.
+const readConfinedFile = (io: ReadIo, directory: string, name: FileName): AgentFlowFile => {
   const path = join(directory, name)
   let fd: number | undefined
   try {
@@ -85,4 +87,17 @@ export const readAgentFlowFile = (io: ReadIo, realWorktree: string, name: FileNa
       } catch {}
     }
   }
+}
+
+export const readAgentFlowFile = (io: ReadIo, realWorktree: string, name: FileName): AgentFlowFile =>
+  readConfinedFile(io, join(realWorktree, '.agent-flow'), name)
+
+// The record the capture hook keeps of the lines it wrote, in the host state folder it derives the
+// same way (capture/shared/src/shared/host-state.ts, verified-facts.md S17), not imported from it.
+export const readHostRecord = (io: ReadIo, home: string, realWorktree: string): AgentFlowFile => {
+  if (!isAbsolute(home)) return { unavailable: 'unreadable' }
+  const realHome = realPathOf(io, home)
+  if (realHome === null) return { unavailable: 'missing' }
+  const folder = createHash('sha256').update(realWorktree).digest('hex')
+  return readConfinedFile(io, join(realHome, '.local', 'state', 'agent-flow', 'worktrees', folder), 'verified-facts.jsonl')
 }

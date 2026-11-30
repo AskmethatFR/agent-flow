@@ -5,6 +5,7 @@ export {
   buildSnapshot,
   factEntriesOf,
 } from './snapshot'
+export { readTestReport } from './test-report'
 export type {
   AgentFlowFile,
   AgentStatusUnavailable,
