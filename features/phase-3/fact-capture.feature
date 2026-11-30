@@ -25,6 +25,20 @@ Feature: Capture: verified facts are kept in a sixth contract file
     Then verified-facts.jsonl holds two lines in run order, on step "1", the first with 3 passed of 3 and 0 failed suites, the second with 2 passed of 5 and 1 failed suites
     And the whole verified-facts.jsonl passes the contract check
 
+  @scenario:S3
+  Scenario Outline: A run with no matching step while several steps are in progress leaves an unattached fact
+    Given a plan whose steps "1" for the role dev-a and "2" for the role dev-b are in progress
+    When <runner> runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends passing, 3 of 3 tests passed
+    Then verified-facts.jsonl holds one line on no step, attachment unattached, role <role>, roleFrom <roleFrom>, with 3 passed of 3 and 0 failed suites
+    And the whole verified-facts.jsonl passes the contract check
+    And the host record holds that line
+
+    Examples:
+      | runner                        | role | roleFrom |
+      | a subagent of type "qa"       | qa   | host     |
+      | the main session              | null | null     |
+      | a subagent of type "other:qa" | null | null     |
+
   @scenario:S4
   Scenario Outline: A run attaches to the only step in progress when it is another role's, marked only-step
     Given a plan whose step "1" is in progress for the role dev-a
@@ -152,17 +166,3 @@ Feature: Capture: verified facts are kept in a sixth contract file
     Given a plan whose step "1" is in progress for the role qa
     When two vitest runs of the worktree go through the hook in the order "start 1, end 1, start 2, end 2"
     Then the host record holds the same two lines as verified-facts.jsonl, in the same order
-
-  # Pins #128's interim behaviour: #129 changes it.
-  @scenario:S20
-  Scenario Outline: A run with no host role while two steps are in progress leaves no line
-    Given a plan whose steps "1" for the role dev-a and "2" for the role dev-b are in progress
-    When <runner> runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends passing, 3 of 3 tests passed
-    Then verified-facts.jsonl holds no line
-    And nothing is written to the host record
-    And the hook exits with status 0 and prints nothing on stdout or stderr
-
-    Examples:
-      | runner                        |
-      | the main session              |
-      | a subagent of type "other:qa" |

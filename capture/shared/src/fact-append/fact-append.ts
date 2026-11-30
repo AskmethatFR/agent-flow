@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { checkContractFile } from '@agent-flow/core/contracts'
 import type { ValidationResult } from '@agent-flow/core/contracts'
-import { ROLE_IDS, decisionStepOf } from '@agent-flow/core/lifecycle'
+import { ROLE_IDS, factStepOf } from '@agent-flow/core/lifecycle'
 import { readTestReport } from '@agent-flow/core/snapshot'
 import { appendLine } from '../shared/confined-append'
 import type { AppendIo } from '../shared/confined-append'
@@ -31,7 +31,7 @@ const hostPrefix = 'agentic-team:'
 
 // Ruling G2 (docs/technical/decisions/verified-facts.md S13): a bare role id, or one with the
 // agentic-team: prefix, is host-observed; any other prefix is not. A run with no host role is
-// still asked of decisionStepOf with null, never '' (a role-less step has the role '', S12 (a)).
+// still asked of factStepOf with null, never '' (a role-less step has the role '', S12 (a)).
 const hostRoleOf = (agentType: unknown): string | undefined => {
   if (typeof agentType !== 'string') return undefined
   const name = agentType.startsWith(hostPrefix) ? agentType.slice(hostPrefix.length) : agentType
@@ -102,7 +102,7 @@ const vitestCountsOf = (io: AppendIo, realWorktree: string, run: ObservedRun): C
   return source === 'vitest' ? { passed, total, failedSuites } : refuseReport('is not a vitest JSON report')
 }
 
-// decisionStepOf names the decisions file in the one error of its own refusals (decision-append's
+// factStepOf names the decisions file in the one error of its own refusals (decision-append's
 // file); a fact refusal names the file the writer is writing. A plan refusal stays as it is.
 const relabelled = (refusal: ValidationResult & { accepted: false }): ValidationResult => {
   const [first] = refusal.errors
@@ -116,7 +116,7 @@ export function createFactAppender(io: AppendIo): Appender {
     if ('accepted' in confined) return confined
     const plan = readPlan(io, join(confined.directory, 'plan.json'))
     if ('accepted' in plan) return plan
-    const step = decisionStepOf(plan.text, role)
+    const step = factStepOf(plan.text, role)
     if (!step.accepted) return relabelled(step)
     const counts = vitestCountsOf(io, confined.realWorktree, run)
     if ('accepted' in counts) return counts

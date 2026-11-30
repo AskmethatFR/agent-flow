@@ -183,7 +183,7 @@ const spawnEvent = (world: FactCaptureWorld, event: object): void => {
   assert.equal(result.status, 0)
   assert.equal(result.stdout, '')
   assert.equal(result.stderr, '')
-  // The last event's outcome, for the Then steps that state it (S20).
+  // The last event's outcome, for the Then steps that state it.
   world.status = result.status
   world.stdout = result.stdout
   world.stderr = result.stderr
@@ -430,6 +430,35 @@ Then(
   },
 )
 
+Then(
+  'verified-facts.jsonl holds one line on no step, attachment unattached, role {word}, roleFrom {word}, with {int} passed of {int} and {int} failed suites',
+  function (
+    this: FactCaptureWorld,
+    role: string,
+    roleFrom: string,
+    passed: number,
+    total: number,
+    failedSuites: number,
+  ): void {
+    assert.equal(existsSync(factsPathOf(this)), true, 'verified-facts.jsonl holds the unattached line')
+    const lines = readFileSync(factsPathOf(this), 'utf8').split('\n')
+    assert.equal(lines.length, 2, 'one line ending with a newline')
+    assert.equal(lines[1], '')
+    const { at, ...rest } = JSON.parse(lines[0] as string)
+    assert.match(at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+    assert.deepEqual(rest, {
+      tool: 'vitest',
+      step: null,
+      attachment: 'unattached',
+      role: nullable(role),
+      roleFrom: nullable(roleFrom),
+      passed,
+      total,
+      failedSuites,
+    })
+  },
+)
+
 Then('verified-facts.jsonl holds no line', function (this: FactCaptureWorld): void {
   assert.equal(existsSync(factsPathOf(this)), false, 'verified-facts.jsonl was written')
 })
@@ -618,6 +647,8 @@ Then('the host record holds the same two lines as verified-facts.jsonl, in the s
   assert.equal(readFileSync(recordPathOf(this), 'utf8'), facts)
 })
 
-Then('nothing is written to the host record', function (this: FactCaptureWorld): void {
-  assert.equal(existsSync(recordPathOf(this)), false, 'the host record was written')
+Then('the host record holds that line', function (this: FactCaptureWorld): void {
+  const facts = readFileSync(factsPathOf(this), 'utf8')
+  assert.equal(facts.split('\n').length, 2, 'one line ending with a newline')
+  assert.equal(readFileSync(recordPathOf(this), 'utf8'), facts)
 })
