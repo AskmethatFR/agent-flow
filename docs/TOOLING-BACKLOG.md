@@ -112,11 +112,22 @@ the target repo at the feature barrier of a ticket that adds or changes a schema
 Three separate defects, all in the `agentic-skills` harness, all producing a
 green-looking signal that carried no information:
 
-1. **Permitted edits were never logged.** `claude/hooks/tdd_guard.py` called
-   `_tdd.append` only on the deny path, so a lane that followed TDD logged
-   `EDITS: test 0, prod 0` and `RED_TO_GREEN_CYCLES: 0` — always. Every lane in
-   the #116 and #129 sessions showed this, including lanes in merged PRs. Fixed:
-   append a `{"t": "edit"}` event on permit, in the shape `bin/tdd-log` reads.
+1. **OpenCode never delivers the edit `PostToolUse`, so edits are never logged.**
+   `tdd_guard.py` (PreToolUse) only gates; edits are recorded by `tdd_record.py`
+   on `PostToolUse(Edit|Write)` (`claude/hooks/tdd_record.py:113-128`). Under
+   OpenCode that event never arrives, so a lane that followed TDD logged
+   `EDITS: test 0, prod 0` — always. Every lane in the #116 and #129 sessions
+   showed this, including lanes in merged PRs. **Still open**: the fix belongs in
+   `opencode/plugin/index.ts` (or whichever hook OpenCode does fire for a file
+   write), not in the guard.
+   - **Do not "fix" this by appending an edit event in the guard.** It was tried
+     and reverted: the guard runs on PreToolUse, so it records an edit that may
+     still be denied, and in the Claude path it double-counts on top of
+     `tdd_record` (`EDITS: prod 2` for one edit). Six harness tests caught it.
+   - Verified during diagnosis: `tdd_record.py` given a proper edit payload in a
+     real repository records correctly, and the bridge records correctly when
+     handed an edit `execute.after` event. Only the delivery is missing, so the
+     fix is a delivery fix.
 2. **Green runs were recorded as `unknown` under OpenCode.** `_tdd.outcome`
    returned `pass` only when `returnCode == 0`, and OpenCode's shell result
    carries no exit code (`result.output.exit` absent; `tests/fixtures/opencode/
