@@ -38,6 +38,8 @@ export const PlanRail = ({ snapshot, textColor, errorColor, accentColor }: PlanR
           </Pressable>
           {step.id === selectedStepId ? (
             <StepDetail
+              status={step.status}
+              ranTool={step.ranTool}
               decisions={step.decisions}
               omittedDecisions={step.omittedDecisions}
               facts={step.facts}

@@ -22,3 +22,10 @@ Feature: Step detail: verified and declared facts
     Given a step whose snapshot lists no fact
     When I open the detail of that step
     Then the step detail shows no Verified badge, no Declared badge, no source line and no statement about facts
+
+  @scenario:S4
+  Scenario: A completed step that ran no tool says so
+    Given a completed step whose snapshot lists no fact and that ran no tool
+    When I open the detail of that step
+    Then the step detail says it ran no test or mutation tool
+    And the step detail shows no Verified badge

@@ -688,6 +688,42 @@ describe('AgentFlowPanel step facts', () => {
     await panel.unmount()
   })
 
+  it('says when a completed step ran no test or mutation tool and shows no Verified badge', async () => {
+    const completedWithoutTool = { ...stepWithFacts('s1', 'Design', []), status: 'done' }
+    const panel = await renderPanel(async () => snapshotReply({ steps: [completedWithoutTool] }))
+
+    await panel.press('Design (done)')
+
+    expect(panel.texts()).toEqual([
+      '#42',
+      'Add login',
+      'Design (done)',
+      'No decision logged for this step.',
+      'No test or mutation tool ran in this step, so it has no verified fact.',
+    ])
+    await panel.unmount()
+  })
+
+  it.each(['todo', 'in_progress'])('says nothing about tools for a %s step that ran none', async (status) => {
+    const runningWithoutTool = { ...stepWithFacts('s1', 'Design', []), status, ranTool: false }
+    const panel = await renderPanel(async () => snapshotReply({ steps: [runningWithoutTool] }))
+
+    await panel.press(`Design (${status})`)
+
+    expect(panel.texts()).toEqual(['#42', 'Add login', `Design (${status})`, 'No decision logged for this step.'])
+    await panel.unmount()
+  })
+
+  it('says nothing about tools for a completed step that ran one', async () => {
+    const completedWithTool = { ...stepWithFacts('s1', 'Design', []), status: 'done', ranTool: true }
+    const panel = await renderPanel(async () => snapshotReply({ steps: [completedWithTool] }))
+
+    await panel.press('Design (done)')
+
+    expect(panel.texts()).toEqual(['#42', 'Add login', 'Design (done)', 'No decision logged for this step.'])
+    await panel.unmount()
+  })
+
   it('shows the facts of the pressed step only', async () => {
     const steps = [stepWithFacts('s1', 'Design', [testsPassing]), stepWithFacts('s2', 'Implement', [almostDone])]
     const panel = await renderPanel(async () => snapshotReply({ steps }))
