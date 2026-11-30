@@ -136,8 +136,10 @@ green-looking signal that carried no information:
    marker, exactly as the piped branch already did. A failure marker or a broken
    run is ruled out earlier in the same function, so a red run cannot turn green.
 3. **`team-impact` and `tdd-log` are not npm packages.** Lanes were told to run
-   `team-impact <base>`; `npx team-impact` 404s and its `exit 4` was read as
-   "no test selected". The real binaries are in
+   `team-impact <base>`. `npx team-impact` fails with npm E404 and **exit 1**;
+   the real binary reports `IMPACT: no test selected` and **exit 4**. Both were
+   read as "no test selected", so a missing tool looked like a valid empty
+   result. The real binaries are in
    `agentic-skills/claude/bin/` (also symlinked into `PATH` by the plugin's
    `ctx.shell.hook("create.before")`, which only applies to shells that already
    carry `env`). Briefs must name the full path until the shim covers bare calls.
