@@ -18,10 +18,15 @@ Feature: Step detail: verified and declared facts
     Then the step detail shows the labels "tests: 2/7 PASS" and "SCENARIO 4 is ALMOST done!" unchanged, with no text added
 
   @scenario:S3
-  Scenario: A step without facts shows no badge, no source and no claim
-    Given a step whose snapshot lists no fact
+  Scenario Outline: An unfinished step without facts shows no badge, no source and no claim
+    Given a step with status "<status>" whose snapshot lists no fact and that ran no tool
     When I open the detail of that step
-    Then the step detail shows no Verified badge, no Declared badge, no source line and no statement about facts
+    Then the step detail shows no Verified badge, no Declared badge, no source line and no statement about tools
+
+    Examples:
+      | status      |
+      | todo        |
+      | in_progress |
 
   @scenario:S4
   Scenario: A completed step that ran no tool says so
@@ -36,3 +41,15 @@ Feature: Step detail: verified and declared facts
     When I open the detail of that step
     Then the step detail lists the declared fact "scenario 4 is almost done" from "decisions.jsonl" before saying it ran no test or mutation tool
     And the step detail shows no Verified badge
+
+  @scenario:S6
+  Scenario Outline: A completed step that ran a tool never claims none ran
+    Given a completed step whose snapshot lists <snapshot contents> and that ran a tool
+    When I open the detail of that step
+    Then the step detail <detail>
+    And the step detail does not say it ran no test or mutation tool
+
+    Examples:
+      | snapshot contents                               | detail                                                                           |
+      | the verified fact "3 of 5 passing" from "vitest" | lists "3 of 5 passing" with a Verified badge and the source "vitest"             |
+      | no fact                                         | shows no Verified badge                                                          |

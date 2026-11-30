@@ -733,13 +733,31 @@ describe('AgentFlowPanel step facts', () => {
     await panel.unmount()
   })
 
-  it('says nothing about tools for a completed step that ran one', async () => {
+  it('says nothing about tools for a completed step with no facts that ran one', async () => {
     const completedWithTool = { ...stepWithFacts('s1', 'Design', []), status: 'done', ranTool: true }
     const panel = await renderPanel(async () => snapshotReply({ steps: [completedWithTool] }))
 
     await panel.press('Design (done)')
 
     expect(panel.texts()).toEqual(['#42', 'Add login', 'Design (done)', 'No decision logged for this step.'])
+    await panel.unmount()
+  })
+
+  it('lists a verified fact without no-tool copy for a completed step that ran one', async () => {
+    const completedWithTool = { ...stepWithFacts('s1', 'Design', [testsPassing]), status: 'done', ranTool: true }
+    const panel = await renderPanel(async () => snapshotReply({ steps: [completedWithTool] }))
+
+    await panel.press('Design (done)')
+
+    expect(panel.texts()).toEqual([
+      '#42',
+      'Add login',
+      'Design (done)',
+      'No decision logged for this step.',
+      'Verified',
+      '3 of 5 passing',
+      'Source: vitest',
+    ])
     await panel.unmount()
   })
 

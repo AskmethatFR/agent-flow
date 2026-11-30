@@ -8,7 +8,7 @@ const stepRow = (status = 'todo') => `${stepTitle} (${status})`
 
 type Fact = { origin: 'verified' | 'declared'; source: string; label: string }
 
-const snapshotWithFacts = (facts: readonly Fact[], status = 'todo'): unknown => ({
+const snapshotWithFacts = (facts: readonly Fact[], status = 'todo', ranTool = false): unknown => ({
   kind: 'snapshot',
   snapshot: {
     issue: '#113',
@@ -25,7 +25,7 @@ const snapshotWithFacts = (facts: readonly Fact[], status = 'todo'): unknown => 
         omittedDecisions: 0,
         facts,
         omittedFacts: 0,
-        ranTool: false,
+        ranTool,
       },
     ],
     currentStepId: null,
@@ -55,9 +55,9 @@ Given(
   },
 )
 
-Given('a step whose snapshot lists no fact', function (this: PanelWorld) {
-  this.expectedStep = stepRow()
-  this.snapshotReply = snapshotWithFacts([])
+Given('a step with status {string} whose snapshot lists no fact and that ran no tool', function (this: PanelWorld, status: string) {
+  this.expectedStep = stepRow(status)
+  this.snapshotReply = snapshotWithFacts([], status)
 })
 
 Given('a completed step whose snapshot lists no fact and that ran no tool', function (this: PanelWorld) {
@@ -72,6 +72,19 @@ Given(
     this.snapshotReply = snapshotWithFacts([{ origin: 'declared', source, label }], 'done')
   },
 )
+
+Given(
+  'a completed step whose snapshot lists the verified fact {string} from {string} and that ran a tool',
+  function (this: PanelWorld, label: string, source: string) {
+    this.expectedStep = stepRow('done')
+    this.snapshotReply = snapshotWithFacts([{ origin: 'verified', source, label }], 'done', true)
+  },
+)
+
+Given('a completed step whose snapshot lists no fact and that ran a tool', function (this: PanelWorld) {
+  this.expectedStep = stepRow('done')
+  this.snapshotReply = snapshotWithFacts([], 'done', true)
+})
 
 When('I open the detail of that step', async function (this: PanelWorld) {
   await openPanelOnReply(this, this.snapshotReply)
@@ -103,10 +116,16 @@ Then(
 )
 
 Then(
-  'the step detail shows no Verified badge, no Declared badge, no source line and no statement about facts',
+  'the step detail shows no Verified badge, no Declared badge, no source line and no statement about tools',
   function (this: PanelWorld) {
     assert.deepEqual(
-      this.texts.filter((text) => /^(Verified|Declared)$|^Source:|fact/i.test(text)),
+      this.texts.filter(
+        (text) =>
+          text === 'Verified' ||
+          text === 'Declared' ||
+          text.startsWith('Source:') ||
+          text === 'No test or mutation tool ran in this step, so it has no verified fact.',
+      ),
       [],
     )
   },
@@ -115,6 +134,14 @@ Then(
 Then('the step detail says it ran no test or mutation tool', function (this: PanelWorld) {
   assert.ok(
     this.texts.includes('No test or mutation tool ran in this step, so it has no verified fact.'),
+    JSON.stringify(this.texts),
+  )
+})
+
+Then('the step detail does not say it ran no test or mutation tool', function (this: PanelWorld) {
+  assert.equal(
+    this.texts.includes('No test or mutation tool ran in this step, so it has no verified fact.'),
+    false,
     JSON.stringify(this.texts),
   )
 })
