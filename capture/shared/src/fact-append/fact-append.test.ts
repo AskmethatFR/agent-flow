@@ -130,12 +130,19 @@ describe('appendFact', () => {
     )
   })
 
-  it.each(roleLessAgentTypes)('writes nothing for %s when several steps are in progress', (_label, agentType) => {
-    expect(appendFact(worktree, { agentType, at })).toEqual({
-      accepted: false,
-      errors: [{ file: 'verified-facts.jsonl', location: null, field: 'role', message: 'has no step in progress' }],
-    })
-    expect(existsSync(factsPath)).toBe(false)
+  it.each(roleLessAgentTypes)('marks the line unattached with no role for %s when several steps are in progress', (_label, agentType) => {
+    expect(appendFact(worktree, { agentType, at })).toEqual({ accepted: true })
+    expect(readFileSync(factsPath, 'utf8')).toBe(
+      `${JSON.stringify({ at, tool: 'vitest', step: null, attachment: 'unattached', role: null, roleFrom: null, passed: 4, total: 5, failedSuites: 1 })}\n`,
+    )
+  })
+
+  it('marks the line unattached and keeps the host role when it has no step and several others are in progress', () => {
+    writeFileSync(join(agentFlow, 'plan.json'), planWith([stepOf('1', 'dev-a', 'in_progress'), stepOf('2', 'dev-b', 'in_progress')]))
+    expect(appendFact(worktree, { agentType: 'qa', at })).toEqual({ accepted: true })
+    expect(readFileSync(factsPath, 'utf8')).toBe(
+      `${JSON.stringify({ at, tool: 'vitest', step: null, attachment: 'unattached', role: 'qa', roleFrom: 'host', passed: 4, total: 5, failedSuites: 1 })}\n`,
+    )
   })
 
   it('asks for the step of no role, never of the empty role, so a role-less step is not matched', () => {
@@ -143,11 +150,8 @@ describe('appendFact', () => {
       join(agentFlow, 'plan.json'),
       planWith([{ ...stepOf('1', '', 'in_progress'), title: 'a step with no role id' }, stepOf('2', 'dev-a', 'in_progress')]),
     )
-    expect(appendFact(worktree, { agentType: undefined, at })).toMatchObject({
-      accepted: false,
-      errors: [{ file: 'verified-facts.jsonl', field: 'role', message: 'has no step in progress' }],
-    })
-    expect(existsSync(factsPath)).toBe(false)
+    expect(appendFact(worktree, { agentType: undefined, at })).toEqual({ accepted: true })
+    expect(JSON.parse(readFileSync(factsPath, 'utf8'))).toMatchObject({ step: null, attachment: 'unattached', role: null, roleFrom: null })
   })
 
   it('writes nothing when the report at the vitest path is a cucumber-js report', () => {
@@ -400,6 +404,14 @@ describe('appendFact', () => {
     expect(existsSync(factsPath)).toBe(false)
   })
 
+  it('marks the line unattached when no step is in progress', () => {
+    writeFileSync(join(agentFlow, 'plan.json'), planWith([stepOf('1', 'qa', 'todo')]))
+    expect(appendFact(worktree, { agentType: 'qa', at })).toEqual({ accepted: true })
+    expect(readFileSync(factsPath, 'utf8')).toBe(
+      `${JSON.stringify({ at, tool: 'vitest', step: null, attachment: 'unattached', role: 'qa', roleFrom: 'host', passed: 4, total: 5, failedSuites: 1 })}\n`,
+    )
+  })
+
   const refusedBy = (file: string, message: string) => ({ accepted: false, errors: [{ file, message }] })
 
   it.each<[string, () => string, object]>([
@@ -422,22 +434,6 @@ describe('appendFact', () => {
       'plan.json is contract-invalid',
       () => (writeFileSync(join(agentFlow, 'plan.json'), '{"steps":"none"}'), worktree),
       { accepted: false, errors: [{ file: 'plan.json' }, { file: 'plan.json' }, { file: 'plan.json' }] },
-    ],
-    [
-      'the role has no step in progress and several others are',
-      () => (writeFileSync(join(agentFlow, 'plan.json'), planWith([stepOf('1', 'dev-a', 'in_progress'), stepOf('2', 'dev-b', 'in_progress')])), worktree),
-      {
-        accepted: false,
-        errors: [{ file: 'verified-facts.jsonl', field: 'role', message: 'has no step in progress' }],
-      },
-    ],
-    [
-      'no step is in progress',
-      () => (writeFileSync(join(agentFlow, 'plan.json'), planWith([stepOf('1', 'qa', 'todo')])), worktree),
-      {
-        accepted: false,
-        errors: [{ file: 'verified-facts.jsonl', field: 'step', message: 'no step is in progress' }],
-      },
     ],
     [
       'the report is missing',

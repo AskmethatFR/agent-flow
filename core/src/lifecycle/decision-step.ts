@@ -11,6 +11,15 @@ export type DecisionStepResult =
     }
   | { readonly accepted: false; readonly errors: readonly [ContractError, ...ContractError[]] }
 
+export type FactStepResult =
+  | {
+      readonly accepted: true
+      readonly stepId: string
+      readonly attachment: 'role' | 'only-step'
+    }
+  | { readonly accepted: true; readonly stepId: null; readonly attachment: 'unattached' }
+  | { readonly accepted: false; readonly errors: readonly [ContractError, ...ContractError[]] }
+
 const refused = (field: string, message: string): DecisionStepResult => ({
   accepted: false,
   errors: [{ file: 'decisions.jsonl', location: null, field, message }],
@@ -34,14 +43,36 @@ const latestStarted = (steps: readonly PlanStep[]): PlanStep | undefined => {
   return latest
 }
 
+type StepChoice =
+  | { readonly kind: 'role' | 'only-step'; readonly stepId: string }
+  | { readonly kind: 'none' }
+  | { readonly kind: 'ambiguous' }
+
+const stepChoiceOf = (steps: readonly PlanStep[], role: unknown): StepChoice => {
+  const inProgress = steps.filter((step) => step.status === 'in_progress')
+  const own = latestStarted(inProgress.filter((step) => step.role === role))
+  if (own !== undefined) return { kind: 'role', stepId: own.id }
+  const [only, ...others] = inProgress
+  if (only === undefined) return { kind: 'none' }
+  if (others.length > 0) return { kind: 'ambiguous' }
+  return { kind: 'only-step', stepId: only.id }
+}
+
 export function decisionStepOf(plan: string, role: unknown): DecisionStepResult {
   const read = readPlan(plan)
   if (!read.accepted) return read
-  const inProgress = read.plan.steps.filter((step) => step.status === 'in_progress')
-  const own = latestStarted(inProgress.filter((step) => step.role === role))
-  if (own !== undefined) return { accepted: true, stepId: own.id, attachment: 'role' }
-  const [only, ...others] = inProgress
-  if (only === undefined) return refused('step', 'no step is in progress')
-  if (others.length > 0) return refused('role', 'has no step in progress')
-  return { accepted: true, stepId: only.id, attachment: 'only-step' }
+  const choice = stepChoiceOf(read.plan.steps, role)
+  if (choice.kind === 'none') return refused('step', 'no step is in progress')
+  if (choice.kind === 'ambiguous') return refused('role', 'has no step in progress')
+  return { accepted: true, stepId: choice.stepId, attachment: choice.kind }
+}
+
+export function factStepOf(plan: string, role: unknown): FactStepResult {
+  const read = readPlan(plan)
+  if (!read.accepted) return read
+  const choice = stepChoiceOf(read.plan.steps, role)
+  if (choice.kind === 'none' || choice.kind === 'ambiguous') {
+    return { accepted: true, stepId: null, attachment: 'unattached' }
+  }
+  return { accepted: true, stepId: choice.stepId, attachment: choice.kind }
 }
