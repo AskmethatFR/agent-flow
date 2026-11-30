@@ -704,6 +704,25 @@ describe('AgentFlowPanel step facts', () => {
     await panel.unmount()
   })
 
+  it('lists declared facts before the no-tool copy and shows no Verified badge', async () => {
+    const completedWithoutTool = { ...stepWithFacts('s1', 'Design', [almostDone]), status: 'done', ranTool: false }
+    const panel = await renderPanel(async () => snapshotReply({ steps: [completedWithoutTool] }))
+
+    await panel.press('Design (done)')
+
+    expect(panel.texts()).toEqual([
+      '#42',
+      'Add login',
+      'Design (done)',
+      'No decision logged for this step.',
+      'Declared',
+      'scenario 4 is almost done',
+      'Source: decisions.jsonl',
+      'No test or mutation tool ran in this step, so it has no verified fact.',
+    ])
+    await panel.unmount()
+  })
+
   it.each(['todo', 'in_progress'])('says nothing about tools for a %s step that ran none', async (status) => {
     const runningWithoutTool = { ...stepWithFacts('s1', 'Design', []), status, ranTool: false }
     const panel = await renderPanel(async () => snapshotReply({ steps: [runningWithoutTool] }))

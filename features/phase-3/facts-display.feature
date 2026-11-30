@@ -29,3 +29,10 @@ Feature: Step detail: verified and declared facts
     When I open the detail of that step
     Then the step detail says it ran no test or mutation tool
     And the step detail shows no Verified badge
+
+  @scenario:S5
+  Scenario: A completed step that ran no tool lists declared facts before saying so
+    Given a completed step whose snapshot lists the declared fact "scenario 4 is almost done" from "decisions.jsonl" and that ran no tool
+    When I open the detail of that step
+    Then the step detail lists the declared fact "scenario 4 is almost done" from "decisions.jsonl" before saying it ran no test or mutation tool
+    And the step detail shows no Verified badge

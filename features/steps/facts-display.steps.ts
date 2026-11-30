@@ -65,6 +65,14 @@ Given('a completed step whose snapshot lists no fact and that ran no tool', func
   this.snapshotReply = snapshotWithFacts([], 'done')
 })
 
+Given(
+  'a completed step whose snapshot lists the declared fact {string} from {string} and that ran no tool',
+  function (this: PanelWorld, label: string, source: string) {
+    this.expectedStep = stepRow('done')
+    this.snapshotReply = snapshotWithFacts([{ origin: 'declared', source, label }], 'done')
+  },
+)
+
 When('I open the detail of that step', async function (this: PanelWorld) {
   await openPanelOnReply(this, this.snapshotReply)
   await selectStep(this, this.expectedStep)
@@ -110,6 +118,18 @@ Then('the step detail says it ran no test or mutation tool', function (this: Pan
     JSON.stringify(this.texts),
   )
 })
+
+Then(
+  'the step detail lists the declared fact {string} from {string} before saying it ran no test or mutation tool',
+  function (this: PanelWorld, label: string, source: string) {
+    const start = factLines(this, 'Declared', label, source)
+    assert.deepEqual(
+      this.texts.slice(start, start + 4),
+      ['Declared', label, `Source: ${source}`, 'No test or mutation tool ran in this step, so it has no verified fact.'],
+      JSON.stringify(this.texts),
+    )
+  },
+)
 
 Then('the step detail shows no Verified badge', function (this: PanelWorld) {
   assert.equal(this.texts.includes('Verified'), false, JSON.stringify(this.texts))
