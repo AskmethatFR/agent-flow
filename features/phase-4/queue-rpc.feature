@@ -13,6 +13,25 @@ Feature: The polled snapshot carries the requests waiting for an answer
     And the queued request "r-1" of the snapshot has been waiting "38 min"
     And the snapshot has no error
 
+  @scenario:S2
+  Scenario: An answered request leaves the queue
+    Given a worktree has the step "dev-a" in progress
+    And the requests file of that worktree has a request "r-1" raised at "2026-11-01T09:22:00Z"
+    And the requests file of that worktree has a request "r-2" raised at "2026-11-01T09:30:00Z"
+    And the answers file of that worktree has an answer to "r-1"
+    When the panel asks for the snapshot of that worktree without agents
+    Then the snapshot queue lists only "r-2"
+
+  @scenario:S5
+  Scenario: An answers file that cannot be read keeps the requests listed
+    Given a worktree has the step "dev-a" in progress
+    And the requests file of that worktree has a request "r-1" raised at "2026-11-01T09:22:00Z"
+    And the requests file of that worktree has a request "r-2" raised at "2026-11-01T09:30:00Z"
+    And the answers file of that worktree is a directory
+    When the panel asks for the snapshot of that worktree without agents
+    Then the snapshot queue lists "r-1" and "r-2" in that order
+    And the snapshot has the single error "responses.jsonl" saying "cannot be read"
+
   @scenario:S3
   Scenario: A plan.json that is not JSON keeps the queue
     Given a worktree has the step "dev-a" in progress

@@ -33,7 +33,7 @@ decided_in:
 | Input | `SnapshotFiles` gains optional `requests` and `responses`, each a file's text or `{ unavailable: <code> }`; an absent one counts as `missing` | an empty queue and no error, the [[queue-core]] rule for a missing file |
 | Where computed | `buildSnapshot` calls `queueOf` once, before the plan check, as it reads the CI status and the unattached entries (`core/src/snapshot/snapshot.ts`) | the rejected-plan return keeps the queue |
 | Error order | after the file errors (plan or decisions, reports, verified facts, unattached entries), before the host errors (CI status, agent state), in both branches | file errors first, host errors last, as before |
-| Daemon read | `requests.jsonl` joins the whitelist of the confined reader with a read limit of `MAX_TEXT_LENGTH` (`daemon/src/snapshot/read-agent-flow-file.ts`); no new reader, no path built from input | the reader's guards (no link, one name, no FIFO, bounded read) cover the new agent-writable file |
+| Daemon read | `requests.jsonl` and `responses.jsonl` join the whitelist of the confined reader with a read limit of `MAX_TEXT_LENGTH` (`daemon/src/snapshot/read-agent-flow-file.ts`); no new reader, no path built from input | the reader's guards (no link, one name, no FIFO, bounded read) cover the new agent-writable file |
 | Wire | `SnapshotSchema` (`panel/shared/snapshot-rpc.ts`) mirrors the two fields; a queued request's `waitingTime` has the `timeSpent` shape | the type-equality test holds core and wire equal |
 
 ### Considered and rejected
@@ -49,4 +49,4 @@ decided_in:
 - **Cost**: up to 202 more errors per snapshot ([[queue-core]] error cap), up to 2 MiB more read per poll once both files are read, two more fields in every snapshot fixture.
 - **MUST**: the daemon reads the queue files only through the confined reader, at `MAX_TEXT_LENGTH`.
 - **MUST**: a surface shows the queue in the order the snapshot gives ([[queue-core]]).
-- **Out of scope**: reading `responses.jsonl` in the daemon (#178, next slice), the panel display of the queue.
+- **Out of scope**: the panel display of the queue.

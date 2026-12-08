@@ -349,7 +349,7 @@ describe('getSnapshot', () => {
       expect(snapshot.steps[0]?.facts).toEqual([])
     })
 
-    it('opens only the four agent-flow files and reads no report at a default tool path', async () => {
+    it('opens only the five agent-flow files and reads no report at a default tool path', async () => {
       const worktree = worktreeWith('a', planWith('#1', 'todo'))
       for (const report of ['reports/vitest/vitest.json', 'reports/mutation/mutation.json', '.vitest/json/output.json']) {
         mkdirSync(join(worktree, report, '..'), { recursive: true })
@@ -357,7 +357,7 @@ describe('getSnapshot', () => {
       }
       const snapshot = await snapshotOf(worktree)
       expect([...opened].sort()).toEqual(
-        ['plan.json', 'decisions.jsonl', 'verified-facts.jsonl', 'requests.jsonl'].map((name) => join(worktree, '.agent-flow', name)).sort(),
+        ['plan.json', 'decisions.jsonl', 'verified-facts.jsonl', 'requests.jsonl', 'responses.jsonl'].map((name) => join(worktree, '.agent-flow', name)).sort(),
       )
       expect(snapshot.errors).toEqual([])
       expect(snapshot.steps[0]?.facts).toEqual([])
@@ -388,6 +388,15 @@ describe('getSnapshot', () => {
           errors: [],
         },
       })
+    })
+
+    it('leaves out a request that responses.jsonl answers', async () => {
+      const worktree = worktreeWith('a', planWith('#1', 'todo'))
+      const request = (id: string) => ({ id, at: '2026-11-01T09:22:00Z', step: 's1', role: 'dev-a', type: 'question', text: 'Which table?', blocking: true })
+      writeFileSync(join(worktree, '.agent-flow', 'requests.jsonl'), `${JSON.stringify(request('r-1'))}\n${JSON.stringify(request('r-2'))}\n`)
+      writeFileSync(join(worktree, '.agent-flow', 'responses.jsonl'), `${JSON.stringify({ id: 'r-1', at: '2026-11-01T09:40:00Z', answer: 'Table A' })}\n`)
+      const reply = await getSnapshot({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }))
+      expect(reply).toMatchObject({ snapshot: { queue: [{ id: 'r-2' }], errors: [] } })
     })
   })
 

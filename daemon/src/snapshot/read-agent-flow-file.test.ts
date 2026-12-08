@@ -145,6 +145,25 @@ describe('readAgentFlowFile', () => {
     })
   })
 
+  describe('the responses file', () => {
+    const withResponses = (text: Buffer): void => {
+      mkdirSync(directoryOf(), { recursive: true })
+      writeFileSync(join(directoryOf(), 'responses.jsonl'), text)
+    }
+    const readResponses = () => readAgentFlowFile(realIo, root, 'responses.jsonl')
+
+    it('reads a file of exactly MAX_TEXT_LENGTH bytes whole', () => {
+      withResponses(Buffer.alloc(MAX_TEXT_LENGTH, 0x61))
+      const text = readResponses()
+      expect(typeof text === 'string' && text.length).toBe(MAX_TEXT_LENGTH)
+    })
+
+    it('refuses a file of MAX_TEXT_LENGTH + 1 bytes as too-large', () => {
+      withResponses(Buffer.alloc(MAX_TEXT_LENGTH + 1, 0x61))
+      expect(readResponses()).toEqual({ unavailable: 'too-large' })
+    })
+  })
+
   it('reports a missing .agent-flow directory as missing', () => {
     expect(read()).toEqual({ unavailable: 'missing' })
   })

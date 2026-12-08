@@ -13,7 +13,7 @@ answers:
   - "What does the queue give when requests.jsonl or responses.jsonl is missing, unreadable or too large?"
   - "How many requests does the queue carry, and what happens to the rest?"
   - "Are the errors of the queue capped as a whole?"
-  - "Why is the queue a separate reader and not a field of the snapshot yet?"
+  - "Why was the queue a separate reader first, and where did it join the snapshot ([[queue-snapshot]])?"
   - "What can an agent do to its own place in the queue?"
 decided_in:
   - "#176"

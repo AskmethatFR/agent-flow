@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { appendFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Given, Then } from '@cucumber/cucumber'
 import type { QueuedRequest, Snapshot } from '@agent-flow/core/snapshot'
@@ -15,7 +15,7 @@ const requestLine = (id: string, at: string): string =>
   `${JSON.stringify({ id, at, step: 's1', role: 'dev-a', type: 'question', text: 'Which table?', blocking: true })}\n`
 
 const queuedNamed = (world: QueueRpcWorld, id: string): QueuedRequest => {
-  const found = world.snapshot.queue?.find((candidate) => candidate.id === id)
+  const found = world.snapshot.queue.find((candidate) => candidate.id === id)
   assert.ok(found !== undefined, `"${id}" not in ${JSON.stringify(world.snapshot.queue)}`)
   return found
 }
@@ -56,7 +56,29 @@ Then(
 
 Then('the snapshot queue lists only {string}', function (this: QueueRpcWorld, id: string): void {
   assert.deepEqual(
-    this.snapshot.queue?.map((request) => request.id),
+    this.snapshot.queue.map((request) => request.id),
     [id],
   )
 })
+
+Given(
+  'the answers file of that worktree has an answer to {string}',
+  function (this: QueueRpcWorld, id: string): void {
+    const answer = { id, at: '2026-11-01T09:40:00Z', answer: 'Use table A' }
+    appendFileSync(agentFlowFileOf(this, 'responses.jsonl'), `${JSON.stringify(answer)}\n`)
+  },
+)
+
+Given('the answers file of that worktree is a directory', function (this: QueueRpcWorld): void {
+  mkdirSync(agentFlowFileOf(this, 'responses.jsonl'))
+})
+
+Then(
+  'the snapshot queue lists {string} and {string} in that order',
+  function (this: QueueRpcWorld, first: string, second: string): void {
+    assert.deepEqual(
+      this.snapshot.queue.map((request) => request.id),
+      [first, second],
+    )
+  },
+)
