@@ -36,7 +36,7 @@ decided_in:
 | Error order | after the file errors (plan or decisions, reports, verified facts, unattached entries), before the host errors (CI status, agent state), in both branches | file errors first, host errors last, as before |
 | Daemon read | `requests.jsonl` and `responses.jsonl` join the whitelist of the confined reader with a read limit of `MAX_TEXT_LENGTH` (`daemon/src/snapshot/read-agent-flow-file.ts`); no new reader, no path built from input | the reader's guards (no link, one name, no FIFO, bounded read) cover the new agent-writable file |
 | Wire | `SnapshotSchema` (`panel/shared/snapshot-rpc.ts`) mirrors the fields; a queued request's `waitingTime` has the `timeSpent` shape | the type-equality test holds core and wire equal |
-| Unreadable flag (#191) | a third additive field, `requestsUnreadable: boolean`, after `omittedRequests`: `true` when `requests.jsonl` is `unreadable` or `too-large`, `false` when it is `missing` or read (a bad line included); also set on a rejected plan | the panel reads "Requests cannot be read" from the flag, never by inferring it from the error rows |
+| Unreadable flag (#191) | a third additive field, `requestsUnreadable: boolean`, after `omittedRequests`: `true` when `requests.jsonl` is `unreadable` or `too-large`, or a text over `MAX_TEXT_LENGTH` is handed to core (the daemon caps bytes first, a future host may not); `false` when it is `missing` or read within the limit (a bad line included); also set on a rejected plan | the panel reads "Requests cannot be read" from the flag, never by inferring it from the error rows |
 
 ### Considered and rejected
 
