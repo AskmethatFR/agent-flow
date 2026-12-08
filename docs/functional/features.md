@@ -8,6 +8,7 @@ links:
   - "glossary"
   - "real-issue-run"
   - "verified-facts"
+  - "queue-core"
 answers:
   - "Which roles log decisions, in which runtimes, and what does each logged line carry?"
   - "Which data contracts under .agent-flow/ are frozen and validated?"
@@ -31,6 +32,7 @@ answers:
   - "What does the OpenCode launcher do when AGENT_FLOW_HOME does not name this checkout?"
   - "What does each snapshot step carry as facts, and what does a fact's origin, source and label mean?"
   - "What CI fact does the snapshot give for the head commit, when is it passed, failed or pending, and why is it on no step?"
+  - "Which requests are in the To decide queue, in which order, and what happens when requests.jsonl or responses.jsonl is missing or unusable?"
 decided_in:
   - "#21"
   - "#41"
@@ -46,6 +48,7 @@ decided_in:
   - "#17"
   - "#109"
   - "#114"
+  - "#176"
 ---
 
 # Feature catalog
@@ -201,6 +204,28 @@ that cannot be used adds an error, never a fact, and never removes another fact.
 
 Acceptance: `ci-fact` S1-S6 (`features/phase-3/ci-fact.feature`); the technical
 decision is in [[verified-facts]].
+
+### Capability: the To decide queue in core
+
+Given the text of `requests.jsonl` and of `responses.jsonl`, core lists the
+[[glossary]] pending requests once, in the order a surface shows them, each with
+its type, text, step, role, options, blocking flag and [[glossary]] waiting time.
+
+| Situation | Behaviour | Outcome |
+|---|---|---|
+| A request with no answer | Listed. | Carries its fields and its waiting time. |
+| Several pending requests | Oldest first, ties in file order. | One order, never re-sorted by a surface. |
+| A request whose time is not an instant | Listed after the others, in file order. | No waiting time and no error. |
+| A request answered once or several times | Leaves the queue. | The first answer settles it; no error. |
+| More than 50 pending requests | The 50 oldest are listed. | The others are counted, not listed. |
+| A bad line in either file | Skipped on its own. | The other lines stay readable; one error names the file and the line, never its text. |
+| No `requests.jsonl` | Normal, a run may have raised nothing yet. | An empty queue and no error. |
+| A `requests.jsonl` that cannot be read or is over the size bound | Not read. | An empty queue and one error on `requests.jsonl`. |
+| No `responses.jsonl` | Normal. | Every request is pending; no error. |
+| A `responses.jsonl` that cannot be read or is over the size bound | Not read. | Every request stays listed, plus one error on `responses.jsonl`. |
+
+Acceptance: `queue-core` S1-S11 (`features/phase-4/queue-core.feature`); the
+technical decision is in [[queue-core]].
 
 ### Capability: the step detail lists the decisions of the selected step
 

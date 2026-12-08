@@ -7,6 +7,8 @@ import { firstViolation, readJsonl } from '../contracts/jsonl'
 import type { JsonlContract } from '../contracts/jsonl'
 import { readPlan } from '../contracts/plan'
 import type { PlanStep, ReadPlanResult } from '../contracts/plan'
+import { requestsContract } from '../contracts/requests'
+import { responsesContract } from '../contracts/responses'
 import { verifiedFactsContract } from '../contracts/verified-facts'
 import { readCiStatus } from './ci-status'
 import type { CiState } from './ci-status'
@@ -15,12 +17,13 @@ import { mutationLabelOf, readMutationReport } from './mutation-report'
 import type { ParsedMutationReport } from './mutation-report'
 import { readTestReport } from './test-report'
 import type { ParsedTestReport } from './test-report'
-import { instantOf, timeSpentOf } from './time-spent'
+import { instantOf, timeSpentOf, waitingTimeFrom } from './time-spent'
 import type { TimeSpent } from './time-spent'
 
 export const MAX_DECISIONS_PER_STEP = 50
 export const MAX_REPORTS_PER_BUILD = 200
 export const MAX_UNATTACHED_FACTS = 50
+export const MAX_QUEUED_REQUESTS = 50
 
 export type FileUnavailable = {
   readonly unavailable: 'missing' | 'unreadable' | 'too-large'
@@ -100,6 +103,67 @@ export const factEntriesOf = (file: AgentFlowFile, record: AgentFlowFile): FactE
   }
   const recordErrors = typeof record === 'string' ? [] : unavailableErrors(recordFile, record)
   return { entries, unattached, errors: [...errors, ...recordErrors, ...capErrors(verifiedFactsContract.file, unconfirmed)] }
+}
+
+export type QueuedRequest = {
+  readonly id: string
+  readonly step: string
+  readonly role: string
+  readonly type: string
+  readonly text: string
+  readonly options: readonly string[]
+  readonly blocking: boolean
+  readonly waitingTime: TimeSpent | null
+}
+
+export type Queue = {
+  readonly queue: readonly QueuedRequest[]
+  readonly omittedRequests: number
+  readonly errors: readonly ContractError[]
+}
+
+type RawRequest = Omit<QueuedRequest, 'options' | 'waitingTime'> & {
+  readonly at: string
+  readonly options?: readonly string[]
+}
+
+type Answers = { readonly ids: ReadonlySet<string>; readonly errors: readonly ContractError[] }
+
+// Only the ids of the valid answers matter: a request is answered once its id is among them, so a
+// second answer, or an answer to no request, changes nothing and is no error. A bad line is an error
+// and answers nothing. A responses file that is not text answers nothing: missing is no error, any
+// other state is one error and the queue stays visible.
+const answersOf = (responses: AgentFlowFile): Answers => {
+  if (typeof responses !== 'string') {
+    return { ids: new Set(), errors: unavailableErrors(responsesContract.file, responses) }
+  }
+  const { records, errors } = readJsonl(responsesContract, responses)
+  return { ids: new Set(records.map(({ record }) => (record as { id: string }).id)), errors }
+}
+
+// Oldest first: each instant is parsed once, before the sort, never in the comparator. A request whose
+// instant is not readable sorts last, and Infinity - Infinity is NaN, which Array.sort counts as a tie
+// (file order, the sort being stable).
+export const queueOf = (requests: AgentFlowFile, responses: AgentFlowFile, now: Date): Queue => {
+  if (typeof requests !== 'string') {
+    return { queue: [], omittedRequests: 0, errors: unavailableErrors(requestsContract.file, requests) }
+  }
+  const { records, errors } = readJsonl(requestsContract, requests)
+  const answers = answersOf(responses)
+  const pending = records
+    .filter(({ record }) => !answers.ids.has((record as RawRequest).id))
+    .map(({ record }) => {
+      const { at, options, ...request } = record as RawRequest
+      const raisedAt = instantOf(at)
+      const queued: QueuedRequest = { ...request, options: options ?? [], waitingTime: waitingTimeFrom(raisedAt, now) }
+      return { queued, sortKey: raisedAt ?? Number.POSITIVE_INFINITY }
+    })
+    .sort((a, b) => a.sortKey - b.sortKey)
+    .map(({ queued }) => queued)
+  // The cap comes after the sort and the answers: the oldest pending requests are kept, the rest counted.
+  // Errors stay uncapped here: each file is already capped by readJsonl (MAX_ERRORS + 1), at most twice that.
+  const omittedRequests = Math.max(0, pending.length - MAX_QUEUED_REQUESTS)
+  return { queue: pending.slice(0, MAX_QUEUED_REQUESTS), omittedRequests, errors: [...errors, ...answers.errors] }
 }
 
 export type SnapshotDecision = {
