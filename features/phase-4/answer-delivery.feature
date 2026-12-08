@@ -157,3 +157,20 @@ Feature: Answer delivery: the answer is written to responses.jsonl, then the wai
       | agent_request_key_conflict    |
       | agent_request_outcome_unknown |
       | an unrelated host error       |
+
+  @scenario:S11
+  Scenario Outline: A failed agent listing keeps the answer saved, sends nothing and replies answered
+    Given a worktree whose responses.jsonl already has 2 lines
+    And the worktree has the request "dev-a-1" in requests.jsonl
+    And the host has an idle agent "agent-1" on that worktree
+    And the host fails the agent listing with "<listing>"
+    When the human answers "dev-a-1" with "Use option B"
+    Then responses.jsonl holds one new line with the id "dev-a-1", the clock time and the answer "Use option B"
+    And the reply is "answered"
+    And no send is recorded
+    And the reply carries no text of the listing failure
+
+    Examples:
+      | listing                             |
+      | a host error                        |
+      | a refusal for lack of permission    |

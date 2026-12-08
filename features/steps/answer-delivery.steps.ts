@@ -44,6 +44,7 @@ type AnswerDeliveryWorld = {
   sends: Send[]
   answered: { id: string; answer: string }
   rejection: (Error & { code?: string }) | undefined
+  listing: Error | undefined
   reply: AnswerReply
 }
 
@@ -160,7 +161,7 @@ Given(
   },
 )
 
-// The host's receipt codes reach the plugin as an Error with a `code` (messaging.md gives the codes, not the shape).
+// The host's receipt codes are modelled as an Error with a `code` (messaging.md gives the codes, not the shape).
 const hostRejections: Record<string, () => Error & { code?: string }> = {
   agent_request_key_conflict: () =>
     Object.assign(new Error('host refused the send: agent_request_key_conflict'), { code: 'agent_request_key_conflict' }),
@@ -177,7 +178,7 @@ Given('the host rejects the send with {string}', function (this: AnswerDeliveryW
   this.rejection = rejects()
 })
 
-Given('the host has these agents:',function (this: AnswerDeliveryWorld, table: DataTable): void {
+Given('the host has these agents:', function (this: AnswerDeliveryWorld, table: DataTable): void {
   const elsewhere = join(this.root, 'elsewhere')
   mkdirSync(elsewhere)
   const rootOf = { 'that worktree': this.worktree, 'another worktree': elsewhere }
@@ -249,9 +250,24 @@ const listedBy = (hostAgents: HostAgent[], options: Parameters<AnswerAgents['lis
     }))
 }
 
+// The host's refusals are modelled as Errors too (agent-state.md and messaging.md give no shape for them).
+const hostListings: Record<string, () => Error> = {
+  'a host error': () => new Error('host down: sentinel-list-3e8a'),
+  'a refusal for lack of permission': () => new Error('host refused the list: permission denied'),
+}
+
+Given('the host fails the agent listing with {string}', function (this: AnswerDeliveryWorld, failure: string): void {
+  const fails = hostListings[failure]
+  assert.ok(fails, `unknown listing failure: ${failure}`)
+  this.listing = fails()
+})
+
 // The recorder: every `ref(id).send(...)` lands in `sends`, with responses.jsonl as it was at that moment.
 const agentsOf = (world: AnswerDeliveryWorld): AnswerAgents => ({
-  list: async (options) => ({ entries: listedBy(world.hostAgents, options) }),
+  list: async (options) => {
+    if (world.listing !== undefined) throw world.listing
+    return { entries: listedBy(world.hostAgents, options) }
+  },
   ref: (agentId) => ({
     send: async (text, options) => {
       const responsesWhenSent = existsSync(responsesPath(world)) ? readFileSync(responsesPath(world), 'utf8') : null
@@ -346,6 +362,11 @@ Then(
     assert.deepEqual(this.sends[0]?.options, { activeTurnBehavior, messageId })
   },
 )
+
+Then('the reply carries no text of the listing failure', function (this: AnswerDeliveryWorld): void {
+  assert.ok(this.listing !== undefined, 'a listing failure must have been set up')
+  assert.ok(!JSON.stringify(this.reply).includes(this.listing.message))
+})
 
 Then('the answer {string} appears nowhere in the call', function (this: AnswerDeliveryWorld, answer: string): void {
   assert.ok(this.sends.length > 0, 'a send must have been recorded')

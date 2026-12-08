@@ -178,13 +178,13 @@ describe('answerRequest', () => {
 
     it('replies answered when the send is rejected', async () => {
       const sends: Sent[] = []
-      const rejecting = recordingAgents(root, 'agent-1', sends, () => Promise.reject(new Error('rejected')))
+      const rejectingSend = recordingAgents(root, 'agent-1', sends, () => Promise.reject(new Error('rejected')))
 
-      expect(await answerRequest(valid, workspaceOf(root), rejecting)).toEqual({ kind: 'answered' })
+      expect(await answerRequest(valid, workspaceOf(root), rejectingSend)).toEqual({ kind: 'answered' })
       expect(sends).toHaveLength(1)
     })
 
-    // The host's receipt codes reach the plugin as an Error with a `code` (messaging.md gives the codes, not the shape).
+    // The host's receipt codes are modelled as an Error with a `code` (messaging.md gives the codes, not the shape).
     const coded = (code: string): Error => Object.assign(new Error(`host refused the send: ${code}`), { code })
     const rejecting = (error: unknown) => () => Promise.reject(error)
     const throwing = (error: unknown) => () => {
@@ -228,6 +228,24 @@ describe('answerRequest', () => {
       const failing: AnswerAgents = { ...noAgents, list: () => Promise.reject(new Error('host down')) }
 
       expect(await answerRequest(valid, workspaceOf(root), failing)).toEqual({ kind: 'answered' })
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
+
+    // The host's refusal is modelled as an Error (no doc gives its shape).
+    it.each([
+      ['a refusal for lack of permission', () => Promise.reject(new Error('host refused the list: permission denied'))],
+      ['a list that throws at once', () => {
+        throw new Error('sentinel-list-sync-5a2f')
+      }],
+      ['a rejection that is not an Error', () => Promise.reject('sentinel-list-raw-8c1d')],
+    ])('replies answered, the answer saved, and sends nothing when the listing fails with %s', async (_name, list) => {
+      const sends: Sent[] = []
+      const failing: AnswerAgents = { ...recordingAgents(root, 'agent-1', sends), list }
+
+      const reply = await answerRequest(valid, workspaceOf(root), failing)
+
+      expect(reply).toStrictEqual({ kind: 'answered' })
+      expect(sends).toStrictEqual([])
       expect(readFileSync(responses, 'utf8')).toBe(answerLine)
     })
   })
