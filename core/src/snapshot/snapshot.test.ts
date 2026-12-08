@@ -57,6 +57,7 @@ describe('buildSnapshot', () => {
       omittedUnattachedFacts: 0,
       queue: [],
       omittedRequests: 0,
+      requestsUnreadable: false,
       errors: [],
     })
   })
@@ -72,6 +73,7 @@ describe('buildSnapshot', () => {
     omittedUnattachedFacts: 0,
     queue: [],
     omittedRequests: 0,
+    requestsUnreadable: false,
     errors: [{ file: 'plan.json', location, field, message }],
   })
 
@@ -414,6 +416,7 @@ describe('buildSnapshot', () => {
       | 'omittedUnattachedFacts'
       | 'queue'
       | 'omittedRequests'
+      | 'requestsUnreadable'
       | 'errors'
     >()
     expectTypeOf<keyof SnapshotStep>().toEqualTypeOf<
@@ -2103,6 +2106,25 @@ describe('buildSnapshot with a queue', () => {
     const snapshot = buildSnapshot({ plan: planOf('s1'), requests }, now)
     expect(snapshot.queue.map(({ id }) => id)).toStrictEqual(Array.from({ length: 50 }, (_, index) => `r-${index + 1}`))
     expect(snapshot.omittedRequests).toBe(1)
+  })
+
+  it.each([
+    ['unreadable', true],
+    ['too-large', true],
+    ['missing', false],
+  ] as const)('flags the queue unreadable only when the requests file is %s: %s', (unavailable, flagged) => {
+    expect(buildSnapshot({ plan: planOf('s1'), requests: { unavailable } }, now).requestsUnreadable).toBe(flagged)
+  })
+
+  it.each([
+    ['absent', undefined],
+    ['present with a bad line', `${requestLine('r-1')}\n{`],
+  ])('does not flag the queue unreadable when the requests file is %s', (_, requests) => {
+    expect(buildSnapshot({ plan: planOf('s1'), requests }, now).requestsUnreadable).toBe(false)
+  })
+
+  it('flags an unreadable queue on a plan rejected too', () => {
+    expect(buildSnapshot({ plan: '{', requests: { unavailable: 'unreadable' } }, now).requestsUnreadable).toBe(true)
   })
 
   const badRequestError = { file: 'requests.jsonl', location: 2, field: null, message: 'is not valid JSON' }

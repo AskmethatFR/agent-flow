@@ -108,6 +108,14 @@ Given(
   },
 )
 
+Then('the snapshot flags the requests as unreadable', function (this: QueueRpcWorld): void {
+  assert.equal(this.snapshot.requestsUnreadable, true)
+})
+
+Then('the snapshot does not flag the requests as unreadable', function (this: QueueRpcWorld): void {
+  assert.equal(this.snapshot.requestsUnreadable, false)
+})
+
 Then('the snapshot queue is empty', function (this: QueueRpcWorld): void {
   assert.deepEqual(this.snapshot.queue, [])
 })

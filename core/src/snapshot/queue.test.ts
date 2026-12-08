@@ -307,18 +307,38 @@ describe('queueOf', () => {
   })
 
   it('lists nothing and no error when the requests file is missing', () => {
-    expect(queueOf({ unavailable: 'missing' }, noAnswers, now)).toEqual({ queue: [], omittedRequests: 0, errors: [] })
+    expect(queueOf({ unavailable: 'missing' }, noAnswers, now)).toEqual({
+      queue: [],
+      omittedRequests: 0,
+      requestsUnreadable: false,
+      errors: [],
+    })
   })
 
   it.each([
     ['unreadable', 'cannot be read'],
     ['too-large', `exceeds ${MAX_TEXT_LENGTH} characters`],
-  ] as const)('lists nothing and one error when the requests file is %s', (unavailable, message) => {
+  ] as const)('lists nothing, flags the file unreadable and reports one error when the requests file is %s', (unavailable, message) => {
     expect(queueOf({ unavailable }, noAnswers, now)).toEqual({
       queue: [],
       omittedRequests: 0,
+      requestsUnreadable: true,
       errors: [{ file: 'requests.jsonl', location: null, field: null, message }],
     })
+  })
+
+  it('does not flag the requests file unreadable when only a line is bad or the responses file is unreadable', () => {
+    expect(queueOf(requestsOf('not json', requestLine()), { unavailable: 'unreadable' }, now).requestsUnreadable).toBe(false)
+  })
+
+  it.each([
+    ['one past the size cap', MAX_TEXT_LENGTH + 1, true],
+    ['at the size cap', MAX_TEXT_LENGTH, false],
+  ] as const)('flags a requests text unreadable only when it is over the size cap (%s)', (_, length, flagged) => {
+    const { queue, requestsUnreadable } = queueOf(' '.repeat(length), noAnswers, now)
+
+    expect(queue).toEqual([])
+    expect(requestsUnreadable).toBe(flagged)
   })
 
   it('reports no error when the responses file is missing and lists every request', () => {

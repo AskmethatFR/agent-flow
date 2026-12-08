@@ -58,3 +58,33 @@ Feature: The panel lists the requests waiting for an answer
     When I open the panel
     Then the panel shows the error row "requests.jsonl · 2 · is not valid JSON"
     And the To decide queue shows "r-1" and "r-3"
+    And the To decide section says neither "Requests cannot be read" nor "Nothing to decide."
+
+  @scenario:S7
+  Scenario Outline: A requests.jsonl that cannot be read is said so, not shown as nothing to decide
+    Given a plan with step "s4" in progress
+    And requests.jsonl is <state>
+    When I open the panel
+    Then the To decide section says "Requests cannot be read"
+    And the To decide section does not say "Nothing to decide."
+
+    Examples:
+      | state                   |
+      | a directory             |
+      | one byte over the bound |
+
+  @scenario:S8
+  Scenario: A worktree with no requests.jsonl has nothing to decide
+    Given a plan with step "s4" in progress
+    When I open the panel
+    Then the To decide section says "Nothing to decide."
+    And the To decide section does not say "Requests cannot be read"
+
+  @scenario:S9
+  Scenario: A requests.jsonl whose requests are all answered has nothing to decide
+    Given a plan with step "s4" in progress
+    And a pending request "r-1" raised at 10:20
+    And the request "r-1" is already answered
+    When I open the panel
+    Then the To decide section says "Nothing to decide."
+    And the To decide section does not say "Requests cannot be read"

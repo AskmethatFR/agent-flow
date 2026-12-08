@@ -121,6 +121,7 @@ export type QueuedRequest = {
 export type Queue = {
   readonly queue: readonly QueuedRequest[]
   readonly omittedRequests: number
+  readonly requestsUnreadable: boolean
   readonly errors: readonly ContractError[]
 }
 
@@ -148,7 +149,12 @@ const answersOf = (responses: AgentFlowFile): Answers => {
 // (file order, the sort being stable).
 export const queueOf = (requests: AgentFlowFile, responses: AgentFlowFile, now: Date): Queue => {
   if (typeof requests !== 'string') {
-    return { queue: [], omittedRequests: 0, errors: unavailableErrors(requestsContract.file, requests) }
+    return {
+      queue: [],
+      omittedRequests: 0,
+      requestsUnreadable: requests.unavailable !== 'missing',
+      errors: unavailableErrors(requestsContract.file, requests),
+    }
   }
   const { records, errors } = readJsonl(requestsContract, requests)
   const answers = answersOf(responses)
@@ -165,7 +171,12 @@ export const queueOf = (requests: AgentFlowFile, responses: AgentFlowFile, now: 
   // The cap comes after the sort and the answers: the oldest pending requests are kept, the rest counted.
   // Errors stay uncapped here: each file is already capped by readJsonl (MAX_ERRORS + 1), at most twice that.
   const omittedRequests = Math.max(0, pending.length - MAX_QUEUED_REQUESTS)
-  return { queue: pending.slice(0, MAX_QUEUED_REQUESTS), omittedRequests, errors: [...errors, ...answers.errors] }
+  return {
+    queue: pending.slice(0, MAX_QUEUED_REQUESTS),
+    omittedRequests,
+    requestsUnreadable: requests.length > MAX_TEXT_LENGTH,
+    errors: [...errors, ...answers.errors],
+  }
 }
 
 export type SnapshotDecision = {
@@ -219,6 +230,7 @@ export type Snapshot = {
   readonly omittedUnattachedFacts: number
   readonly queue: readonly QueuedRequest[]
   readonly omittedRequests: number
+  readonly requestsUnreadable: boolean
   readonly errors: readonly ContractError[]
 }
 
@@ -572,7 +584,7 @@ export const buildSnapshot = (
   const result = readPlanFile(files.plan)
   const { ci, errors: ciErrors } = readCi(files.ciStatus)
   const unattached = readUnattached(files.unattachedEntries ?? [])
-  const { queue, omittedRequests, errors: queueErrors } = queueOf(
+  const { queue, omittedRequests, requestsUnreadable, errors: queueErrors } = queueOf(
     files.requests ?? missingFile,
     files.responses ?? missingFile,
     now,
@@ -589,6 +601,7 @@ export const buildSnapshot = (
       omittedUnattachedFacts: unattached.omitted,
       queue,
       omittedRequests,
+      requestsUnreadable,
       errors: [...result.errors, ...unattached.errors, ...queueErrors, ...ciErrors, ...agentErrors],
     }
   }
@@ -611,6 +624,7 @@ export const buildSnapshot = (
     omittedUnattachedFacts: unattached.omitted,
     queue,
     omittedRequests,
+    requestsUnreadable,
     errors: [
       ...errors,
       ...testReports.errors,

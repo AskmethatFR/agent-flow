@@ -20,6 +20,7 @@ const Body = ({ state, theme }: { state: PanelState; theme: PluginWorkspacePanel
         <QueueList
           queue={state.reply.snapshot.queue}
           omittedRequests={state.reply.snapshot.omittedRequests}
+          requestsUnreadable={state.reply.snapshot.requestsUnreadable}
           textColor={theme.colors.foreground}
           accentColor={theme.colors.accent}
         />
