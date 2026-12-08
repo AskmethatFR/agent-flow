@@ -4,6 +4,7 @@ import type { ValidationResult } from '@agent-flow/core/contracts'
 import { appendLine } from '../shared/confined-append'
 import type { AppendIo } from '../shared/confined-append'
 import { confineAgentFlow, refusalFor, requestsFile } from '../shared/confinement'
+import { withStepInProgress } from '../shared/step-in-progress'
 
 export type RequestAppenderIo = AppendIo
 
@@ -16,7 +17,9 @@ export function createRequestAppender(io: RequestAppenderIo): Appender {
     const confined = confineAgentFlow(worktree, refuse)
     if ('accepted' in confined) return confined
     const { directory } = confined
-    const line = JSON.stringify(request)
+    const completed = withStepInProgress(io, directory, request, requestsFile, refuse)
+    if (!('record' in completed)) return completed
+    const line = JSON.stringify(completed.record)
     // The frozen schema is checked before anything is opened or written.
     const checked = validateRequests(line)
     if (!checked.accepted) return checked

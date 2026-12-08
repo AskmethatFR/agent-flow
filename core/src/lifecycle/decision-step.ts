@@ -20,9 +20,9 @@ export type FactStepResult =
   | { readonly accepted: true; readonly stepId: null; readonly attachment: 'unattached' }
   | { readonly accepted: false; readonly errors: readonly [ContractError, ...ContractError[]] }
 
-const refused = (field: string, message: string): DecisionStepResult => ({
+const refused = (file: string, field: string, message: string): DecisionStepResult => ({
   accepted: false,
-  errors: [{ file: 'decisions.jsonl', location: null, field, message }],
+  errors: [{ file, location: null, field, message }],
 })
 
 const startOf = (step: PlanStep): number => {
@@ -58,12 +58,17 @@ const stepChoiceOf = (steps: readonly PlanStep[], role: unknown): StepChoice => 
   return { kind: 'only-step', stepId: only.id }
 }
 
-export function decisionStepOf(plan: string, role: unknown): DecisionStepResult {
+// `file` names the contract file the refusal is about: the decisions by default, requests for the request writer.
+export function decisionStepOf(
+  plan: string,
+  role: unknown,
+  file = 'decisions.jsonl',
+): DecisionStepResult {
   const read = readPlan(plan)
   if (!read.accepted) return read
   const choice = stepChoiceOf(read.plan.steps, role)
-  if (choice.kind === 'none') return refused('step', 'no step is in progress')
-  if (choice.kind === 'ambiguous') return refused('role', 'has no step in progress')
+  if (choice.kind === 'none') return refused(file, 'step', 'no step is in progress')
+  if (choice.kind === 'ambiguous') return refused(file, 'role', 'has no step in progress')
   return { accepted: true, stepId: choice.stepId, attachment: choice.kind }
 }
 

@@ -71,3 +71,28 @@ Feature: Request capture: a role appends one blocking request line and ends its 
       | has 2 lines | an id with a space      | id       |
       | has 2 lines | an empty id             | id       |
       | is absent   | an unknown type         | type     |
+
+  @scenario:S6
+  Scenario: A request with no step is filed under the step in progress of its role
+    Given a worktree whose requests.jsonl has 2 lines
+    And the request plan has step "s1" in progress for "dev-b" and step "s2" in progress for "qa"
+    When agent-flow-request is run with a request by "dev-b" that has no step
+    Then the command exits 0 with nothing on stdout or stderr
+    And the requests.jsonl has 3 lines
+    And the last request line has step "s1"
+
+  @scenario:S7
+  Scenario: A request that names another step than the one in progress for its role is refused
+    Given a worktree whose requests.jsonl has 2 lines
+    And the request plan has step "s1" in progress for "dev-b" and step "s2" in progress for "qa"
+    When agent-flow-request is run with a request by "dev-b" that names step "s2"
+    Then the command exits 1 with the error "is not the step in progress" on field "step" of "requests.jsonl"
+    And the outside content and the requests.jsonl are unchanged
+
+  @scenario:S8
+  Scenario: A request is refused when no step is in progress
+    Given a worktree whose requests.jsonl has 2 lines
+    And the request plan has no step in progress
+    When agent-flow-request is run with a request by "dev-b" that has no step
+    Then the command exits 1 with the error "no step is in progress" on field "step" of "requests.jsonl"
+    And the outside content and the requests.jsonl are unchanged

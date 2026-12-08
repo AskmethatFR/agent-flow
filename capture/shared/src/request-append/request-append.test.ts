@@ -39,12 +39,26 @@ let worktree: string
 let agentFlow: string
 let requestsPath: string
 
+const inProgress = (id: string, role: string) => ({
+  id,
+  title: 'Implementation',
+  role,
+  status: 'in_progress',
+  origin: 'planned',
+  startedAt: '2026-10-22T09:00:00.000Z',
+  endedAt: null,
+})
+
+const writePlan = (...steps: Record<string, unknown>[]): void =>
+  writeFileSync(join(agentFlow, 'plan.json'), JSON.stringify({ issue: '#175', title: 'Request capture', steps }))
+
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'request-append-')))
   worktree = join(root, 'worktree')
   agentFlow = join(worktree, '.agent-flow')
   requestsPath = join(agentFlow, 'requests.jsonl')
   mkdirSync(agentFlow, { recursive: true })
+  writePlan(inProgress('s1', 'dev-a'))
 })
 
 afterEach(() => {
@@ -117,6 +131,46 @@ describe('appendRequest', () => {
 
       expect(appendRequest(worktree, { ...request, id: 'a b' })).toMatchObject({ accepted: false })
       expect(readFileSync(requestsPath, 'utf8')).toBe('old one\n')
+    })
+  })
+
+  describe('the step in progress', () => {
+    const { step: _step, ...withoutStep } = request
+    const devB = { ...withoutStep, role: 'dev-b' }
+    const stepRefusal = (message: string) => ({
+      accepted: false,
+      errors: [{ file: 'requests.jsonl', location: null, field: 'step', message }],
+    })
+
+    it('files a request with no step under the step in progress of its role', () => {
+      writePlan(inProgress('s1', 'dev-b'), inProgress('s2', 'qa'))
+
+      expect(appendRequest(worktree, devB)).toEqual({ accepted: true })
+      expect(readFileSync(requestsPath, 'utf8')).toBe(`${JSON.stringify({ ...devB, step: 's1' })}\n`)
+    })
+
+    it('refuses a request that names another step than the one in progress for its role', () => {
+      writePlan(inProgress('s1', 'dev-b'), inProgress('s2', 'qa'))
+      writeFileSync(requestsPath, 'old one\n')
+
+      expect(appendRequest(worktree, { ...devB, step: 's2' })).toEqual(stepRefusal('is not the step in progress'))
+      expect(readFileSync(requestsPath, 'utf8')).toBe('old one\n')
+    })
+
+    it('refuses when no step is in progress and leaves an absent file absent', () => {
+      writePlan({ ...inProgress('s1', 'dev-b'), status: 'todo', startedAt: null })
+
+      expect(appendRequest(worktree, devB)).toEqual(stepRefusal('no step is in progress'))
+      expect(() => statSync(requestsPath)).toThrow()
+    })
+
+    it('refuses on plan.json when the plan is missing', () => {
+      rmSync(join(agentFlow, 'plan.json'))
+
+      expect(appendRequest(worktree, request)).toEqual({
+        accepted: false,
+        errors: [{ file: 'plan.json', location: null, field: null, message: 'is missing' }],
+      })
     })
   })
 

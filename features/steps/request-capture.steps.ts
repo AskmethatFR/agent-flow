@@ -32,6 +32,16 @@ const launcher = fileURLToPath(new URL('../../capture/shared/bin/agent-flow-requ
 
 const maxTextLength = 1048576
 
+const inProgress = (id: string, role: string): Record<string, unknown> => ({
+  id,
+  title: 'Implementation',
+  role,
+  status: 'in_progress',
+  origin: 'planned',
+  startedAt: '2026-10-22T09:00:00.000Z',
+  endedAt: null,
+})
+
 const validRequest = (step: string): Record<string, unknown> => ({
   id: 'r-new',
   at: '2026-10-22T10:00:00Z',
@@ -125,17 +135,25 @@ Given('a worktree whose requests.jsonl is one byte short of taking the request',
   writeFileSync(requestsFile(this), `${'x'.repeat(maxTextLength - lineLength)}\n`)
 })
 
-Given('the request plan has step {string} in progress', function (this: RequestWorld, id: string): void {
+const writePlan = (world: RequestWorld, steps: Record<string, unknown>[]): void =>
   writeFileSync(
-    join(agentFlowOf(this), 'plan.json'),
-    JSON.stringify({
-      issue: '#175',
-      title: 'Request capture',
-      steps: [
-        { id, title: 'Implementation', role: 'dev-a', status: 'in_progress', origin: 'planned', startedAt: '2026-10-22T09:00:00.000Z', endedAt: null },
-      ],
-    }),
+    join(agentFlowOf(world), 'plan.json'),
+    JSON.stringify({ issue: '#175', title: 'Request capture', steps }),
   )
+
+Given('the request plan has step {string} in progress', function (this: RequestWorld, id: string): void {
+  writePlan(this, [inProgress(id, 'dev-a')])
+})
+
+Given(
+  'the request plan has step {string} in progress for {string} and step {string} in progress for {string}',
+  function (this: RequestWorld, first: string, firstRole: string, second: string, secondRole: string): void {
+    writePlan(this, [inProgress(first, firstRole), inProgress(second, secondRole)])
+  },
+)
+
+Given('the request plan has no step in progress', function (this: RequestWorld): void {
+  writePlan(this, [{ ...inProgress('s1', 'dev-b'), status: 'todo', startedAt: null }])
 })
 
 Given(
@@ -168,6 +186,21 @@ When('agent-flow-request is run with a request that has {}', function (this: Req
   assert.ok(flawed !== undefined, `unknown flaw: ${flaw}`)
   run(this, [this.worktreeArgument, JSON.stringify(flawed(validRequest('s1')))])
 })
+
+When(
+  'agent-flow-request is run with a request by {string} that has no step',
+  function (this: RequestWorld, role: string): void {
+    const { step: _step, ...request } = validRequest('s1')
+    run(this, [this.worktreeArgument, JSON.stringify({ ...request, role })])
+  },
+)
+
+When(
+  'agent-flow-request is run with a request by {string} that names step {string}',
+  function (this: RequestWorld, role: string, step: string): void {
+    run(this, [this.worktreeArgument, JSON.stringify({ ...validRequest(step), role })])
+  },
+)
 
 When('agent-flow-request is run with {int} arguments', function (this: RequestWorld, count: number): void {
   run(this, [this.worktreeArgument, JSON.stringify(validRequest('s1')), 'extra'].slice(0, count))
@@ -209,6 +242,21 @@ Then(
 Then('the command exits 1 with the error {string}', function (this: RequestWorld, message: string): void {
   assert.equal(this.result.status, 1, this.result.stderr)
   assert.equal(errorsOf(this)[0]?.message, message)
+})
+
+Then(
+  'the command exits 1 with the error {string} on field {string} of {string}',
+  function (this: RequestWorld, message: string, field: string, file: string): void {
+    assert.equal(this.result.status, 1, this.result.stderr)
+    assert.equal(this.result.stdout, '')
+    const [first] = errorsOf(this)
+    assert.deepEqual({ file: first?.file, field: first?.field, message: first?.message }, { file, field, message })
+  },
+)
+
+Then('the last request line has step {string}', function (this: RequestWorld, step: string): void {
+  const lines = readFileSync(requestsFile(this), 'utf8').trimEnd().split('\n')
+  assert.equal(JSON.parse(lines.at(-1) ?? '').step, step)
 })
 
 Then('the command exits 2 with the usage {string}', function (this: RequestWorld, usage: string): void {

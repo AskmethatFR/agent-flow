@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -28,6 +29,24 @@ beforeEach(() => {
   worktree = join(root, 'worktree')
   mkdirSync(join(worktree, '.agent-flow'), { recursive: true })
   requestsPath = join(worktree, '.agent-flow', 'requests.jsonl')
+  writeFileSync(
+    join(worktree, '.agent-flow', 'plan.json'),
+    JSON.stringify({
+      issue: '#175',
+      title: 'Request capture',
+      steps: [
+        {
+          id: 's1',
+          title: 'Implementation',
+          role: 'dev-a',
+          status: 'in_progress',
+          origin: 'planned',
+          startedAt: '2026-10-22T09:00:00.000Z',
+          endedAt: null,
+        },
+      ],
+    }),
+  )
   errors = []
 })
 
