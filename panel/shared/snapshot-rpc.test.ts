@@ -32,6 +32,29 @@ const snapshot: Snapshot = {
   ci: { origin: 'verified', source: 'gh', headCommit: 'abc123', state: 'passed' },
   unattachedFacts: [{ origin: 'verified', source: 'vitest', label: '3 of 5 passed' }],
   omittedUnattachedFacts: 2,
+  queue: [
+    {
+      id: 'r-1',
+      step: 's1',
+      role: 'dev-a',
+      type: 'question',
+      text: 'Which table?',
+      options: ['orders', 'invoices'],
+      blocking: true,
+      waitingTime: { milliseconds: 2_280_000, label: '38 min' },
+    },
+    {
+      id: 'r-2',
+      step: 's1',
+      role: 'dev-a',
+      type: 'question',
+      text: 'Undated',
+      options: [],
+      blocking: false,
+      waitingTime: null,
+    },
+  ],
+  omittedRequests: 3,
   errors: [
     { file: 'plan.json', location: 3, field: 'status', message: 'bad' },
     { file: 'plan.json', location: 'steps', field: null, message: 'bad' },
@@ -131,6 +154,30 @@ describe('getSnapshotRpc', () => {
     ['null', null],
   ])('rejects %s of omitted unattached facts', (_, omittedUnattachedFacts) => {
     const bad = { ...snapshot, omittedUnattachedFacts }
+    expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: bad }).success).toBe(false)
+  })
+
+  it('keeps the queue and its omitted count intact and rejects a snapshot without the queue', () => {
+    const parsed = getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot })
+    expect(parsed).toMatchObject({ snapshot: { queue: snapshot.queue, omittedRequests: 3 } })
+    const { queue: _, ...withoutQueue } = snapshot
+    expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: withoutQueue }).success).toBe(false)
+  })
+
+  it.each([
+    ['a negative count', -1],
+    ['a fractional count', 1.5],
+  ])('rejects %s of omitted requests', (_, omittedRequests) => {
+    const bad = { ...snapshot, omittedRequests }
+    expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: bad }).success).toBe(false)
+  })
+
+  it.each([
+    ['a string', 'true'],
+    ['a number', 1],
+    ['null', null],
+  ])('rejects %s as the blocking flag of a queued request', (_, blocking) => {
+    const bad = { ...snapshot, queue: [{ ...snapshot.queue[0], blocking }] }
     expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: bad }).success).toBe(false)
   })
 

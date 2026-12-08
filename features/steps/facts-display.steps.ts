@@ -33,6 +33,8 @@ const snapshotWithFacts = (facts: readonly Fact[], status = 'todo', ranTool = fa
     ci: null,
     unattachedFacts: [],
     omittedUnattachedFacts: 0,
+    queue: [],
+    omittedRequests: 0,
     errors: [],
   },
 })

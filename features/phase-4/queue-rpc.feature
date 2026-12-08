@@ -1,0 +1,23 @@
+# context: Phase 4 queue in the polled snapshot
+# origin: #178, #186
+@feature:queue-rpc
+Feature: The polled snapshot carries the requests waiting for an answer
+  The daemon reads requests.jsonl of the worktree and the snapshot the panel polls carries its pending requests, in core order with their waiting time, also when plan.json is rejected.
+
+  @scenario:S1
+  Scenario: A pending request reaches the snapshot with its waiting time
+    Given a worktree has the step "dev-a" in progress
+    And the requests file of that worktree has a request "r-1" raised at "2026-11-01T09:22:00Z"
+    When the panel asks for the snapshot of that worktree without agents
+    Then the snapshot queue lists "r-1" with its type, text, step, role, options and blocking
+    And the queued request "r-1" of the snapshot has been waiting "38 min"
+    And the snapshot has no error
+
+  @scenario:S3
+  Scenario: A plan.json that is not JSON keeps the queue
+    Given a worktree has the step "dev-a" in progress
+    And the plan of that worktree is text that is not JSON
+    And the requests file of that worktree has a request "r-1" raised at "2026-11-01T09:22:00Z"
+    When the panel asks for the snapshot of that worktree without agents
+    Then the snapshot queue lists only "r-1"
+    And the snapshot has exactly one error labelled "plan.json"

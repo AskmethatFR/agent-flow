@@ -248,9 +248,11 @@ its type, text, step, role, options, blocking flag and [[glossary]] waiting time
 | A `requests.jsonl` that cannot be read or is over the size bound | Not read. | An empty queue and one error on `requests.jsonl`. |
 | No `responses.jsonl` | Normal. | Every request is pending; no error. |
 | A `responses.jsonl` that cannot be read or is over the size bound | Not read. | Every request stays listed, plus one error on `responses.jsonl`. |
+| The panel polls the snapshot of a worktree | The queue reaches the polled snapshot, also when `plan.json` is rejected. | The pending requests and their omitted count; the queue errors sit with the other snapshot errors. |
 
-Acceptance: `queue-core` S1-S11 (`features/phase-4/queue-core.feature`); the
-technical decision is in [[queue-core]].
+Acceptance: `queue-core` S1-S11 (`features/phase-4/queue-core.feature`) and
+`queue-rpc` S1, S3 (`features/phase-4/queue-rpc.feature`); the technical
+decisions are in [[queue-core]] and [[queue-snapshot]].
 
 ### Capability: a human answer is saved, then the waiting agent is woken
 

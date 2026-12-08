@@ -161,6 +161,8 @@ describe('getSnapshot', () => {
         ci: passingCi,
         unattachedFacts: [],
         omittedUnattachedFacts: 0,
+        queue: [],
+        omittedRequests: 0,
         errors: [],
       },
     })
@@ -199,6 +201,8 @@ describe('getSnapshot', () => {
         ci: passingCi,
         unattachedFacts: [],
         omittedUnattachedFacts: 0,
+        queue: [],
+        omittedRequests: 0,
         errors: [{ file: 'plan.json', location: null, field: null, message: 'is missing' }],
       },
     })
@@ -345,7 +349,7 @@ describe('getSnapshot', () => {
       expect(snapshot.steps[0]?.facts).toEqual([])
     })
 
-    it('opens only the three agent-flow files and reads no report at a default tool path', async () => {
+    it('opens only the four agent-flow files and reads no report at a default tool path', async () => {
       const worktree = worktreeWith('a', planWith('#1', 'todo'))
       for (const report of ['reports/vitest/vitest.json', 'reports/mutation/mutation.json', '.vitest/json/output.json']) {
         mkdirSync(join(worktree, report, '..'), { recursive: true })
@@ -353,10 +357,37 @@ describe('getSnapshot', () => {
       }
       const snapshot = await snapshotOf(worktree)
       expect([...opened].sort()).toEqual(
-        ['plan.json', 'decisions.jsonl', 'verified-facts.jsonl'].map((name) => join(worktree, '.agent-flow', name)).sort(),
+        ['plan.json', 'decisions.jsonl', 'verified-facts.jsonl', 'requests.jsonl'].map((name) => join(worktree, '.agent-flow', name)).sort(),
       )
       expect(snapshot.errors).toEqual([])
       expect(snapshot.steps[0]?.facts).toEqual([])
+    })
+  })
+
+  describe('queue', () => {
+    it('carries the pending requests of requests.jsonl with their waiting time', async () => {
+      const worktree = worktreeWith('a', planWith('#1', 'todo'))
+      const request = { id: 'r-1', at: '2026-11-01T09:22:00Z', step: 's1', role: 'dev-a', type: 'question', text: 'Which table?', blocking: true }
+      writeFileSync(join(worktree, '.agent-flow', 'requests.jsonl'), `${JSON.stringify(request)}\n`)
+      const reply = await getSnapshot({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }))
+      expect(reply).toMatchObject({
+        snapshot: {
+          queue: [
+            {
+              id: 'r-1',
+              step: 's1',
+              role: 'dev-a',
+              type: 'question',
+              text: 'Which table?',
+              options: [],
+              blocking: true,
+              waitingTime: { milliseconds: 38 * 60_000, label: '38 min' },
+            },
+          ],
+          omittedRequests: 0,
+          errors: [],
+        },
+      })
     })
   })
 

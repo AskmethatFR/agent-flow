@@ -27,6 +27,8 @@ const snapshotReply = (overrides: Record<string, unknown> = {}) => ({
     ci: null,
     unattachedFacts: [],
     omittedUnattachedFacts: 0,
+    queue: [],
+    omittedRequests: 0,
     errors: [],
     ...overrides,
   },

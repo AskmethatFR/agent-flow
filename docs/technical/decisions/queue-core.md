@@ -63,4 +63,4 @@ Phase 4 needs the "To decide" queue computed once in core so that no surface re-
 
 ## Open questions / Gaps
 
-- [ ] #178 decides how `Queue` joins `Snapshot` and the wire schema, additively ([[snapshot-contract]] evolution rule).
+- [x] #178 decides how `Queue` joins `Snapshot` and the wire schema, additively ([[snapshot-contract]] evolution rule) — closed by [[queue-snapshot]]: two top-level fields, computed by `buildSnapshot` before the plan check.

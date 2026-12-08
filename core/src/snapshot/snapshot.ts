@@ -52,6 +52,8 @@ export type SnapshotFiles = {
   readonly verifiedFacts?: FactEntries
   readonly ciStatus?: string
   readonly unattachedEntries?: readonly string[]
+  readonly requests?: AgentFlowFile
+  readonly responses?: AgentFlowFile
 }
 
 export type FactEntries = {
@@ -215,6 +217,8 @@ export type Snapshot = {
   readonly ci: CiFact | null
   readonly unattachedFacts: readonly SnapshotFact[]
   readonly omittedUnattachedFacts: number
+  readonly queue: readonly QueuedRequest[]
+  readonly omittedRequests: number
   readonly errors: readonly ContractError[]
 }
 
@@ -539,6 +543,9 @@ const readUnattached = (entries: readonly string[]): ReadUnattached => {
   }
 }
 
+// An absent requests or responses file counts as missing: no error, an empty queue.
+const missingFile: FileUnavailable = { unavailable: 'missing' }
+
 const ciStatusFile = 'ci-status'
 
 type ReadCi = {
@@ -565,6 +572,11 @@ export const buildSnapshot = (
   const result = readPlanFile(files.plan)
   const { ci, errors: ciErrors } = readCi(files.ciStatus)
   const unattached = readUnattached(files.unattachedEntries ?? [])
+  const { queue, omittedRequests, errors: queueErrors } = queueOf(
+    files.requests ?? missingFile,
+    files.responses ?? missingFile,
+    now,
+  )
   if (!result.accepted) {
     return {
       issue: null,
@@ -575,7 +587,9 @@ export const buildSnapshot = (
       ci,
       unattachedFacts: unattached.facts,
       omittedUnattachedFacts: unattached.omitted,
-      errors: [...result.errors, ...unattached.errors, ...ciErrors, ...agentErrors],
+      queue,
+      omittedRequests,
+      errors: [...result.errors, ...unattached.errors, ...queueErrors, ...ciErrors, ...agentErrors],
     }
   }
   const { plan } = result
@@ -595,6 +609,8 @@ export const buildSnapshot = (
     ci,
     unattachedFacts: unattached.facts,
     omittedUnattachedFacts: unattached.omitted,
+    queue,
+    omittedRequests,
     errors: [
       ...errors,
       ...testReports.errors,
@@ -602,6 +618,7 @@ export const buildSnapshot = (
       ...(files.verifiedFacts?.errors ?? []),
       ...factLines.errors,
       ...unattached.errors,
+      ...queueErrors,
       ...ciErrors,
       ...agentErrors,
     ],
