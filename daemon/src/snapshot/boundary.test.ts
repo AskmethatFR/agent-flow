@@ -10,7 +10,7 @@ const productionFiles = readdirSync(daemonSource, { recursive: true, encoding: '
   .filter((path) => path.endsWith('.ts') && !path.endsWith('.test.ts'))
   .map((path) => ({ path, text: readFileSync(join(daemonSource, path), 'utf8') }))
 
-const allowedImport = /^(\.{1,2}\/.*|node:.+|@agent-flow\/core\/(snapshot|contracts)|zod)$/
+const allowedImport = /^(\.{1,2}\/.*|node:.+|@agent-flow\/core\/(snapshot|contracts|agent-state)|zod)$/
 
 const businessTokens = [
   'Date.parse',

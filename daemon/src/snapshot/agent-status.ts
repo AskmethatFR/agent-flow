@@ -9,7 +9,8 @@ export type AgentListOptions = {
 }
 
 export type AgentEntry = {
-  readonly agent: { readonly status?: string | null }
+  // `id` is the agent id `agents.ref(id)` takes (spikes/paseo/server/read-agent-state.ts:38).
+  readonly agent: { readonly id?: string; readonly status?: string | null }
   readonly project?: WorktreeBearing['project']
 }
 
@@ -26,19 +27,26 @@ const listOptions = (): AgentListOptions => ({
   page: { limit: AGENT_PAGE_LIMIT },
 })
 
-const firstStatusOnWorktree = (
+const firstAgentOnWorktree = (
   entries: readonly AgentEntry[],
   io: ReadIo,
   realWorktree: string,
-): string | undefined => {
+): AgentEntry['agent'] | undefined => {
   for (const entry of entries) {
     const root = worktreeRootOf(entry)
-    if (root !== null && realPathOf(io, root) === realWorktree) {
-      const { status } = entry.agent
-      return typeof status === 'string' ? status : undefined
-    }
+    if (root !== null && realPathOf(io, root) === realWorktree) return entry.agent
   }
   return undefined
+}
+
+// Rejects when the host cannot list its agents.
+export const agentOnWorktree = async (
+  agents: AgentSource,
+  io: ReadIo,
+  realWorktree: string,
+): Promise<AgentEntry['agent'] | undefined> => {
+  const { entries } = await agents.list(listOptions())
+  return firstAgentOnWorktree(entries, io, realWorktree)
 }
 
 export const agentStatusOf = async (
@@ -47,8 +55,8 @@ export const agentStatusOf = async (
   realWorktree: string,
 ): Promise<string | AgentStatusUnavailable | undefined> => {
   try {
-    const { entries } = await agents.list(listOptions())
-    return firstStatusOnWorktree(entries, io, realWorktree)
+    const status = (await agentOnWorktree(agents, io, realWorktree))?.status
+    return typeof status === 'string' ? status : undefined
   } catch {
     return hostError
   }

@@ -63,3 +63,16 @@ Feature: Answer delivery: the answer is written to responses.jsonl, then the wai
       | an id of 65 characters                       |
       | an extra key                                 |
       | a non-string answer                          |
+
+  @scenario:S5
+  Scenario: An idle agent receives the fixed wake, only after the answer is saved
+    Given a worktree whose responses.jsonl already has 2 lines
+    And the worktree has the request "dev-a-1" in requests.jsonl
+    And the host has an idle agent "agent-1" on that worktree
+    When the human answers "dev-a-1" with "sentinel-answer-4f7c"
+    Then the reply is "answered"
+    And exactly one send is recorded, to "agent-1"
+    And the sent text is "agent-flow: a response to request dev-a-1 is available; read it from responses.jsonl"
+    And the send options are exactly "steer" and the message id "dev-a-1"
+    And the answer "sentinel-answer-4f7c" appears nowhere in the call
+    And responses.jsonl already held the answer line when the send ran

@@ -1,14 +1,48 @@
 import * as fs from 'node:fs'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { AgentSource, WorkspaceSource } from '../snapshot'
+import type { WorkspaceSource } from '../snapshot'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createAnswerRequest } from './answer-request'
+import type { AnswerAgents } from './answer-request'
 
 const answeredAt = new Date('2026-12-08T10:00:00.000Z')
 const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
-const noAgents: AgentSource = { list: async () => ({ entries: [] }) }
+const noAgents: AnswerAgents = {
+  list: async () => ({ entries: [] }),
+  ref: () => {
+    throw new Error('no agent to send to')
+  },
+}
+
+type Sent = { agentId: string; text: string; options: unknown; responses: string }
+
+// An agent on `worktreeRoot`; every send is recorded with responses.jsonl as it is when the send runs.
+const recordingAgents = (
+  worktreeRoot: string,
+  agentId: string | undefined,
+  sends: Sent[],
+  send: () => Promise<void> = async () => {},
+): AnswerAgents => ({
+  list: async () => ({ entries: [{ agent: { id: agentId, status: 'idle' }, project: { checkout: { worktreeRoot } } }] }),
+  ref: (id) => ({
+    send: async (text, options) => {
+      sends.push({ agentId: id, text, options, responses: readFileSync(join(worktreeRoot, '.agent-flow', 'responses.jsonl'), 'utf8') })
+      await send()
+    },
+  }),
+})
+
+const requestLine = JSON.stringify({
+  id: 'dev-a-1',
+  at: '2026-12-08T09:45:00.000Z',
+  step: 'S1',
+  role: 'dev-a',
+  type: 'question',
+  text: 'Which table holds the orders for the nightly export?',
+  blocking: true,
+})
 
 const workspaceOf = (worktreeRoot: unknown): WorkspaceSource => ({
   ref: () => ({ refresh: async () => ({ project: { checkout: { worktreeRoot: worktreeRoot as string } } }) }),
@@ -51,6 +85,64 @@ describe('answerRequest', () => {
   it('keeps a multi-line answer on one line', async () => {
     await answerRequest({ ...valid, answer: 'one\ntwo' }, workspaceOf(root), noAgents)
     expect(readFileSync(responses, 'utf8').split('\n')).toHaveLength(2)
+  })
+
+  describe('wakes the agent on the worktree', () => {
+    const answerLine = '{"id":"dev-a-1","at":"2026-12-08T10:00:00.000Z","answer":"Use option B"}\n'
+
+    beforeEach(() => {
+      writeFileSync(join(root, '.agent-flow', 'requests.jsonl'), `${requestLine}\n`)
+    })
+
+    it('sends the fixed steer wake once, after the answer is saved', async () => {
+      const sends: Sent[] = []
+
+      const reply = await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends))
+
+      expect(reply).toEqual({ kind: 'answered' })
+      expect(sends).toEqual([
+        {
+          agentId: 'agent-1',
+          text: 'agent-flow: a response to request dev-a-1 is available; read it from responses.jsonl',
+          options: { activeTurnBehavior: 'steer', messageId: 'dev-a-1' },
+          responses: answerLine,
+        },
+      ])
+    })
+
+    it('sends nothing to an agent the host lists without an id', async () => {
+      const sends: Sent[] = []
+      expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, undefined, sends))).toEqual({
+        kind: 'answered',
+      })
+      expect(sends).toEqual([])
+    })
+
+    it('sends nothing when requests.jsonl is missing, and the answer stays saved', async () => {
+      rmSync(join(root, '.agent-flow', 'requests.jsonl'))
+      const sends: Sent[] = []
+
+      expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends))).toEqual({
+        kind: 'answered',
+      })
+      expect(sends).toEqual([])
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
+
+    it('replies answered when the send is rejected', async () => {
+      const sends: Sent[] = []
+      const rejecting = recordingAgents(root, 'agent-1', sends, () => Promise.reject(new Error('rejected')))
+
+      expect(await answerRequest(valid, workspaceOf(root), rejecting)).toEqual({ kind: 'answered' })
+      expect(sends).toHaveLength(1)
+    })
+
+    it('replies answered, the answer saved, when the host fails to list its agents', async () => {
+      const failing: AnswerAgents = { ...noAgents, list: () => Promise.reject(new Error('host down')) }
+
+      expect(await answerRequest(valid, workspaceOf(root), failing)).toEqual({ kind: 'answered' })
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
   })
 
   describe('refuses with unknown-worktree and writes nothing', () => {
@@ -114,7 +206,7 @@ describe('answerRequest', () => {
             }
           : fn,
       ]),
-    ) as typeof fs
+    ) as unknown as typeof fs
     const looked: string[] = []
     const workspaces: WorkspaceSource = {
       ref: (id: string) => {

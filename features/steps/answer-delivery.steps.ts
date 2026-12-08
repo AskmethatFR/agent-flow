@@ -19,10 +19,15 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { After, Given, Then, When } from '@cucumber/cucumber'
-import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
+import { MAX_TEXT_LENGTH, validateRequests } from '@agent-flow/core/contracts'
 import { createAnswerRequest } from '@agent-flow/daemon/answer'
-import type { AnswerReply } from '@agent-flow/daemon/answer'
-import type { AgentSource, WorkspaceSource } from '@agent-flow/daemon/snapshot'
+import type { AnswerAgents, AnswerReply } from '@agent-flow/daemon/answer'
+import type { WorkspaceSource } from '@agent-flow/daemon/snapshot'
+
+type AgentEntries = Awaited<ReturnType<AnswerAgents['list']>>['entries']
+
+// What the recorder saw of one `agents.ref(id).send(text, options)` call.
+type Send = { agentId: string; text: string; options: unknown; responsesWhenSent: string | null }
 
 type AnswerDeliveryWorld = {
   root: string
@@ -30,8 +35,9 @@ type AnswerDeliveryWorld = {
   responsesBefore: string | null
   workspaces: WorkspaceSource | undefined
   before: Map<string, string>
-  agents: AgentSource & { send(text: string): Promise<void> }
-  sent: string[]
+  agentEntries: AgentEntries
+  sends: Send[]
+  answered: { id: string; answer: string }
   reply: AnswerReply
 }
 
@@ -123,16 +129,49 @@ Given('the host does not know the workspace', function (this: AnswerDeliveryWorl
 })
 
 Given('the host has no agent on that worktree', function (this: AnswerDeliveryWorld): void {
-  const sent: string[] = []
-  this.sent = sent
-  // The send recorder: any wake the daemon sent would land in `sent`.
-  this.agents = { list: async () => ({ entries: [] }), send: async (text: string) => void sent.push(text) }
+  this.agentEntries = []
+})
+
+Given(
+  'the host has an idle agent {string} on that worktree',
+  function (this: AnswerDeliveryWorld, id: string): void {
+    this.agentEntries = [{ agent: { id, status: 'idle' }, project: { checkout: { worktreeRoot: this.worktree } } }]
+  },
+)
+
+Given(
+  'the worktree has the request {string} in requests.jsonl',
+  function (this: AnswerDeliveryWorld, id: string): void {
+    const line = JSON.stringify({
+      id,
+      at: '2026-12-08T09:45:00.000Z',
+      step: 'S1',
+      role: 'dev-a',
+      type: 'question',
+      text: 'Which table holds the orders for the nightly export?',
+      blocking: true,
+    })
+    assert.ok(validateRequests(line).accepted, 'the request line must satisfy the frozen contract')
+    writeFileSync(join(agentFlowOf(this), 'requests.jsonl'), `${line}\n`)
+  },
+)
+
+// The recorder: every `ref(id).send(...)` lands in `sends`, with responses.jsonl as it was at that moment.
+const agentsOf = (world: AnswerDeliveryWorld): AnswerAgents => ({
+  list: async () => ({ entries: world.agentEntries }),
+  ref: (agentId) => ({
+    send: async (text, options) => {
+      const responsesWhenSent = existsSync(responsesPath(world)) ? readFileSync(responsesPath(world), 'utf8') : null
+      world.sends.push({ agentId, text, options, responsesWhenSent })
+    },
+  }),
 })
 
 const answerWith = async (world: AnswerDeliveryWorld, request: unknown): Promise<void> => {
   const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
   world.before = snapshotOf(world.root)
-  world.reply = await answerRequest(request, world.workspaces ?? workspaceOf(world.worktree), world.agents)
+  world.sends = []
+  world.reply = await answerRequest(request, world.workspaces ?? workspaceOf(world.worktree), agentsOf(world))
 }
 
 const validRequest = { workspaceId: 'w1', requestId: 'dev-a-1', answer: 'Use option B' }
@@ -148,6 +187,7 @@ const malformedRequests: Record<string, unknown> = {
 When(
   'the human answers {string} with {string}',
   async function (this: AnswerDeliveryWorld, requestId: string, answer: string): Promise<void> {
+    this.answered = { id: requestId, answer }
     await answerWith(this, { workspaceId: 'w1', requestId, answer })
   },
 )
@@ -191,7 +231,38 @@ Then('nothing under the worktree or beside it has changed', function (this: Answ
 })
 
 Then('no send is recorded', function (this: AnswerDeliveryWorld): void {
-  assert.deepEqual(this.sent, [])
+  assert.deepEqual(this.sends, [])
+})
+
+Then(
+  'exactly one send is recorded, to {string}',
+  function (this: AnswerDeliveryWorld, agentId: string): void {
+    assert.equal(this.sends.length, 1)
+    assert.equal(this.sends[0]?.agentId, agentId)
+  },
+)
+
+Then('the sent text is {string}', function (this: AnswerDeliveryWorld, text: string): void {
+  assert.equal(this.sends[0]?.text, text)
+})
+
+Then(
+  'the send options are exactly {string} and the message id {string}',
+  function (this: AnswerDeliveryWorld, activeTurnBehavior: string, messageId: string): void {
+    assert.deepEqual(this.sends[0]?.options, { activeTurnBehavior, messageId })
+  },
+)
+
+Then('the answer {string} appears nowhere in the call', function (this: AnswerDeliveryWorld, answer: string): void {
+  assert.ok(this.sends.length > 0, 'a send must have been recorded')
+  const { agentId, text, options } = this.sends[0] as Send
+  assert.ok(!JSON.stringify({ agentId, text, options }).includes(answer))
+})
+
+Then('responses.jsonl already held the answer line when the send ran', function (this: AnswerDeliveryWorld): void {
+  const { id, answer } = this.answered
+  const answerLine = JSON.stringify({ id, at: answeredAt.toISOString(), answer })
+  assert.equal(this.sends[0]?.responsesWhenSent, `${this.responsesBefore ?? ''}${answerLine}\n`)
 })
 
 After(function (this: AnswerDeliveryWorld): void {
