@@ -9,6 +9,7 @@ Write each item as `<role-id>: <title>`: the id of the role that does the work, 
 - Take the role id from the role table of the decision-logging rule. Never invent another one.
 - Example: `dev-a: Implementation`.
 - An item without a role id still becomes a step, but it has no role and the panel cannot place it.
+- Start every test command with your role id, `AGENT_FLOW_ROLE=<role-id> ` and one space, as in `AGENT_FLOW_ROLE=dev-a npx vitest run ...`, so the run is recorded under your role.
 
 ## Create the whole plan first
 

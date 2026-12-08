@@ -20,7 +20,7 @@ describe('isVitestCommand', () => {
     ['an echo into the report path', 'echo {} > reports/vitest/vitest.json'],
     ['a leading NODE_OPTIONS assignment', `NODE_OPTIONS=--require=x ${fixed}`],
     ['a leading VITEST_ assignment', `VITEST_MODE=x ${fixed}`],
-    ['a leading AGENT_FLOW_ROLE assignment, refused until #130', `AGENT_FLOW_ROLE=qa ${fixed}`],
+    ['a leading AGENT_FLOW_ROLE assignment, which captureFact takes off before the grammar', `AGENT_FLOW_ROLE=qa ${fixed}`],
     ['npx twice', `npx npx ${fixed}`],
     ['an npx option', `npx -y ${fixed}`],
     ['another runner', `npx vite run ${reporter} ${output}`],
