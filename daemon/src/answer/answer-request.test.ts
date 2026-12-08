@@ -2,6 +2,7 @@ import * as fs from 'node:fs'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
 import type { WorkspaceSource } from '../snapshot'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createAnswerRequest } from './answer-request'
@@ -120,6 +121,36 @@ describe('answerRequest', () => {
 
     it('sends nothing when requests.jsonl is missing, and the answer stays saved', async () => {
       rmSync(join(root, '.agent-flow', 'requests.jsonl'))
+      const sends: Sent[] = []
+
+      expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends))).toEqual({
+        kind: 'answered',
+      })
+      expect(sends).toEqual([])
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
+
+    it('sends nothing when requests.jsonl is a link to a valid file outside, and the answer stays saved', async () => {
+      const outside = realpathSync(mkdtempSync(join(tmpdir(), 'answer-request-outside-')))
+      const target = join(outside, 'requests.jsonl')
+      writeFileSync(target, `${requestLine}\n`)
+      rmSync(join(root, '.agent-flow', 'requests.jsonl'))
+      symlinkSync(target, join(root, '.agent-flow', 'requests.jsonl'))
+      const sends: Sent[] = []
+
+      try {
+        expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends))).toEqual({
+          kind: 'answered',
+        })
+        expect(sends).toEqual([])
+        expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+      } finally {
+        rmSync(outside, { recursive: true, force: true })
+      }
+    })
+
+    it('sends nothing when requests.jsonl is over the size bound, and the answer stays saved', async () => {
+      writeFileSync(join(root, '.agent-flow', 'requests.jsonl'), `${requestLine}\n${' '.repeat(MAX_TEXT_LENGTH)}`)
       const sends: Sent[] = []
 
       expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends))).toEqual({

@@ -139,22 +139,50 @@ Given(
   },
 )
 
+const requestLineOf = (id: string, extra: Record<string, unknown> = {}): string =>
+  JSON.stringify({
+    id,
+    at: '2026-12-08T09:45:00.000Z',
+    step: 'S1',
+    role: 'dev-a',
+    type: 'question',
+    text: 'Which table holds the orders for the nightly export?',
+    blocking: true,
+    ...extra,
+  })
+
+const requestsPath = (world: AnswerDeliveryWorld): string => join(agentFlowOf(world), 'requests.jsonl')
+
 Given(
   'the worktree has the request {string} in requests.jsonl',
   function (this: AnswerDeliveryWorld, id: string): void {
-    const line = JSON.stringify({
-      id,
-      at: '2026-12-08T09:45:00.000Z',
-      step: 'S1',
-      role: 'dev-a',
-      type: 'question',
-      text: 'Which table holds the orders for the nightly export?',
-      blocking: true,
-    })
+    const line = requestLineOf(id)
     assert.ok(validateRequests(line).accepted, 'the request line must satisfy the frozen contract')
-    writeFileSync(join(agentFlowOf(this), 'requests.jsonl'), `${line}\n`)
+    writeFileSync(requestsPath(this), `${line}\n`)
   },
 )
+
+// Each state leaves the request absent, unreadable or over the bound for the wake, never for the answer.
+const requestStates: Record<string, (world: AnswerDeliveryWorld) => void> = {
+  'is missing': (world) => rmSync(requestsPath(world), { force: true }),
+  'holds only another id': (world) => writeFileSync(requestsPath(world), `${requestLineOf('dev-b-1')}\n`),
+  'holds the id on a line that fails the contract': (world) =>
+    writeFileSync(requestsPath(world), `${requestLineOf('dev-a-1', { blocking: 'yes' })}\n`),
+  'is a symlink to a valid outside file': (world) => {
+    mkdirSync(outsideOf(world))
+    const moved = join(outsideOf(world), 'requests.jsonl')
+    writeFileSync(moved, `${requestLineOf('dev-a-1')}\n`)
+    symlinkSync(moved, requestsPath(world))
+  },
+  'is over the size bound': (world) =>
+    writeFileSync(requestsPath(world), `${requestLineOf('dev-a-1')}\n${' '.repeat(MAX_TEXT_LENGTH)}`),
+}
+
+Given('the worktree requests.jsonl is {string}', function (this: AnswerDeliveryWorld, state: string): void {
+  const makeState = requestStates[state]
+  assert.ok(makeState, `unknown requests.jsonl state: ${state}`)
+  makeState(this)
+})
 
 // The recorder: every `ref(id).send(...)` lands in `sends`, with responses.jsonl as it was at that moment.
 const agentsOf = (world: AnswerDeliveryWorld): AnswerAgents => ({

@@ -22,8 +22,9 @@ Feature: Answer delivery: the answer is written to responses.jsonl, then the wai
   @scenario:S2
   Scenario Outline: An unsafe target is refused, nothing is written and no wake is sent
     Given a worktree whose responses.jsonl already has 2 lines
+    And the worktree has the request "dev-a-1" in requests.jsonl
     And the target is made unsafe by "<unsafe target>"
-    And the host has no agent on that worktree
+    And the host has an idle agent "agent-1" on that worktree
     When the human answers "dev-a-1" with "Use option B"
     Then the reply is refused with "cannot-write"
     And nothing under the worktree or beside it has changed
@@ -40,8 +41,9 @@ Feature: Answer delivery: the answer is written to responses.jsonl, then the wai
   @scenario:S3
   Scenario: An unknown workspace is refused, nothing is written and no wake is sent
     Given a worktree whose responses.jsonl already has 2 lines
+    And the worktree has the request "dev-a-1" in requests.jsonl
     And the host does not know the workspace
-    And the host has no agent on that worktree
+    And the host has an idle agent "agent-1" on that worktree
     When the human answers "dev-a-1" with "Use option B"
     Then the reply is refused with "unknown-worktree"
     And nothing under the worktree or beside it has changed
@@ -50,7 +52,8 @@ Feature: Answer delivery: the answer is written to responses.jsonl, then the wai
   @scenario:S4
   Scenario Outline: A malformed answer is refused, nothing is written and no wake is sent
     Given a worktree whose responses.jsonl already has 2 lines
-    And the host has no agent on that worktree
+    And the worktree has the request "dev-a-1" in requests.jsonl
+    And the host has an idle agent "agent-1" on that worktree
     When the human sends the malformed answer "<malformed>"
     Then the reply is refused with "invalid-answer"
     And nothing under the worktree or beside it has changed
@@ -76,3 +79,21 @@ Feature: Answer delivery: the answer is written to responses.jsonl, then the wai
     And the send options are exactly "steer" and the message id "dev-a-1"
     And the answer "sentinel-answer-4f7c" appears nowhere in the call
     And responses.jsonl already held the answer line when the send ran
+
+  @scenario:S6
+  Scenario Outline: A request that is absent or fails the contract gets no wake, and the answer is saved
+    Given a worktree whose responses.jsonl already has 2 lines
+    And the worktree requests.jsonl is "<requests>"
+    And the host has an idle agent "agent-1" on that worktree
+    When the human answers "dev-a-1" with "Use option B"
+    Then responses.jsonl holds one new line with the id "dev-a-1", the clock time and the answer "Use option B"
+    And the reply is "answered"
+    And no send is recorded
+
+    Examples:
+      | requests                                       |
+      | is missing                                     |
+      | holds only another id                          |
+      | holds the id on a line that fails the contract |
+      | is a symlink to a valid outside file           |
+      | is over the size bound                         |
