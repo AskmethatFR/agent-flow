@@ -7,6 +7,7 @@ import { firstViolation, readJsonl } from '../contracts/jsonl'
 import type { JsonlContract } from '../contracts/jsonl'
 import { readPlan } from '../contracts/plan'
 import type { PlanStep, ReadPlanResult } from '../contracts/plan'
+import { requestsContract } from '../contracts/requests'
 import { verifiedFactsContract } from '../contracts/verified-facts'
 import { readCiStatus } from './ci-status'
 import type { CiState } from './ci-status'
@@ -15,7 +16,7 @@ import { mutationLabelOf, readMutationReport } from './mutation-report'
 import type { ParsedMutationReport } from './mutation-report'
 import { readTestReport } from './test-report'
 import type { ParsedTestReport } from './test-report'
-import { instantOf, timeSpentOf } from './time-spent'
+import { instantOf, timeSpentOf, waitingTimeOf } from './time-spent'
 import type { TimeSpent } from './time-spent'
 
 export const MAX_DECISIONS_PER_STEP = 50
@@ -100,6 +101,41 @@ export const factEntriesOf = (file: AgentFlowFile, record: AgentFlowFile): FactE
   }
   const recordErrors = typeof record === 'string' ? [] : unavailableErrors(recordFile, record)
   return { entries, unattached, errors: [...errors, ...recordErrors, ...capErrors(verifiedFactsContract.file, unconfirmed)] }
+}
+
+export type QueuedRequest = {
+  readonly id: string
+  readonly step: string
+  readonly role: string
+  readonly type: string
+  readonly text: string
+  readonly options: readonly string[]
+  readonly blocking: boolean
+  readonly waitingTime: TimeSpent | null
+}
+
+export type Queue = {
+  readonly queue: readonly QueuedRequest[]
+  readonly omittedRequests: number
+  readonly errors: readonly ContractError[]
+}
+
+type RawRequest = Omit<QueuedRequest, 'options' | 'waitingTime'> & {
+  readonly at: string
+  readonly options?: readonly string[]
+}
+
+// S1 lists every request: the answered ones leave the queue in S4, the order comes in S2.
+export const queueOf = (requests: AgentFlowFile, _responses: AgentFlowFile, now: Date): Queue => {
+  if (typeof requests !== 'string') {
+    return { queue: [], omittedRequests: 0, errors: unavailableErrors(requestsContract.file, requests) }
+  }
+  const { records, errors } = readJsonl(requestsContract, requests)
+  const queue = records.map(({ record }): QueuedRequest => {
+    const { at, options, ...request } = record as RawRequest
+    return { ...request, options: options ?? [], waitingTime: waitingTimeOf(at, now) }
+  })
+  return { queue, omittedRequests: 0, errors }
 }
 
 export type SnapshotDecision = {

@@ -4,6 +4,7 @@ export {
   MAX_UNATTACHED_FACTS,
   buildSnapshot,
   factEntriesOf,
+  queueOf,
 } from './snapshot'
 export { readTestReport } from './test-report'
 export type {
@@ -13,6 +14,8 @@ export type {
   CurrentAgent,
   FileUnavailable,
   MutationReport,
+  Queue,
+  QueuedRequest,
   Snapshot,
   SnapshotDecision,
   SnapshotFact,

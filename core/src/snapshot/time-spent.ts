@@ -29,11 +29,14 @@ const labelOf = (milliseconds: number): string => {
 const endOf = (step: PlanStep, now: Date): number | null =>
   step.status === 'done' ? instantOf(step.endedAt) : finiteOrNull(now.getTime())
 
-export const timeSpentOf = (step: PlanStep, now: Date): TimeSpent | null => {
-  if (step.status === 'todo') return null
-  const started = instantOf(step.startedAt)
-  const ended = endOf(step, now)
+const spanOf = (started: number | null, ended: number | null): TimeSpent | null => {
   if (started === null || ended === null || ended < started) return null
   const milliseconds = ended - started
   return { milliseconds, label: labelOf(milliseconds) }
 }
+
+export const timeSpentOf = (step: PlanStep, now: Date): TimeSpent | null =>
+  step.status === 'todo' ? null : spanOf(instantOf(step.startedAt), endOf(step, now))
+
+export const waitingTimeOf = (at: string, now: Date): TimeSpent | null =>
+  spanOf(instantOf(at), finiteOrNull(now.getTime()))
