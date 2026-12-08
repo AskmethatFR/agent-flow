@@ -19,7 +19,7 @@ describe('wakeOf', () => {
     const requests = `${requestLine('dev-b-1')}\n${requestLine('dev-a-1')}\n`
     expect(validateRequests(requests).accepted).toBe(true)
 
-    expect(wakeOf(requests, 'dev-a-1')).toEqual({
+    expect(wakeOf(requests, 'dev-a-1', {})).toEqual({
       text: 'agent-flow: a response to request dev-a-1 is available; read it from responses.jsonl',
       options: { activeTurnBehavior: 'steer', messageId: 'dev-a-1' },
     })
@@ -31,6 +31,36 @@ describe('wakeOf', () => {
     ['a line the contract refuses', `${requestLine('dev-a-1', { blocking: 'yes' })}\n`],
     ['a line that is not JSON', 'dev-a-1\n'],
   ])('gives no wake for an id that is on no valid request line: %s', (_name, requests) => {
-    expect(wakeOf(requests, 'dev-a-1')).toBeNull()
+    expect(wakeOf(requests, 'dev-a-1', {})).toBeNull()
+  })
+
+  const requests = `${requestLine('dev-a-1')}\n`
+
+  it.each([
+    ['no permission field', {}],
+    ['an empty list', { pendingPermissions: [] }],
+    ['null', { pendingPermissions: null }],
+    ['undefined', { pendingPermissions: undefined }],
+    ['another attention reason', { attentionReason: 'finished' }],
+    ['an error attention reason', { attentionReason: 'error' }],
+    ['a null attention reason', { attentionReason: null }],
+  ])('wakes an agent that waits on no permission: %s', (_name, agent) => {
+    expect(wakeOf(requests, 'dev-a-1', agent)).not.toBeNull()
+  })
+
+  it.each([
+    ['one pending permission', { pendingPermissions: [{ id: 'permission-1' }] }],
+    ['two pending permissions', { pendingPermissions: [1, 2] }],
+    ['the attention reason permission', { attentionReason: 'permission' }],
+    ['the attention reason permission and an empty list', { attentionReason: 'permission', pendingPermissions: [] }],
+    ['both set', { attentionReason: 'permission', pendingPermissions: [1] }],
+    ['a string', { pendingPermissions: 'permission-1' }],
+    ['an empty string', { pendingPermissions: '' }],
+    ['a number', { pendingPermissions: 1 }],
+    ['zero', { pendingPermissions: 0 }],
+    ['false', { pendingPermissions: false }],
+    ['an object', { pendingPermissions: { length: 0 } }],
+  ])('gives no wake to an agent that waits on a permission, or whose permissions are not a list: %s', (_name, agent) => {
+    expect(wakeOf(requests, 'dev-a-1', agent)).toBeNull()
   })
 })

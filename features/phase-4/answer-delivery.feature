@@ -122,3 +122,19 @@ Feature: Answer delivery: the answer is written to responses.jsonl, then the wai
     Then responses.jsonl holds one new line with the id "dev-a-1", the clock time and the answer "Use option B"
     And the reply is "answered"
     And no send is recorded
+
+  @scenario:S9
+  Scenario Outline: An agent waiting on a permission is not woken, and the answer is saved
+    Given a worktree whose responses.jsonl already has 2 lines
+    And the worktree has the request "dev-a-1" in requests.jsonl
+    And the host has the agent "agent-1" on that worktree with "<host state>"
+    When the human answers "dev-a-1" with "Use option B"
+    Then responses.jsonl holds one new line with the id "dev-a-1", the clock time and the answer "Use option B"
+    And the reply is "answered"
+    And no send is recorded
+
+    Examples:
+      | host state                                           |
+      | a pending permission                                 |
+      | the attention reason permission                      |
+      | pending permissions that are neither a list nor null |

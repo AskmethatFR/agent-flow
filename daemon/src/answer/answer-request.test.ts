@@ -25,8 +25,11 @@ const recordingAgents = (
   agentId: string | undefined,
   sends: Sent[],
   send: () => Promise<void> = async () => {},
+  held: Record<string, unknown> = {},
 ): AnswerAgents => ({
-  list: async () => ({ entries: [{ agent: { id: agentId, status: 'idle' }, project: { checkout: { worktreeRoot } } }] }),
+  list: async () => ({
+    entries: [{ agent: { id: agentId, status: 'idle', ...held }, project: { checkout: { worktreeRoot } } }],
+  }),
   ref: (id) => ({
     send: async (text, options) => {
       sends.push({ agentId: id, text, options, responses: readFileSync(join(worktreeRoot, '.agent-flow', 'responses.jsonl'), 'utf8') })
@@ -109,6 +112,19 @@ describe('answerRequest', () => {
           responses: answerLine,
         },
       ])
+    })
+
+    it.each([
+      ['a pending permission', { pendingPermissions: [{ id: 'permission-1' }] }],
+      ['the attention reason permission', { attentionReason: 'permission' }],
+    ])('sends nothing to an agent the host lists with %s, and the answer stays saved', async (_name, held) => {
+      const sends: Sent[] = []
+
+      expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends, undefined, held))).toEqual({
+        kind: 'answered',
+      })
+      expect(sends).toEqual([])
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
     })
 
     it('sends nothing to an agent the host lists without an id', async () => {

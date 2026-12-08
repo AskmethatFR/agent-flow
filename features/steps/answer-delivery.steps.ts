@@ -28,7 +28,8 @@ import type { WorkspaceSource } from '@agent-flow/daemon/snapshot'
 type AgentEntries = Awaited<ReturnType<AnswerAgents['list']>>['entries']
 
 // An agent as the host holds it: where it works and when it was last updated.
-type HostAgent = { id: string; worktreeRoot: string; updatedAt: string }
+// `held` is what else the host reports on the agent (a pending permission, an attention reason).
+type HostAgent = { id: string; worktreeRoot: string; updatedAt: string; held?: Record<string, unknown> }
 
 // What the recorder saw of one `agents.ref(id).send(text, options)` call.
 type Send = { agentId: string; text: string; options: unknown; responsesWhenSent: string | null }
@@ -143,6 +144,21 @@ Given(
   },
 )
 
+const hostStates: Record<string, Record<string, unknown>> = {
+  'a pending permission': { pendingPermissions: [{ id: 'permission-1' }] },
+  'the attention reason permission': { pendingPermissions: [], attentionReason: 'permission' },
+  'pending permissions that are neither a list nor null': { pendingPermissions: 'unexpected' },
+}
+
+Given(
+  'the host has the agent {string} on that worktree with {string}',
+  function (this: AnswerDeliveryWorld, id: string, state: string): void {
+    const held = hostStates[state]
+    assert.ok(held, `unknown host state: ${state}`)
+    this.hostAgents = [{ id, worktreeRoot: this.worktree, updatedAt: '2026-12-08T08:00:00Z', held }]
+  },
+)
+
 Given('the host has these agents:', function (this: AnswerDeliveryWorld, table: DataTable): void {
   const elsewhere = join(this.root, 'elsewhere')
   mkdirSync(elsewhere)
@@ -209,7 +225,10 @@ const listedBy = (hostAgents: HostAgent[], options: Parameters<AnswerAgents['lis
   }
   return sorted
     .slice(0, options.page.limit)
-    .map(({ id, worktreeRoot }) => ({ agent: { id, status: 'idle' }, project: { checkout: { worktreeRoot } } }))
+    .map(({ id, worktreeRoot, held }) => ({
+      agent: { id, status: 'idle', ...held },
+      project: { checkout: { worktreeRoot } },
+    }))
 }
 
 // The recorder: every `ref(id).send(...)` lands in `sends`, with responses.jsonl as it was at that moment.

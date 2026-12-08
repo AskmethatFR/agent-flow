@@ -10,7 +10,13 @@ export type AgentListOptions = {
 
 export type AgentEntry = {
   // `id` is the agent id `agents.ref(id)` takes (spikes/paseo/server/read-agent-state.ts:38).
-  readonly agent: { readonly id?: string; readonly status?: string | null }
+  // `pendingPermissions` and `attentionReason` come from the host untrusted: core judges them before a wake.
+  readonly agent: {
+    readonly id?: string
+    readonly status?: string | null
+    readonly pendingPermissions?: unknown
+    readonly attentionReason?: string | null
+  }
   readonly project?: WorktreeBearing['project']
 }
 

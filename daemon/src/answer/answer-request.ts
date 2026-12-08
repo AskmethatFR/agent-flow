@@ -65,7 +65,7 @@ const wakeAgent = async (agents: AnswerAgents, io: ReadIo, realWorktree: string,
   const agent = await recipientOf(agents, io, realWorktree)
   if (agent?.id === undefined) return
   const requests = readAgentFlowFile(io, realWorktree, 'requests.jsonl')
-  const wake = typeof requests === 'string' ? wakeOf(requests, requestId) : null
+  const wake = typeof requests === 'string' ? wakeOf(requests, requestId, agent) : null
   if (wake === null) return
   const { text, options } = wake
   try {
