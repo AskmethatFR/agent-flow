@@ -71,6 +71,18 @@ export const writeDecisions = (world: PanelWorld, lines: readonly Record<string,
   )
 }
 
+// A line is a request object, or raw text written as it is (a line that is not a request).
+export const writeRequests = (world: PanelWorld, lines: readonly (Record<string, unknown> | string)[]): void => {
+  writeFileSync(
+    join(world.root, '.agent-flow', 'requests.jsonl'),
+    lines.map((line) => (typeof line === 'string' ? line : JSON.stringify(line))).join('\n'),
+  )
+}
+
+export const writeResponses = (world: PanelWorld, lines: readonly Record<string, unknown>[]): void => {
+  writeFileSync(join(world.root, '.agent-flow', 'responses.jsonl'), lines.map((line) => JSON.stringify(line)).join('\n'))
+}
+
 const hostInvoke = (world: PanelWorld) => {
   let handler: Handler | undefined
   const server = {

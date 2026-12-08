@@ -55,6 +55,8 @@ describe('buildSnapshot', () => {
       ci: null,
       unattachedFacts: [],
       omittedUnattachedFacts: 0,
+      queue: [],
+      omittedRequests: 0,
       errors: [],
     })
   })
@@ -68,6 +70,8 @@ describe('buildSnapshot', () => {
     ci: null,
     unattachedFacts: [],
     omittedUnattachedFacts: 0,
+    queue: [],
+    omittedRequests: 0,
     errors: [{ file: 'plan.json', location, field, message }],
   })
 
@@ -408,6 +412,8 @@ describe('buildSnapshot', () => {
       | 'ci'
       | 'unattachedFacts'
       | 'omittedUnattachedFacts'
+      | 'queue'
+      | 'omittedRequests'
       | 'errors'
     >()
     expectTypeOf<keyof SnapshotStep>().toEqualTypeOf<
@@ -2059,5 +2065,108 @@ describe('buildSnapshot with a bound on unattached entries', () => {
     const snapshot = buildSnapshot({ plan: '{', unattachedEntries: numbered(1, 55) }, now)
     expect(snapshot.omittedUnattachedFacts).toBe(5)
     expect(labelsOf(snapshot)).toStrictEqual(labelsOfRuns(6, 55))
+  })
+})
+
+describe('buildSnapshot with a queue', () => {
+  const requestLine = (id: string, at = '2026-10-22T10:00:00Z'): string =>
+    JSON.stringify({ id, at, step: 's1', role: 'dev-a', type: 'question', text: 'Which table?', blocking: true })
+
+  const queued = (id: string) => ({
+    id,
+    step: 's1',
+    role: 'dev-a',
+    type: 'question',
+    text: 'Which table?',
+    options: [],
+    blocking: true,
+    waitingTime: { milliseconds: 38 * 60_000, label: '38 min' },
+  })
+
+  it('carries the pending requests of the requests file with their waiting time and no error', () => {
+    const snapshot = buildSnapshot({ plan: planOf('s1'), requests: requestLine('r-1') }, now)
+    expect(snapshot.queue).toStrictEqual([queued('r-1')])
+    expect(snapshot.omittedRequests).toBe(0)
+    expect(snapshot.errors).toStrictEqual([])
+  })
+
+  it('leaves out a request the responses file answers', () => {
+    const responses = JSON.stringify({ id: 'r-1', at: '2026-10-22T10:10:00Z', answer: 'The orders table.' })
+    const requests = `${requestLine('r-1')}\n${requestLine('r-2')}`
+    const snapshot = buildSnapshot({ plan: planOf('s1'), requests, responses }, now)
+    expect(snapshot.queue).toStrictEqual([queued('r-2')])
+    expect(snapshot.errors).toStrictEqual([])
+  })
+
+  it('carries the oldest 50 pending requests and counts the others as omitted', () => {
+    const requests = Array.from({ length: 51 }, (_, index) => requestLine(`r-${index + 1}`)).join('\n')
+    const snapshot = buildSnapshot({ plan: planOf('s1'), requests }, now)
+    expect(snapshot.queue.map(({ id }) => id)).toStrictEqual(Array.from({ length: 50 }, (_, index) => `r-${index + 1}`))
+    expect(snapshot.omittedRequests).toBe(1)
+  })
+
+  const badRequestError = { file: 'requests.jsonl', location: 2, field: null, message: 'is not valid JSON' }
+
+  it.each([
+    ['a schema violation', planText(step({ id: 's4', status: 'paused' }))],
+    ['text that is not JSON', '{'],
+    ['an oversized document', 'x'.repeat(1_048_577)],
+    ['a missing file', { unavailable: 'missing' } as const],
+    ['an unreadable file', { unavailable: 'unreadable' } as const],
+    ['a too-large file', { unavailable: 'too-large' } as const],
+  ])('keeps the queue on a plan rejected for %s, its errors after the plan error', (_, plan) => {
+    const snapshot = buildSnapshot({ plan, requests: `${requestLine('r-1')}\n{` }, now)
+    expect(snapshot.queue).toStrictEqual([queued('r-1')])
+    expect(snapshot.errors.map(({ file }) => file)).toStrictEqual(['plan.json', 'requests.jsonl'])
+    expect(snapshot.errors[1]).toStrictEqual(badRequestError)
+  })
+
+  it('orders the queue errors after the unattached-entry errors and before the CI and agent errors', () => {
+    const snapshot = buildSnapshot(
+      {
+        plan: planOf('s1'),
+        decisions: '{',
+        testReports: [{ step: 's9', text: '{' }],
+        mutationReports: [{ step: 's9', text: '{' }],
+        unattachedEntries: ['{'],
+        requests: `${requestLine('r-1')}\n{`,
+        responses: { unavailable: 'unreadable' },
+        ciStatus: '{',
+      },
+      now,
+      { unavailable: 'host-error' },
+    )
+    expect(snapshot.errors.map(({ file }) => file)).toStrictEqual([
+      'decisions.jsonl',
+      'test-report',
+      'mutation-report',
+      'unattached-entry',
+      'requests.jsonl',
+      'responses.jsonl',
+      'ci-status',
+      'agent-state',
+    ])
+  })
+
+  it('orders the queue errors the same way on a rejected plan', () => {
+    const snapshot = buildSnapshot(
+      {
+        plan: '{',
+        unattachedEntries: ['{'],
+        requests: `${requestLine('r-1')}\n{`,
+        responses: { unavailable: 'unreadable' },
+        ciStatus: '{',
+      },
+      now,
+      { unavailable: 'host-error' },
+    )
+    expect(snapshot.errors.map(({ file }) => file)).toStrictEqual([
+      'plan.json',
+      'unattached-entry',
+      'requests.jsonl',
+      'responses.jsonl',
+      'ci-status',
+      'agent-state',
+    ])
   })
 })

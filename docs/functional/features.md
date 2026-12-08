@@ -37,6 +37,7 @@ answers:
   - "How does a role raise a blocking request, what is refused, and what does the role do after the command succeeds?"
   - "Which requests are in the To decide queue, in which order, and what happens when requests.jsonl or responses.jsonl is missing or unusable?"
   - "Where is a human answer saved, and what is the waiting agent sent?"
+  - "What does the panel's To decide section show for each pending request, and when does it read Nothing to decide?"
 decided_in:
   - "#21"
   - "#41"
@@ -248,9 +249,11 @@ its type, text, step, role, options, blocking flag and [[glossary]] waiting time
 | A `requests.jsonl` that cannot be read or is over the size bound | Not read. | An empty queue and one error on `requests.jsonl`. |
 | No `responses.jsonl` | Normal. | Every request is pending; no error. |
 | A `responses.jsonl` that cannot be read or is over the size bound | Not read. | Every request stays listed, plus one error on `responses.jsonl`. |
+| The panel polls the snapshot of a worktree | The queue reaches the polled snapshot, also when `plan.json` is rejected. | The pending requests and their omitted count; the queue errors sit with the other snapshot errors. |
 
-Acceptance: `queue-core` S1-S11 (`features/phase-4/queue-core.feature`); the
-technical decision is in [[queue-core]].
+Acceptance: `queue-core` S1-S11 (`features/phase-4/queue-core.feature`) and
+`queue-rpc` S1-S5 (`features/phase-4/queue-rpc.feature`); the technical
+decisions are in [[queue-core]] and [[queue-snapshot]].
 
 ### Capability: a human answer is saved, then the waiting agent is woken
 
@@ -272,6 +275,26 @@ then sends the idle agent on that worktree one fixed message that holds no answe
 
 Acceptance: `answer-delivery` S1-S12 (`features/phase-4/answer-delivery.feature`);
 the technical decision is in [[answer-delivery]].
+
+### Capability: the To decide queue in the panel
+
+The panel lists the pending requests of the snapshot in a "To decide" section above
+the plan, so a reviewer sees what the agents wait on. The panel only displays what
+the snapshot carries; it sorts and computes nothing.
+
+| Situation | Behaviour | Outcome |
+|---|---|---|
+| A pending request | Listed with its text, type, step id and waiting time. | The reviewer sees what is asked, of which step, for how long. |
+| Several pending requests | Shown in the order the snapshot gives, oldest first. | The panel never re-sorts. |
+| A request with no waiting time | Listed without a waiting line. | No invented time. |
+| A blocking request | Its row ends with a "Blocking" marker in the accent colour. | The marker is text, so it does not rely on colour alone. |
+| A non-blocking request | Its row carries no "Blocking" marker. | The reviewer sees which requests hold the run. |
+| More pending requests than the snapshot carries | The section ends with "Requests not shown: N", N as the snapshot gives it. | The reviewer knows requests exist beyond the list. |
+| A request answered | Gone on the next poll. | The queue follows the answers file. |
+| A line of requests.jsonl that is not JSON | Its error row shows under "Snapshot errors" as "requests.jsonl · <line> · is not valid JSON"; the valid requests around it stay listed. | A bad line never hides the requests around it. |
+| No pending request | The section reads "Nothing to decide." | An explicit statement, never a blank area. |
+
+Acceptance: `to-decide-queue` S1-S6 (`features/phase-4/to-decide-queue.feature`).
 
 ### Capability: the step detail lists the decisions of the selected step
 

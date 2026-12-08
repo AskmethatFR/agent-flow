@@ -29,13 +29,26 @@ const CiFactSchema = z.object({
   state: z.enum(['passed', 'failed', 'pending']),
 }).readonly()
 
+const TimeSpentSchema = z.object({ milliseconds: z.number(), label: z.string() }).readonly().nullable()
+
+const QueuedRequestSchema = z.object({
+  id: z.string(),
+  step: z.string(),
+  role: z.string(),
+  type: z.string(),
+  text: z.string(),
+  options: z.array(z.string()).readonly(),
+  blocking: z.boolean(),
+  waitingTime: TimeSpentSchema,
+}).readonly()
+
 const SnapshotStepSchema = z.object({
   id: z.string(),
   title: z.string(),
   role: z.string(),
   status: z.enum(['todo', 'in_progress', 'done']),
   origin: z.enum(['planned', 'proposed']),
-  timeSpent: z.object({ milliseconds: z.number(), label: z.string() }).readonly().nullable(),
+  timeSpent: TimeSpentSchema,
   decisions: z.array(SnapshotDecisionSchema).readonly(),
   omittedDecisions: z.number().int().nonnegative(),
   facts: z.array(SnapshotFactSchema).readonly(),
@@ -55,6 +68,8 @@ export const SnapshotSchema = z.object({
   ci: CiFactSchema.nullable(),
   unattachedFacts: z.array(SnapshotFactSchema).readonly(),
   omittedUnattachedFacts: z.number().int().nonnegative(),
+  queue: z.array(QueuedRequestSchema).readonly(),
+  omittedRequests: z.number().int().nonnegative(),
   errors: z.array(ContractErrorSchema).readonly(),
 }).readonly()
 

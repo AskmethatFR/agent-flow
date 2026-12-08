@@ -63,6 +63,8 @@ export const createGetSnapshot =
     if (realWorktree === null) return refused
     const plan = readAgentFlowFile(io, realWorktree, 'plan.json')
     const decisions = readAgentFlowFile(io, realWorktree, 'decisions.jsonl')
+    const requests = readAgentFlowFile(io, realWorktree, 'requests.jsonl')
+    const responses = readAgentFlowFile(io, realWorktree, 'responses.jsonl')
     const verifiedFacts = factEntriesOf(
       readAgentFlowFile(io, realWorktree, 'verified-facts.jsonl'),
       readHostRecord(io, home, realWorktree),
@@ -76,6 +78,8 @@ export const createGetSnapshot =
       decisions,
       verifiedFacts,
       unattachedEntries: verifiedFacts.unattached,
+      requests,
+      responses,
       ...('status' in ci ? { ciStatus: ci.status } : {}),
     }
     const snapshot = buildSnapshot(files, now(), agentStatus)
