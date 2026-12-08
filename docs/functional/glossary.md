@@ -11,6 +11,7 @@ answers:
   - "Which role ids can write a decision?"
   - "What does a decision record mean in the business?"
   - "What do request, request type, blocking, answer, scope and path entry mean?"
+  - "What do pending request and waiting time mean?"
   - "What do the kinds and confidence levels of a decision mean?"
   - "What do snapshot, time spent and current step mean?"
   - "What do step event and plan writer mean?"
@@ -35,6 +36,7 @@ decided_in:
   - "#17"
   - "#109"
   - "#114"
+  - "#176"
 ---
 
 # Glossary — ubiquitous language
@@ -68,6 +70,8 @@ decided_in:
 | **blocking** | Flag on a request: the work cannot go on until it is settled. |
 | **request id** | The identifier of a request: bounded in length and unique within its file. Answers refer to it. |
 | **answer** | One record, in `responses.jsonl`, replying to a request by its request id. A request id may collect several answers; none replaces another. |
+| **pending request** | A request with no valid answer in `responses.jsonl`. The first valid answer settles it; a later answer, an answer to no request or a line that breaks the answer contract changes nothing. Pending requests form the To decide queue. |
+| **waiting time** | How long a pending request has waited: now minus the instant the request was raised, rounded down to the minute and shown as a label. None whenever that instant cannot be trusted (not an instant, or later than now). |
 | **scope** | What a run is expected to touch: the issue it derives from and a list of repo-relative paths, kept in `scope.json`. |
 | **contract check** | The read-only verification of one worktree: does every file under its `.agent-flow/` honour its frozen contract. It reports the files it checked, or the file (and, for `decisions.jsonl`, the line) that broke its contract; it never changes anything. |
 | **unsafe layout** | A shape of `.agent-flow/` the contract check refuses instead of reading: a contract file that is a symlink, a file whose name is not a contract, a leftover temporary file, or no `.agent-flow/` at all. |

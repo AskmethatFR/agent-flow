@@ -310,11 +310,41 @@ describe('queueOf', () => {
     expect(queueOf({ unavailable: 'missing' }, noAnswers, now)).toEqual({ queue: [], omittedRequests: 0, errors: [] })
   })
 
-  it('lists nothing and one error when the requests file cannot be read', () => {
-    expect(queueOf({ unavailable: 'unreadable' }, noAnswers, now)).toEqual({
+  it.each([
+    ['unreadable', 'cannot be read'],
+    ['too-large', `exceeds ${MAX_TEXT_LENGTH} characters`],
+  ] as const)('lists nothing and one error when the requests file is %s', (unavailable, message) => {
+    expect(queueOf({ unavailable }, noAnswers, now)).toEqual({
       queue: [],
       omittedRequests: 0,
-      errors: [{ file: 'requests.jsonl', location: null, field: null, message: 'cannot be read' }],
+      errors: [{ file: 'requests.jsonl', location: null, field: null, message }],
     })
+  })
+
+  it('reports no error when the responses file is missing and lists every request', () => {
+    const { queue, errors } = queueOf(twoRequests, { unavailable: 'missing' }, now)
+
+    expect(queue.map(({ id }) => id)).toEqual(['r-1', 'r-2'])
+    expect(errors).toEqual([])
+  })
+
+  it.each([
+    ['unreadable', 'cannot be read'],
+    ['too-large', `exceeds ${MAX_TEXT_LENGTH} characters`],
+  ] as const)('keeps every request listed and reports one error when the responses file is %s', (unavailable, message) => {
+    const { queue, omittedRequests, errors } = queueOf(twoRequests, { unavailable }, now)
+
+    expect(queue.map(({ id }) => id)).toEqual(['r-1', 'r-2'])
+    expect(omittedRequests).toBe(0)
+    expect(errors).toEqual([{ file: 'responses.jsonl', location: null, field: null, message }])
+  })
+
+  it('reports the errors of the requests file, then the one of an unreadable responses file', () => {
+    const { errors } = queueOf(requestsOf('not json', requestLine()), { unavailable: 'unreadable' }, now)
+
+    expect(errors.map(({ file, message }) => [file, message])).toEqual([
+      ['requests.jsonl', 'is not valid JSON'],
+      ['responses.jsonl', 'cannot be read'],
+    ])
   })
 })

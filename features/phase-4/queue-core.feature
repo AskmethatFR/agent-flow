@@ -94,3 +94,35 @@ Feature: Core queue: the requests waiting for an answer, in order, with their wa
       | 50      | 50      | 0       |
       | 51      | 50      | 1       |
       | 60      | 50      | 10      |
+
+  @scenario:S9
+  Scenario: A worktree with no requests file has an empty queue and no error
+    Given no requests file
+    And no answers file
+    When the queue is read at "2026-10-22T10:38:00Z"
+    Then the queue is empty
+    And 0 requests are omitted
+    And the queue has no error
+
+  @scenario:S10
+  Scenario Outline: A requests file that cannot be used is reported and the queue is empty
+    Given the requests file <state>
+    And no answers file
+    When the queue is read at "2026-10-22T10:38:00Z"
+    Then the queue is empty
+    And 0 requests are omitted
+    And the only error is in "requests.jsonl", "<message>"
+
+    Examples:
+      | state             | message                    |
+      | cannot be read    | cannot be read             |
+      | exceeds the limit | exceeds 1048576 characters |
+
+  @scenario:S11
+  Scenario: An answers file that cannot be read keeps every request listed and is reported
+    Given a request "r-1" raised at "2026-10-22T10:00:00Z"
+    And a request "r-2" raised at "2026-10-22T10:05:00Z"
+    And the answers file cannot be read
+    When the queue is read at "2026-10-22T10:38:00Z"
+    Then the queue lists "r-1", "r-2" in that order
+    And the only error is in "responses.jsonl", "cannot be read"

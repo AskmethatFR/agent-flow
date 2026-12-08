@@ -131,10 +131,12 @@ type Answers = { readonly ids: ReadonlySet<string>; readonly errors: readonly Co
 
 // Only the ids of the valid answers matter: a request is answered once its id is among them, so a
 // second answer, or an answer to no request, changes nothing and is no error. A bad line is an error
-// and answers nothing.
-// shortcut: a responses file that is not text gives no answers, without error; S7 owns that case.
+// and answers nothing. A responses file that is not text answers nothing: missing is no error, any
+// other state is one error and the queue stays visible.
 const answersOf = (responses: AgentFlowFile): Answers => {
-  if (typeof responses !== 'string') return { ids: new Set(), errors: [] }
+  if (typeof responses !== 'string') {
+    return { ids: new Set(), errors: unavailableErrors(responsesContract.file, responses) }
+  }
   const { records, errors } = readJsonl(responsesContract, responses)
   return { ids: new Set(records.map(({ record }) => (record as { id: string }).id)), errors }
 }

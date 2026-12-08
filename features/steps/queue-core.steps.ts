@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { Given, Then, When } from '@cucumber/cucumber'
 import { queueOf } from '@agent-flow/core/snapshot'
-import type { AgentFlowFile, Queue, QueuedRequest } from '@agent-flow/core/snapshot'
+import type { AgentFlowFile, FileUnavailable, Queue, QueuedRequest } from '@agent-flow/core/snapshot'
 
 type QueueWorld = {
+  requests?: FileUnavailable
   requestsText?: string
   responses: AgentFlowFile
   queue: Queue
@@ -68,8 +69,31 @@ Given('an answer to {string}', function (this: QueueWorld, id: string): void {
 })
 
 When('the queue is read at {string}', function (this: QueueWorld, now: string): void {
-  this.queue = queueOf(this.requestsText ?? '', this.responses, new Date(now))
+  this.queue = queueOf(this.requests ?? this.requestsText ?? '', this.responses, new Date(now))
 })
+
+Given('no requests file', function (this: QueueWorld): void {
+  this.requests = { unavailable: 'missing' }
+})
+
+Given('the requests file cannot be read', function (this: QueueWorld): void {
+  this.requests = { unavailable: 'unreadable' }
+})
+
+Given('the requests file exceeds the limit', function (this: QueueWorld): void {
+  this.requests = { unavailable: 'too-large' }
+})
+
+Given('the answers file cannot be read', function (this: QueueWorld): void {
+  this.responses = { unavailable: 'unreadable' }
+})
+
+Then(
+  'the only error is in {string}, {string}',
+  function (this: QueueWorld, file: string, message: string): void {
+    assert.deepEqual(this.queue.errors, [{ file, location: null, field: null, message }])
+  },
+)
 
 Then('the queue lists only {string}', function (this: QueueWorld, id: string): void {
   assert.deepEqual(
@@ -99,7 +123,6 @@ Then(
 Then('the queue is empty', function (this: QueueWorld): void {
   assert.deepEqual(this.queue.queue, [])
 })
-
 Then(
   'the queue lists {string} with its type, text, step, role, options and blocking',
   function (this: QueueWorld, id: string): void {
