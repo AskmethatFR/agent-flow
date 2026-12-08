@@ -444,6 +444,37 @@ describe('captureFact with the run registry', () => {
     expect(existsSync(factsPath)).toBe(false)
   })
 
+  // SEC-F1 on #131: an npm script writes the same fixed report path without naming the tool, so the
+  // start is marked on `cucumber` for cucumber-js and on `stryker` or `mutat` for Stryker.
+  const mutationScript = 'npm run mutation -- --mutate core/src/a.ts'
+  const bddScript = 'npm run bdd -- --format json:reports/cucumber/cucumber.json'
+
+  it.each([
+    ['stryker', mutationScript],
+    ['stryker', 'npm run mutation'],
+    ['stryker', 'npx stryker run'],
+    ['cucumber-js', bddScript],
+    ['cucumber-js', 'npx cucumber-js'],
+  ])('marks a %s start for the command %s', (tool, command) => {
+    expect(captureFact(starting('toolu_01', { tool_input: { command } }), worktree, now)).toEqual({ accepted: true })
+    expect(readFileSync(registry(), 'utf8')).toBe(`${startLine('toolu_01', now, tool)}\n`)
+  })
+
+  it.each([
+    ['stryker', strykerCommand, mutationScript],
+    ['cucumber-js', cucumberCommand, bddScript],
+  ])('writes no %s line while the npm script of that tool is in flight', (tool, command, other) => {
+    mkdirSync(join(worktree, 'reports', 'cucumber'))
+    writeFileSync(join(worktree, 'reports', 'cucumber', 'cucumber.json'), cucumberReport)
+    captureFact(starting('toolu_02', { tool_input: { command: other } }), worktree, at(-50_000))
+    captureFact(starting('toolu_01', { tool_input: { command } }), worktree, at(-40_000))
+    expect(captureFact(ending('toolu_01', { tool_input: { command } }), worktree, now)).toEqual({
+      accepted: false,
+      errors: [{ file: 'runs.jsonl', location: null, field: null, message: `overlaps another ${tool} run` }],
+    })
+    expect(existsSync(factsPath)).toBe(false)
+  })
+
   it.each<[string, string]>([
     ['a command that does not mention vitest', starting('toolu_01', { tool_input: { command: 'npm test' } })],
     ['no command', starting('toolu_01', { tool_input: {} })],

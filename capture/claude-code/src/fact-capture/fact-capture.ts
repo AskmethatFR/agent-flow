@@ -67,7 +67,14 @@ const leadingRole = (command: unknown): { statedRole: string | undefined; rest: 
 
 type Tool = ObservedRun['tool']
 
-const registeredTools: readonly Tool[] = ['vitest', 'cucumber-js', 'stryker']
+// The words that mark a start of each tool (SEC-F1 on #131): `cucumber` also catches `npm run bdd --
+// --format json:...`, and `mutat` catches `npm run mutation`, which write the same fixed report path
+// without naming the tool. Over-blocking is the accepted direction.
+const registeredTools: readonly (readonly [Tool, readonly string[]])[] = [
+  ['vitest', ['vitest']],
+  ['cucumber-js', ['cucumber']],
+  ['stryker', ['stryker', 'mutat']],
+]
 
 // One start per tool the command mentions (QA-F3 on #131): a command that runs two tools blocks the
 // runs of both. The first refusal stops the marking.
@@ -99,10 +106,13 @@ export function captureFact(
   const command = field(asObject(field(payload, 'tool_input')), 'command')
   const run = field(payload, 'tool_use_id')
   // Overlap (docs/technical/decisions/verified-facts.md S17): any Bash command that mentions vitest,
-  // cucumber-js or stryker is a run of the registry, in its grammar or not, so a run that cannot leave
-  // a fact still blocks the others. Its end is marked at every PostToolUse or PostToolUseFailure, an
-  // interrupted one included, but a run moved to the background has not ended.
-  const mentioned = typeof command === 'string' ? registeredTools.filter((name) => command.includes(name)) : []
+  // cucumber, stryker or mutat is a run of the registry, in its grammar or not, so a run that cannot
+  // leave a fact still blocks the others. Its end is marked at every PostToolUse or PostToolUseFailure,
+  // an interrupted one included, but a run moved to the background has not ended.
+  const mentioned =
+    typeof command === 'string'
+      ? registeredTools.filter(([, words]) => words.some((word) => command.includes(word))).map(([tool]) => tool)
+      : []
   const registered = typeof run === 'string' && mentioned.length > 0 ? run : undefined
   const event = field(payload, 'hook_event_name')
   if (registered !== undefined && event === 'PreToolUse') return markStarts(home, projectDir, registered, mentioned, now())
