@@ -1,9 +1,25 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { After, Given, Then, When } from '@cucumber/cucumber'
+import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
 import { createAnswerRequest } from '@agent-flow/daemon/answer'
 import type { AnswerReply } from '@agent-flow/daemon/answer'
 import type { AgentSource, WorkspaceSource } from '@agent-flow/daemon/snapshot'
@@ -12,6 +28,8 @@ type AnswerDeliveryWorld = {
   root: string
   worktree: string
   responsesBefore: string | null
+  workspaces: WorkspaceSource | undefined
+  before: Map<string, string>
   agents: AgentSource & { send(text: string): Promise<void> }
   sent: string[]
   reply: AnswerReply
@@ -51,6 +69,59 @@ Given(
   },
 )
 
+const agentFlowOf = (world: AnswerDeliveryWorld): string => join(world.worktree, '.agent-flow')
+const outsideOf = (world: AnswerDeliveryWorld): string => join(world.root, 'outside')
+
+// A FIFO is listed, never read: reading it would block.
+const snapshotOf = (root: string): Map<string, string> => {
+  const entries = new Map<string, string>()
+  for (const relative of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+    const path = join(root, relative)
+    const stats = lstatSync(path)
+    if (stats.isSymbolicLink()) entries.set(relative, `link:${readlinkSync(path)}`)
+    else if (stats.isDirectory()) entries.set(relative, 'dir')
+    else if (stats.isFIFO()) entries.set(relative, 'fifo')
+    else entries.set(relative, `file:${readFileSync(path, 'utf8')}`)
+  }
+  return entries
+}
+
+const unsafeTargets: Record<string, (world: AnswerDeliveryWorld) => void> = {
+  'responses.jsonl is a symlink to an outside file': (world) => {
+    mkdirSync(outsideOf(world))
+    const moved = join(outsideOf(world), 'responses.jsonl')
+    renameSync(responsesPath(world), moved)
+    symlinkSync(moved, responsesPath(world))
+  },
+  'responses.jsonl is a FIFO': (world) => {
+    rmSync(responsesPath(world))
+    execFileSync('mkfifo', [responsesPath(world)])
+  },
+  'responses.jsonl has a second hard link': (world) => {
+    mkdirSync(outsideOf(world))
+    linkSync(responsesPath(world), join(outsideOf(world), 'responses.jsonl'))
+  },
+  'responses.jsonl is already at the size bound': (world) => {
+    writeFileSync(responsesPath(world), `${'x'.repeat(MAX_TEXT_LENGTH - 1)}\n`)
+  },
+  '.agent-flow is a symlink to an outside folder': (world) => {
+    mkdirSync(outsideOf(world))
+    const moved = join(outsideOf(world), 'agent-flow')
+    renameSync(agentFlowOf(world), moved)
+    symlinkSync(moved, agentFlowOf(world))
+  },
+}
+
+Given('the target is made unsafe by {string}', function (this: AnswerDeliveryWorld, unsafe: string): void {
+  const makeUnsafe = unsafeTargets[unsafe]
+  assert.ok(makeUnsafe, `unknown unsafe target: ${unsafe}`)
+  makeUnsafe(this)
+})
+
+Given('the host does not know the workspace', function (this: AnswerDeliveryWorld): void {
+  this.workspaces = { ref: () => ({ refresh: async () => null }) }
+})
+
 Given('the host has no agent on that worktree', function (this: AnswerDeliveryWorld): void {
   const sent: string[] = []
   this.sent = sent
@@ -62,7 +133,12 @@ When(
   'the human answers {string} with {string}',
   async function (this: AnswerDeliveryWorld, requestId: string, answer: string): Promise<void> {
     const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
-    this.reply = await answerRequest({ workspaceId: 'w1', requestId, answer }, workspaceOf(this.worktree), this.agents)
+    this.before = snapshotOf(this.root)
+    this.reply = await answerRequest(
+      { workspaceId: 'w1', requestId, answer },
+      this.workspaces ?? workspaceOf(this.worktree),
+      this.agents,
+    )
   },
 )
 
@@ -85,6 +161,14 @@ Then(
 
 Then('the reply is {string}', function (this: AnswerDeliveryWorld, kind: string): void {
   assert.deepEqual(this.reply, { kind })
+})
+
+Then('the reply is refused with {string}', function (this: AnswerDeliveryWorld, reason: string): void {
+  assert.deepEqual(this.reply, { kind: 'refused', reason })
+})
+
+Then('nothing under the worktree or beside it has changed', function (this: AnswerDeliveryWorld): void {
+  assert.deepEqual(snapshotOf(this.root), this.before)
 })
 
 Then('no send is recorded', function (this: AnswerDeliveryWorld): void {

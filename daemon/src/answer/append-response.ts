@@ -34,6 +34,8 @@ export const appendResponse = (io: AppendIo, directory: string, path: string, li
     fd = io.openSync(path, openFlags, 0o666)
     const stats = io.fstatSync(fd)
     if (!stats.isFile() || stats.nlink !== 1) return false
+    // The folder may have become a link after the first check: the open would then have followed it.
+    if (io.realpathSync(directory) !== directory) return false
     const linked = io.lstatSync(path)
     if (linked.dev !== stats.dev || linked.ino !== stats.ino) return false
     const prefix = separatorNeeded(io, fd, stats.size) ? '\n' : ''

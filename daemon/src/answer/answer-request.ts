@@ -28,14 +28,13 @@ const input = z.strictObject({
 
 const refused = (reason: Refusal): AnswerReply => ({ kind: 'refused', reason })
 
-type Lookup = { readonly reading: WorkspaceReading | null | undefined }
-
-const lookupOf = async (workspaces: WorkspaceSource, workspaceId: string): Promise<Lookup | null> => {
+// A host that fails the lookup is as unknown as one that has no such workspace: no reading.
+const readingOf = async (workspaces: WorkspaceSource, workspaceId: string): Promise<WorkspaceReading | null | undefined> => {
+  let reading: WorkspaceReading | null | undefined
   try {
-    return { reading: await workspaces.ref(workspaceId).refresh() }
-  } catch {
-    return null
-  }
+    reading = await workspaces.ref(workspaceId).refresh()
+  } catch {}
+  return reading
 }
 
 export const createAnswerRequest =
@@ -45,9 +44,7 @@ export const createAnswerRequest =
     const parsed = input.safeParse(request)
     if (!parsed.success) return refused('invalid-answer')
     const { workspaceId, requestId, answer } = parsed.data
-    const found = await lookupOf(workspaces, workspaceId)
-    if (found === null) return refused('unknown-worktree')
-    const worktreeRoot = worktreeRootOf(found.reading)
+    const worktreeRoot = worktreeRootOf(await readingOf(workspaces, workspaceId))
     if (worktreeRoot === null) return refused('unknown-worktree')
     const realWorktree = realPathOf(io, worktreeRoot)
     if (realWorktree === null) return refused('unknown-worktree')

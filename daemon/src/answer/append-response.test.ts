@@ -150,6 +150,18 @@ describe('appendResponse', () => {
       expect(existsSync(join(elsewhere, '.agent-flow', 'responses.jsonl'))).toBe(false)
     })
 
+    it('refuses whole when the folder turns into a link between the check and the open', () => {
+      writeFileSync(path, 'one\n')
+      let calls = 0
+      const swapped: AppendIo = {
+        ...realIo,
+        realpathSync: ((target: string) => (++calls === 1 ? realpathSync(target) : join(root, 'elsewhere'))) as typeof realpathSync,
+      }
+
+      expect(appendResponse(swapped, directory, path, 'two')).toBe(false)
+      expect(readFileSync(path, 'utf8')).toBe('one\n')
+    })
+
     it('refuses a folder that is a file', () => {
       rmSync(directory, { recursive: true })
       writeFileSync(directory, 'not a folder')

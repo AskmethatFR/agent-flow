@@ -18,3 +18,31 @@ Feature: Answer delivery: the answer is written to responses.jsonl, then the wai
       | state               |
       | is absent           |
       | already has 2 lines |
+
+  @scenario:S2
+  Scenario Outline: An unsafe target is refused, nothing is written and no wake is sent
+    Given a worktree whose responses.jsonl already has 2 lines
+    And the target is made unsafe by "<unsafe target>"
+    And the host has no agent on that worktree
+    When the human answers "dev-a-1" with "Use option B"
+    Then the reply is refused with "cannot-write"
+    And nothing under the worktree or beside it has changed
+    And no send is recorded
+
+    Examples:
+      | unsafe target                                   |
+      | responses.jsonl is a symlink to an outside file |
+      | responses.jsonl is a FIFO                       |
+      | responses.jsonl has a second hard link          |
+      | responses.jsonl is already at the size bound    |
+      | .agent-flow is a symlink to an outside folder   |
+
+  @scenario:S3
+  Scenario: An unknown workspace is refused, nothing is written and no wake is sent
+    Given a worktree whose responses.jsonl already has 2 lines
+    And the host does not know the workspace
+    And the host has no agent on that worktree
+    When the human answers "dev-a-1" with "Use option B"
+    Then the reply is refused with "unknown-worktree"
+    And nothing under the worktree or beside it has changed
+    And no send is recorded
