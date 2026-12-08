@@ -10,6 +10,7 @@ links:
   - "verified-facts"
   - "queue-core"
   - "request-capture"
+  - "answer-delivery"
 answers:
   - "Which roles log decisions, in which runtimes, and what does each logged line carry?"
   - "Which data contracts under .agent-flow/ are frozen and validated?"
@@ -35,6 +36,7 @@ answers:
   - "What CI fact does the snapshot give for the head commit, when is it passed, failed or pending, and why is it on no step?"
   - "How does a role raise a blocking request, what is refused, and what does the role do after the command succeeds?"
   - "Which requests are in the To decide queue, in which order, and what happens when requests.jsonl or responses.jsonl is missing or unusable?"
+  - "Where is a human answer saved, and what is the waiting agent sent?"
 decided_in:
   - "#21"
   - "#41"
@@ -52,6 +54,7 @@ decided_in:
   - "#114"
   - "#176"
   - "#175"
+  - "#177"
 ---
 
 # Feature catalog
@@ -248,6 +251,27 @@ its type, text, step, role, options, blocking flag and [[glossary]] waiting time
 
 Acceptance: `queue-core` S1-S11 (`features/phase-4/queue-core.feature`); the
 technical decision is in [[queue-core]].
+
+### Capability: a human answer is saved, then the waiting agent is woken
+
+The daemon appends the human answer to the worktree's `responses.jsonl`, and only
+then sends the idle agent on that worktree one fixed message that holds no answer.
+
+| Situation | Behaviour | Outcome |
+|---|---|---|
+| An answer on a worktree with no agent | Appended to `responses.jsonl`. | Earlier lines stay byte for byte; no message is sent. |
+| An answer on a worktree with an idle agent | Appended, then one steer message `agent-flow: a response to request <id> is available; read it from responses.jsonl` is sent. | The answer text is in the file only, never in the message. |
+| An unsafe target, an unknown workspace or a malformed answer (an answer over 64 KiB included) | Refused. | Nothing is written and nothing is sent. |
+| A request that is absent, fails the contract or cannot be read (a link, over the size bound) | The answer is appended. | No message is sent. |
+| Several agents on the worktree | Only the most recently updated one is woken. | One message, to that agent. |
+| An agent on another worktree only | The answer is appended. | No message is sent. |
+| An agent waiting on a permission, or whose permissions are not a list | The answer is appended. | No message is sent, so no unanswered permission is denied. |
+| A request whose id is made only of dots | The answer is appended. | No message is sent. |
+| A message that cannot be sent | Not retried. | The answer stays saved; the reply is answered and names no host error; the agent reads it on its next wake. |
+| A host that fails to list its agents | The answer is appended. | No message is sent; the reply is answered and names no host error. |
+
+Acceptance: `answer-delivery` S1-S12 (`features/phase-4/answer-delivery.feature`);
+the technical decision is in [[answer-delivery]].
 
 ### Capability: the step detail lists the decisions of the selected step
 

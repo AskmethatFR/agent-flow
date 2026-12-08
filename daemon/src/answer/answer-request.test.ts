@@ -1,0 +1,394 @@
+import * as fs from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
+import type { WorkspaceSource } from '../snapshot'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createAnswerRequest } from './answer-request'
+import type { AnswerAgents } from './answer-request'
+
+const answeredAt = new Date('2026-12-08T10:00:00.000Z')
+const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
+const noAgents: AnswerAgents = {
+  list: async () => ({ entries: [] }),
+  ref: () => {
+    throw new Error('no agent to send to')
+  },
+}
+
+type Sent = { agentId: string; text: string; options: unknown; responses: string }
+
+// An agent on `worktreeRoot`; every send is recorded with responses.jsonl as it is when the send runs.
+const recordingAgents = (
+  worktreeRoot: string,
+  agentId: string | undefined,
+  sends: Sent[],
+  send: () => Promise<void> = async () => {},
+  held: Record<string, unknown> = {},
+): AnswerAgents => ({
+  list: async () => ({
+    entries: [{ agent: { id: agentId, status: 'idle', ...held }, project: { checkout: { worktreeRoot } } }],
+  }),
+  ref: (id) => ({
+    send: async (text, options) => {
+      sends.push({ agentId: id, text, options, responses: readFileSync(join(worktreeRoot, '.agent-flow', 'responses.jsonl'), 'utf8') })
+      await send()
+    },
+  }),
+})
+
+const requestLine = JSON.stringify({
+  id: 'dev-a-1',
+  at: '2026-12-08T09:45:00.000Z',
+  step: 'S1',
+  role: 'dev-a',
+  type: 'question',
+  text: 'Which table holds the orders for the nightly export?',
+  blocking: true,
+})
+
+const workspaceOf = (worktreeRoot: unknown): WorkspaceSource => ({
+  ref: () => ({ refresh: async () => ({ project: { checkout: { worktreeRoot: worktreeRoot as string } } }) }),
+})
+
+const valid = { workspaceId: 'w1', requestId: 'dev-a-1', answer: 'Use option B' }
+
+let root: string
+let responses: string
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'answer-request-')))
+  mkdirSync(join(root, '.agent-flow'))
+  responses = join(root, '.agent-flow', 'responses.jsonl')
+})
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true })
+})
+
+describe('answerRequest', () => {
+  it('appends the answer at the clock time and replies answered', async () => {
+    expect(await answerRequest(valid, workspaceOf(root), noAgents)).toEqual({ kind: 'answered' })
+    expect(readFileSync(responses, 'utf8')).toBe(
+      '{"id":"dev-a-1","at":"2026-12-08T10:00:00.000Z","answer":"Use option B"}\n',
+    )
+  })
+
+  it('writes through a worktree path that is a link to the real worktree', async () => {
+    const links = mkdtempSync(join(tmpdir(), 'answer-request-link-'))
+    const link = join(links, 'worktree')
+    symlinkSync(root, link)
+    try {
+      expect(await answerRequest(valid, workspaceOf(link), noAgents)).toEqual({ kind: 'answered' })
+      expect(existsSync(responses)).toBe(true)
+    } finally {
+      rmSync(links, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps a multi-line answer on one line', async () => {
+    await answerRequest({ ...valid, answer: 'one\ntwo' }, workspaceOf(root), noAgents)
+    expect(readFileSync(responses, 'utf8').split('\n')).toHaveLength(2)
+  })
+
+  describe('wakes the agent on the worktree', () => {
+    const answerLine = '{"id":"dev-a-1","at":"2026-12-08T10:00:00.000Z","answer":"Use option B"}\n'
+
+    beforeEach(() => {
+      writeFileSync(join(root, '.agent-flow', 'requests.jsonl'), `${requestLine}\n`)
+    })
+
+    it('sends the fixed steer wake once, after the answer is saved', async () => {
+      const sends: Sent[] = []
+
+      const reply = await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends))
+
+      expect(reply).toEqual({ kind: 'answered' })
+      expect(sends).toEqual([
+        {
+          agentId: 'agent-1',
+          text: 'agent-flow: a response to request dev-a-1 is available; read it from responses.jsonl',
+          options: { activeTurnBehavior: 'steer', messageId: 'dev-a-1' },
+          responses: answerLine,
+        },
+      ])
+    })
+
+    it.each([
+      ['a pending permission', { pendingPermissions: [{ id: 'permission-1' }] }],
+      ['the attention reason permission', { attentionReason: 'permission' }],
+    ])('sends nothing to an agent the host lists with %s, and the answer stays saved', async (_name, held) => {
+      const sends: Sent[] = []
+
+      expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends, undefined, held))).toEqual({
+        kind: 'answered',
+      })
+      expect(sends).toEqual([])
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
+
+    it('sends nothing to an agent the host lists without an id', async () => {
+      const sends: Sent[] = []
+      expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, undefined, sends))).toEqual({
+        kind: 'answered',
+      })
+      expect(sends).toEqual([])
+    })
+
+    // The host value is untrusted: only a non-empty text id reaches agents.ref.
+    it.each([
+      ['a null id', null],
+      ['an empty id', ''],
+      ['a numeric id', 7],
+    ])('sends nothing to an agent the host lists with %s, and the answer stays saved', async (_name, id) => {
+      const sends: Sent[] = []
+
+      expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends, undefined, { id }))).toEqual({
+        kind: 'answered',
+      })
+      expect(sends).toEqual([])
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
+
+    it('sends nothing when requests.jsonl is missing, and the answer stays saved', async () => {
+      rmSync(join(root, '.agent-flow', 'requests.jsonl'))
+      const sends: Sent[] = []
+
+      expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends))).toEqual({
+        kind: 'answered',
+      })
+      expect(sends).toEqual([])
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
+
+    it('sends nothing when requests.jsonl is a link to a valid file outside, and the answer stays saved', async () => {
+      const outside = realpathSync(mkdtempSync(join(tmpdir(), 'answer-request-outside-')))
+      const target = join(outside, 'requests.jsonl')
+      writeFileSync(target, `${requestLine}\n`)
+      rmSync(join(root, '.agent-flow', 'requests.jsonl'))
+      symlinkSync(target, join(root, '.agent-flow', 'requests.jsonl'))
+      const sends: Sent[] = []
+
+      try {
+        expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends))).toEqual({
+          kind: 'answered',
+        })
+        expect(sends).toEqual([])
+        expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+      } finally {
+        rmSync(outside, { recursive: true, force: true })
+      }
+    })
+
+    it('sends nothing when requests.jsonl is over the size bound, and the answer stays saved', async () => {
+      writeFileSync(join(root, '.agent-flow', 'requests.jsonl'), `${requestLine}\n${' '.repeat(MAX_TEXT_LENGTH)}`)
+      const sends: Sent[] = []
+
+      expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends))).toEqual({
+        kind: 'answered',
+      })
+      expect(sends).toEqual([])
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
+
+    it('replies answered when the send is rejected', async () => {
+      const sends: Sent[] = []
+      const rejectingSend = recordingAgents(root, 'agent-1', sends, () => Promise.reject(new Error('rejected')))
+
+      expect(await answerRequest(valid, workspaceOf(root), rejectingSend)).toEqual({ kind: 'answered' })
+      expect(sends).toHaveLength(1)
+    })
+
+    // The host's receipt codes are modelled as an Error with a `code` (messaging.md gives the codes, not the shape).
+    const coded = (code: string): Error => Object.assign(new Error(`host refused the send: ${code}`), { code })
+    const rejecting = (error: unknown) => () => Promise.reject(error)
+    const throwing = (error: unknown) => () => {
+      throw error
+    }
+
+    it.each([
+      ['agent_request_key_conflict', rejecting(coded('agent_request_key_conflict')), 'agent_request_key_conflict'],
+      ['agent_request_outcome_unknown', rejecting(coded('agent_request_outcome_unknown')), 'agent_request_outcome_unknown'],
+      ['any other error', rejecting(new Error('host fell over: sentinel-reason-9d2e')), 'sentinel-reason-9d2e'],
+      ['a rejection that is not an Error', rejecting('sentinel-raw-4b1a'), 'sentinel-raw-4b1a'],
+      ['a send that throws at once', throwing(new Error('sentinel-sync-77c0')), 'sentinel-sync-77c0'],
+    ])('does not retry after %s, keeps the answer and says nothing of it', async (_name, fail, text) => {
+      const sends: Sent[] = []
+      const agents: AnswerAgents = {
+        ...recordingAgents(root, 'agent-1', sends),
+        ref: (id) => ({
+          send: (sentText, options) => {
+            sends.push({ agentId: id, text: sentText, options, responses: readFileSync(responses, 'utf8') })
+            return fail()
+          },
+        }),
+      }
+
+      const reply = await answerRequest(valid, workspaceOf(root), agents)
+
+      expect(reply).toStrictEqual({ kind: 'answered' })
+      expect(JSON.stringify(reply)).not.toContain(text)
+      expect(sends).toStrictEqual([
+        {
+          agentId: 'agent-1',
+          text: 'agent-flow: a response to request dev-a-1 is available; read it from responses.jsonl',
+          options: { activeTurnBehavior: 'steer', messageId: 'dev-a-1' },
+          responses: answerLine,
+        },
+      ])
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
+
+    it('replies answered, the answer saved, when the host fails to list its agents', async () => {
+      const failing: AnswerAgents = { ...noAgents, list: () => Promise.reject(new Error('host down')) }
+
+      expect(await answerRequest(valid, workspaceOf(root), failing)).toEqual({ kind: 'answered' })
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
+
+    // The host's refusal is modelled as an Error (no doc gives its shape).
+    it.each([
+      ['a refusal for lack of permission', () => Promise.reject(new Error('host refused the list: permission denied'))],
+      ['a list that throws at once', () => {
+        throw new Error('sentinel-list-sync-5a2f')
+      }],
+      ['a rejection that is not an Error', () => Promise.reject('sentinel-list-raw-8c1d')],
+    ])('replies answered, the answer saved, and sends nothing when the listing fails with %s', async (_name, list) => {
+      const sends: Sent[] = []
+      const failing: AnswerAgents = { ...recordingAgents(root, 'agent-1', sends), list }
+
+      const reply = await answerRequest(valid, workspaceOf(root), failing)
+
+      expect(reply).toStrictEqual({ kind: 'answered' })
+      expect(sends).toStrictEqual([])
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
+  })
+
+  describe('refuses with unknown-worktree and writes nothing', () => {
+    const refused = { kind: 'refused', reason: 'unknown-worktree' }
+
+    it.each([
+      ['no worktree root', undefined],
+      ['a relative worktree root', 'relative/path'],
+      ['a worktree root that does not exist', '/nonexistent/worktree'],
+    ])('when the workspace has %s', async (_name, worktreeRoot) => {
+      expect(await answerRequest(valid, workspaceOf(worktreeRoot), noAgents)).toEqual(refused)
+    })
+
+    it('when the workspace lookup fails', async () => {
+      const failing: WorkspaceSource = { ref: () => ({ refresh: () => Promise.reject(new Error('host down')) }) }
+      expect(await answerRequest(valid, failing, noAgents)).toEqual(refused)
+    })
+
+    it('when the host does not know the workspace', async () => {
+      const unknown: WorkspaceSource = { ref: () => ({ refresh: async () => null }) }
+      expect(await answerRequest(valid, unknown, noAgents)).toEqual(refused)
+    })
+
+    afterEach(() => expect(existsSync(responses)).toBe(false))
+  })
+
+  describe('refuses with invalid-answer and writes nothing', () => {
+    const refused = { kind: 'refused', reason: 'invalid-answer' }
+
+    it.each([
+      ['a request without an answer', { workspaceId: 'w1', requestId: 'dev-a-1' }],
+      ['an empty workspace id', { ...valid, workspaceId: '' }],
+      ['a workspace id over 256 characters', { ...valid, workspaceId: 'w'.repeat(257) }],
+      ['no object at all', 'answer'],
+    ])('for %s', async (_name, request) => {
+      expect(await answerRequest(request, workspaceOf(root), noAgents)).toEqual(refused)
+    })
+
+    afterEach(() => expect(existsSync(responses)).toBe(false))
+  })
+
+  it.each([
+    ['an empty answer', { ...valid, answer: '' }],
+    ['an id with a character outside the pattern', { ...valid, requestId: 'has space' }],
+    ['an id of 65 characters', { ...valid, requestId: 'a'.repeat(65) }],
+    ['an extra key', { ...valid, extra: 1 }],
+    ['a non-string answer', { ...valid, answer: 4 }],
+  ])('touches no io and no workspace lookup for %s', async (_name, request) => {
+    const touched: string[] = []
+    const traced = Object.fromEntries(
+      Object.entries(fs).map(([name, fn]) => [
+        name,
+        typeof fn === 'function'
+          ? (...args: unknown[]) => {
+              touched.push(name)
+              return (fn as (...a: unknown[]) => unknown)(...args)
+            }
+          : fn,
+      ]),
+    ) as unknown as typeof fs
+    const looked: string[] = []
+    const workspaces: WorkspaceSource = {
+      ref: (id: string) => {
+        looked.push(id)
+        return { refresh: async () => ({ project: { checkout: { worktreeRoot: root } } }) }
+      },
+    }
+
+    expect(await createAnswerRequest({ io: traced, now: () => answeredAt })(request, workspaces, noAgents)).toEqual({
+      kind: 'refused',
+      reason: 'invalid-answer',
+    })
+    expect(touched).toEqual([])
+    expect(looked).toEqual([])
+  })
+
+  it('accepts an answer of exactly 64 KiB', async () => {
+    const answer = 'x'.repeat(64 * 1024)
+
+    expect(await answerRequest({ ...valid, answer }, workspaceOf(root), noAgents)).toEqual({ kind: 'answered' })
+    expect(readFileSync(responses, 'utf8')).toBe(`${JSON.stringify({ id: 'dev-a-1', at: answeredAt.toISOString(), answer })}\n`)
+  })
+
+  // The bounds are checked on the input, before the clock is read and the line is built.
+  it.each([
+    ['an answer one character over 64 KiB', { ...valid, answer: 'x'.repeat(64 * 1024 + 1) }],
+    ['an id of 65 characters', { ...valid, requestId: 'a'.repeat(65) }],
+  ])('refuses %s with invalid-answer before the clock is read', async (_name, request) => {
+    let clockReads = 0
+    const clocked = createAnswerRequest({
+      io: fs,
+      now: () => {
+        clockReads += 1
+        return answeredAt
+      },
+    })
+
+    expect(await clocked(request, workspaceOf(root), noAgents)).toEqual({ kind: 'refused', reason: 'invalid-answer' })
+    expect(clockReads).toBe(0)
+    expect(existsSync(responses)).toBe(false)
+  })
+
+  it('resolves no path when the workspace names no worktree root', async () => {
+    const resolved: string[] = []
+    const watching = {
+      ...fs,
+      realpathSync: ((path: string) => void resolved.push(path)) as unknown as typeof fs.realpathSync,
+    }
+
+    await createAnswerRequest({ io: watching, now: () => answeredAt })(valid, workspaceOf(undefined), noAgents)
+
+    expect(resolved).toEqual([])
+  })
+
+  it('accepts a workspace id of exactly 256 characters', async () => {
+    const reply = await answerRequest({ ...valid, workspaceId: 'w'.repeat(256) }, workspaceOf(root), noAgents)
+    expect(reply).toEqual({ kind: 'answered' })
+  })
+
+  it('refuses with cannot-write, naming no path, when the folder is missing', async () => {
+    rmSync(join(root, '.agent-flow'), { recursive: true })
+
+    const reply = await answerRequest(valid, workspaceOf(root), noAgents)
+
+    expect(reply).toEqual({ kind: 'refused', reason: 'cannot-write' })
+    expect(JSON.stringify(reply)).not.toContain(root)
+  })
+})

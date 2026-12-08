@@ -31,12 +31,13 @@ const descriptorMoved = (io: ReadIo, fd: number, path: string): boolean => {
   }
 }
 
-type FileName = 'plan.json' | 'decisions.jsonl' | 'verified-facts.jsonl'
+type FileName = 'plan.json' | 'decisions.jsonl' | 'verified-facts.jsonl' | 'requests.jsonl'
 
 const readLimits: Record<FileName, number> = {
   'plan.json': 4 * MAX_TEXT_LENGTH,
   'decisions.jsonl': 4 * MAX_TEXT_LENGTH,
   'verified-facts.jsonl': MAX_TEXT_LENGTH,
+  'requests.jsonl': MAX_TEXT_LENGTH,
 }
 const openFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
 

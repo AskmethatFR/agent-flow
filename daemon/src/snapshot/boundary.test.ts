@@ -10,7 +10,7 @@ const productionFiles = readdirSync(daemonSource, { recursive: true, encoding: '
   .filter((path) => path.endsWith('.ts') && !path.endsWith('.test.ts'))
   .map((path) => ({ path, text: readFileSync(join(daemonSource, path), 'utf8') }))
 
-const allowedImport = /^(\.{1,2}\/.*|node:.+|@agent-flow\/core\/(snapshot|contracts)|zod)$/
+const allowedImport = /^(\.{1,2}\/.*|node:.+|@agent-flow\/core\/(snapshot|contracts|agent-state)|zod)$/
 
 const businessTokens = [
   'Date.parse',
@@ -34,7 +34,7 @@ describe('daemon boundary', () => {
     expect(productionFiles.map((file) => file.path)).toContain('snapshot/get-snapshot.ts')
   })
 
-  it.each(productionFiles)('$path imports only core snapshot and contracts, node and relative modules', ({ text }) => {
+  it.each(productionFiles)('$path imports only core snapshot, contracts and agent-state, zod, node and relative modules', ({ text }) => {
     const imports = ts.preProcessFile(text, true, true).importedFiles.map((file) => file.fileName)
     expect(imports.filter((name) => !allowedImport.test(name))).toEqual([])
   })

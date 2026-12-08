@@ -118,6 +118,33 @@ describe('readAgentFlowFile', () => {
     })
   })
 
+  describe('the requests file', () => {
+    const requestsPath = (): string => join(directoryOf(), 'requests.jsonl')
+    const withRequests = (text: Buffer): void => {
+      mkdirSync(directoryOf(), { recursive: true })
+      writeFileSync(requestsPath(), text)
+    }
+    const readRequests = () => readAgentFlowFile(realIo, root, 'requests.jsonl')
+
+    it('reads a file of exactly MAX_TEXT_LENGTH bytes whole', () => {
+      withRequests(Buffer.alloc(MAX_TEXT_LENGTH, 0x61))
+      const text = readRequests()
+      expect(typeof text === 'string' && text.length).toBe(MAX_TEXT_LENGTH)
+    })
+
+    it('refuses a file of MAX_TEXT_LENGTH + 1 bytes as too-large', () => {
+      withRequests(Buffer.alloc(MAX_TEXT_LENGTH + 1, 0x61))
+      expect(readRequests()).toEqual({ unavailable: 'too-large' })
+    })
+
+    it('reports a symlinked requests.jsonl as unreadable', () => {
+      mkdirSync(directoryOf())
+      writeFileSync(join(root, 'elsewhere.jsonl'), 'secret')
+      symlinkSync(join(root, 'elsewhere.jsonl'), requestsPath())
+      expect(readRequests()).toEqual({ unavailable: 'unreadable' })
+    })
+  })
+
   it('reports a missing .agent-flow directory as missing', () => {
     expect(read()).toEqual({ unavailable: 'missing' })
   })
