@@ -252,7 +252,7 @@ its type, text, step, role, options, blocking flag and [[glossary]] waiting time
 | The panel polls the snapshot of a worktree | The queue reaches the polled snapshot, also when `plan.json` is rejected. | The pending requests and their omitted count; the queue errors sit with the other snapshot errors. |
 
 Acceptance: `queue-core` S1-S11 (`features/phase-4/queue-core.feature`) and
-`queue-rpc` S1, S3 (`features/phase-4/queue-rpc.feature`); the technical
+`queue-rpc` S1-S5 (`features/phase-4/queue-rpc.feature`); the technical
 decisions are in [[queue-core]] and [[queue-snapshot]].
 
 ### Capability: a human answer is saved, then the waiting agent is woken

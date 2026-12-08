@@ -279,11 +279,11 @@ describe('AgentFlowPanel agent text', () => {
     )
 
     const texts = panel.texts()
-    expect(texts).toContain('qevil')
+    expect(texts).toContain('Request: qevil')
     expect(texts).toContain('Type: tevil')
     expect(texts).toContain('Step: pevil')
     expect(texts).toContain('wevil')
-    expect(texts).toContain(`${'y'.repeat(199)}…`)
+    expect(texts).toContain(`Request: ${'y'.repeat(199)}…`)
     expect(texts).toContain('#evil')
     expect(texts).toContain('Tevil')
     expect(texts).toContain('Sevil (todo)')
@@ -838,7 +838,7 @@ describe('AgentFlowPanel to decide queue', () => {
 
     expect(panel.texts()).toEqual([
       'To decide',
-      'Is the link valid on two devices?',
+      'Request: Is the link valid on two devices?',
       'Type: question',
       'Step: s4',
       '38 min',
@@ -858,15 +858,15 @@ describe('AgentFlowPanel to decide queue', () => {
     const panel = await renderPanel(async () => snapshotReply({ queue }))
 
     const texts = panel.texts()
-    expect(texts.indexOf('Youngest first')).toBeGreaterThan(-1)
-    expect(texts.indexOf('Youngest first')).toBeLessThan(texts.indexOf('Oldest last'))
+    expect(texts.indexOf('Request: Youngest first')).toBeGreaterThan(-1)
+    expect(texts.indexOf('Request: Youngest first')).toBeLessThan(texts.indexOf('Request: Oldest last'))
     await panel.unmount()
   })
 
   it('shows no waiting line for a request with no waiting time', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [queued('r-1', 'No instant')] }))
 
-    expect(panel.texts()).toEqual(['To decide', 'No instant', 'Type: question', 'Step: s4', 'Blocking', '#42', 'Add login', 'No steps yet.'])
+    expect(panel.texts()).toEqual(['To decide', 'Request: No instant', 'Type: question', 'Step: s4', 'Blocking', '#42', 'Add login', 'No steps yet.'])
     await panel.unmount()
   })
 
@@ -884,7 +884,7 @@ describe('AgentFlowPanel to decide queue', () => {
     await empty.unmount()
 
     const panel = await renderPanel(async () => snapshotReply({ queue: [queued('r-1', 'Which table?', waiting)] }))
-    for (const line of ['Which table?', 'Type: question', 'Step: s4', '38 min']) {
+    for (const line of ['Request: Which table?', 'Type: question', 'Step: s4', '38 min']) {
       expect(panel.styleOf(line)).toEqual({ color: '#fff' })
     }
     await panel.unmount()
@@ -904,7 +904,7 @@ describe('AgentFlowPanel to decide queue', () => {
 
     expect(panel.texts()).toEqual([
       'To decide',
-      'Which table?',
+      'Request: Which table?',
       'Type: question',
       'Step: s4',
       '38 min',
@@ -925,18 +925,18 @@ describe('AgentFlowPanel to decide queue', () => {
     const texts = panel.texts()
     expect(texts.slice(0, texts.indexOf('#42'))).toEqual([
       'To decide',
-      'Approve the rollout?',
+      'Request: Approve the rollout?',
       'Type: question',
       'Step: s4',
       '38 min',
       'Blocking',
-      'FYI only',
+      'Request: FYI only',
       'Type: question',
       'Step: s4',
     ])
     expect(panel.styleOf('Blocking')).toEqual({ color: '#08f' })
-    expect(panel.styleOf('Approve the rollout?')).toEqual({ color: '#fff' })
-    expect(panel.styleOf('FYI only')).toEqual({ color: '#fff' })
+    expect(panel.styleOf('Request: Approve the rollout?')).toEqual({ color: '#fff' })
+    expect(panel.styleOf('Request: FYI only')).toEqual({ color: '#fff' })
     await panel.unmount()
   })
 
@@ -944,6 +944,25 @@ describe('AgentFlowPanel to decide queue', () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [{ ...queued('r-1', 'Just a note'), blocking: false }] }))
 
     expect(panel.texts()).not.toContain('Blocking')
+    await panel.unmount()
+  })
+
+  it('lists the queue with the plan error row when plan.json is rejected', async () => {
+    const errors = [{ file: 'plan.json', location: null, field: null, message: 'malformed' }]
+    const queue = [queued('r-1', 'Which table?', waiting)]
+    const panel = await renderPanel(async () => snapshotReply({ issue: null, title: null, steps: [], queue, errors }))
+
+    expect(panel.texts()).toEqual([
+      'To decide',
+      'Request: Which table?',
+      'Type: question',
+      'Step: s4',
+      '38 min',
+      'Blocking',
+      'No steps yet.',
+      'Snapshot errors',
+      'plan.json · malformed',
+    ])
     await panel.unmount()
   })
 })

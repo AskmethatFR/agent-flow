@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { mock } from 'node:test'
 import { act } from 'react-test-renderer'
 import { Given, Then, When } from '@cucumber/cucumber'
@@ -24,11 +22,9 @@ const requestOf = (id: string, type: string, step: string, text: string, at: str
   blocking: true,
 })
 
-const lineText = (line: Line): string => (typeof line === 'string' ? line : JSON.stringify(line))
-
 const raise = (world: QueueWorld, request: Line): void => {
   world.requests = [...(world.requests ?? []), request]
-  writeFileSync(join(world.root, '.agent-flow', 'requests.jsonl'), world.requests.map(lineText).join('\n'))
+  writeRequests(world, world.requests)
 }
 
 // The rows of the "To decide" section: between its heading and the issue line of the plan below it.
@@ -40,8 +36,13 @@ const queueTexts = (world: PanelWorld): string[] => {
   return world.texts.slice(start + 1, end)
 }
 
-// The request texts of the queue, in the order shown: each request raised by id carries the text "Request <id>".
-const requestTexts = (world: PanelWorld): string[] => queueTexts(world).filter((row) => row.startsWith('Request '))
+// The request texts of the queue, in the order shown: the rows labelled "Request: ", label removed.
+// Each request raised by id carries the text "Request <id>"; "Requests not shown: N" and the other rows carry no such label.
+const requestLabel = 'Request: '
+const requestTexts = (world: PanelWorld): string[] =>
+  queueTexts(world)
+    .filter((row) => row.startsWith(requestLabel))
+    .map((row) => row.slice(requestLabel.length))
 
 Given('a plan with step {string} in progress', function (this: QueueWorld, step: string) {
   this.now = new Date('2026-11-02T12:00:00Z')
@@ -85,7 +86,7 @@ When('an answer to {string} is written and the panel polls', async function (thi
 Then(
   'the To decide queue shows {string} with type {string}, step {string} and waiting time {string}',
   function (this: QueueWorld, text: string, type: string, step: string, waiting: string) {
-    assert.deepEqual(queueTexts(this), [text, `Type: ${type}`, `Step: ${step}`, waiting, 'Blocking'], JSON.stringify(this.texts))
+    assert.deepEqual(queueTexts(this), [`Request: ${text}`, `Type: ${type}`, `Step: ${step}`, waiting, 'Blocking'], JSON.stringify(this.texts))
   },
 )
 
@@ -102,8 +103,12 @@ Then('the To decide queue shows the blocking marker {word}', function (this: Que
   assert.equal(queueTexts(this).includes('Blocking'), marker === 'shown', JSON.stringify(this.texts))
 })
 
+const assertQueueShows = (world: PanelWorld, first: string, second: string): void => {
+  assert.deepEqual(requestTexts(world), [`Request ${first}`, `Request ${second}`], JSON.stringify(world.texts))
+}
+
 Then('the To decide queue shows {string} before {string}', function (this: QueueWorld, first: string, second: string) {
-  assert.deepEqual(requestTexts(this), [`Request ${first}`, `Request ${second}`], JSON.stringify(this.texts))
+  assertQueueShows(this, first, second)
 })
 
 Then('the To decide queue shows only {string}', function (this: QueueWorld, id: string) {
@@ -119,7 +124,7 @@ Then('the panel shows the error row {string}', function (this: QueueWorld, row: 
 })
 
 Then('the To decide queue shows {string} and {string}', function (this: QueueWorld, first: string, second: string) {
-  assert.deepEqual(requestTexts(this), [`Request ${first}`, `Request ${second}`], JSON.stringify(this.texts))
+  assertQueueShows(this, first, second)
 })
 
 Then('the To decide queue lists {int} requests', function (this: QueueWorld, count: number) {
