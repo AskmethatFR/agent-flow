@@ -15,7 +15,7 @@ export type AgentEntry = {
     readonly id?: string
     readonly status?: string | null
     readonly pendingPermissions?: unknown
-    readonly attentionReason?: string | null
+    readonly attentionReason?: unknown
   }
   readonly project?: WorktreeBearing['project']
 }

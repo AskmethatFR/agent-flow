@@ -76,13 +76,14 @@ describe('answerRequest', () => {
   })
 
   it('writes through a worktree path that is a link to the real worktree', async () => {
-    const link = join(tmpdir(), `answer-request-link-${process.pid}`)
+    const links = mkdtempSync(join(tmpdir(), 'answer-request-link-'))
+    const link = join(links, 'worktree')
     symlinkSync(root, link)
     try {
       expect(await answerRequest(valid, workspaceOf(link), noAgents)).toEqual({ kind: 'answered' })
       expect(existsSync(responses)).toBe(true)
     } finally {
-      rmSync(link)
+      rmSync(links, { recursive: true, force: true })
     }
   })
 
@@ -133,6 +134,21 @@ describe('answerRequest', () => {
         kind: 'answered',
       })
       expect(sends).toEqual([])
+    })
+
+    // The host value is untrusted: only a non-empty text id reaches agents.ref.
+    it.each([
+      ['a null id', null],
+      ['an empty id', ''],
+      ['a numeric id', 7],
+    ])('sends nothing to an agent the host lists with %s, and the answer stays saved', async (_name, id) => {
+      const sends: Sent[] = []
+
+      expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends, undefined, { id }))).toEqual({
+        kind: 'answered',
+      })
+      expect(sends).toEqual([])
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
     })
 
     it('sends nothing when requests.jsonl is missing, and the answer stays saved', async () => {
@@ -279,13 +295,9 @@ describe('answerRequest', () => {
 
     it.each([
       ['a request without an answer', { workspaceId: 'w1', requestId: 'dev-a-1' }],
-      ['an unknown field', { ...valid, extra: 1 }],
       ['an empty workspace id', { ...valid, workspaceId: '' }],
       ['a workspace id over 256 characters', { ...valid, workspaceId: 'w'.repeat(257) }],
-      ['an answer that is not text', { ...valid, answer: 4 }],
       ['no object at all', 'answer'],
-      ['an id the contract refuses', { ...valid, requestId: 'has space' }],
-      ['an empty answer', { ...valid, answer: '' }],
     ])('for %s', async (_name, request) => {
       expect(await answerRequest(request, workspaceOf(root), noAgents)).toEqual(refused)
     })
@@ -326,6 +338,32 @@ describe('answerRequest', () => {
     })
     expect(touched).toEqual([])
     expect(looked).toEqual([])
+  })
+
+  it('accepts an answer of exactly 64 KiB', async () => {
+    const answer = 'x'.repeat(64 * 1024)
+
+    expect(await answerRequest({ ...valid, answer }, workspaceOf(root), noAgents)).toEqual({ kind: 'answered' })
+    expect(readFileSync(responses, 'utf8')).toBe(`${JSON.stringify({ id: 'dev-a-1', at: answeredAt.toISOString(), answer })}\n`)
+  })
+
+  // The bounds are checked on the input, before the clock is read and the line is built.
+  it.each([
+    ['an answer one character over 64 KiB', { ...valid, answer: 'x'.repeat(64 * 1024 + 1) }],
+    ['an id of 65 characters', { ...valid, requestId: 'a'.repeat(65) }],
+  ])('refuses %s with invalid-answer before the clock is read', async (_name, request) => {
+    let clockReads = 0
+    const clocked = createAnswerRequest({
+      io: fs,
+      now: () => {
+        clockReads += 1
+        return answeredAt
+      },
+    })
+
+    expect(await clocked(request, workspaceOf(root), noAgents)).toEqual({ kind: 'refused', reason: 'invalid-answer' })
+    expect(clockReads).toBe(0)
+    expect(existsSync(responses)).toBe(false)
   })
 
   it('resolves no path when the workspace names no worktree root', async () => {

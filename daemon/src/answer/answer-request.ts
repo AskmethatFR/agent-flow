@@ -29,14 +29,17 @@ export type AnswerRequestDeps = {
   readonly now: () => Date
 }
 
+// The answer cap keeps one answer from filling responses.jsonl to its bound; both caps hold before the line is built.
 const input = z.strictObject({
   workspaceId: z.string().min(1).max(256),
-  requestId: z.string(),
-  answer: z.string(),
+  requestId: z.string().max(64),
+  answer: z.string().max(64 * 1024),
 })
 
 const refused = (reason: Refusal): AnswerReply => ({ kind: 'refused', reason })
 
+// The two host lookups below keep an empty catch: the house `catch { return undefined }` would be an
+// equivalent mutant at the daemon's 100% mutation bar.
 // A host that fails the lookup is as unknown as one that has no such workspace: no reading.
 const readingOf = async (workspaces: WorkspaceSource, workspaceId: string): Promise<WorkspaceReading | null | undefined> => {
   let reading: WorkspaceReading | null | undefined
@@ -63,7 +66,8 @@ const recipientOf = async (
 // for the agent to read on its next wake or poll (docs/technical/paseo/messaging.md, "Consequences").
 const wakeAgent = async (agents: AnswerAgents, io: ReadIo, realWorktree: string, requestId: string): Promise<void> => {
   const agent = await recipientOf(agents, io, realWorktree)
-  if (agent?.id === undefined) return
+  // The host value is untrusted: only a non-empty text id reaches agents.ref.
+  if (agent === undefined || typeof agent.id !== 'string' || agent.id === '') return
   const requests = readAgentFlowFile(io, realWorktree, 'requests.jsonl')
   const wake = typeof requests === 'string' ? wakeOf(requests, requestId, agent) : null
   if (wake === null) return

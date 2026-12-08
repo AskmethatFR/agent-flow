@@ -34,7 +34,7 @@ describe('daemon boundary', () => {
     expect(productionFiles.map((file) => file.path)).toContain('snapshot/get-snapshot.ts')
   })
 
-  it.each(productionFiles)('$path imports only core snapshot and contracts, node and relative modules', ({ text }) => {
+  it.each(productionFiles)('$path imports only core snapshot, contracts and agent-state, zod, node and relative modules', ({ text }) => {
     const imports = ts.preProcessFile(text, true, true).importedFiles.map((file) => file.fileName)
     expect(imports.filter((name) => !allowedImport.test(name))).toEqual([])
   })

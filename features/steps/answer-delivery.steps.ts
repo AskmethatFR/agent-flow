@@ -4,12 +4,9 @@ import * as fs from 'node:fs'
 import {
   existsSync,
   linkSync,
-  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
-  readlinkSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -24,6 +21,7 @@ import { MAX_TEXT_LENGTH, validateRequests } from '@agent-flow/core/contracts'
 import { createAnswerRequest } from '@agent-flow/daemon/answer'
 import type { AnswerAgents, AnswerReply } from '@agent-flow/daemon/answer'
 import type { WorkspaceSource } from '@agent-flow/daemon/snapshot'
+import { snapshotOf } from './snapshot-of'
 
 type AgentEntries = Awaited<ReturnType<AnswerAgents['list']>>['entries']
 
@@ -61,43 +59,25 @@ const workspaceOf = (worktreeRoot: string): WorkspaceSource => ({
 
 const responsesPath = (world: AnswerDeliveryWorld): string => join(world.worktree, '.agent-flow', 'responses.jsonl')
 
-Given(
-  'a worktree whose responses.jsonl is absent',
-  function (this: AnswerDeliveryWorld): void {
-    this.root = realpathSync(mkdtempSync(join(tmpdir(), 'answer-delivery-')))
-    this.worktree = join(this.root, 'watched')
-    mkdirSync(join(this.worktree, '.agent-flow'), { recursive: true })
-    this.responsesBefore = null
-  },
-)
+// A fresh worktree with an .agent-flow folder; responses.jsonl holds `responses`, or is absent for null.
+const createWorktree = (world: AnswerDeliveryWorld, responses: string | null): void => {
+  world.root = realpathSync(mkdtempSync(join(tmpdir(), 'answer-delivery-')))
+  world.worktree = join(world.root, 'watched')
+  mkdirSync(join(world.worktree, '.agent-flow'), { recursive: true })
+  world.responsesBefore = responses
+  if (responses !== null) writeFileSync(responsesPath(world), responses)
+}
 
-Given(
-  'a worktree whose responses.jsonl already has 2 lines',
-  function (this: AnswerDeliveryWorld): void {
-    this.root = realpathSync(mkdtempSync(join(tmpdir(), 'answer-delivery-')))
-    this.worktree = join(this.root, 'watched')
-    mkdirSync(join(this.worktree, '.agent-flow'), { recursive: true })
-    this.responsesBefore = `${earlierLines.join('\n')}\n`
-    writeFileSync(responsesPath(this), this.responsesBefore)
-  },
-)
+Given('a worktree whose responses.jsonl is absent', function (this: AnswerDeliveryWorld): void {
+  createWorktree(this, null)
+})
+
+Given('a worktree whose responses.jsonl already has 2 lines', function (this: AnswerDeliveryWorld): void {
+  createWorktree(this, `${earlierLines.join('\n')}\n`)
+})
 
 const agentFlowOf = (world: AnswerDeliveryWorld): string => join(world.worktree, '.agent-flow')
 const outsideOf = (world: AnswerDeliveryWorld): string => join(world.root, 'outside')
-
-// A FIFO is listed, never read: reading it would block.
-const snapshotOf = (root: string): Map<string, string> => {
-  const entries = new Map<string, string>()
-  for (const relative of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
-    const path = join(root, relative)
-    const stats = lstatSync(path)
-    if (stats.isSymbolicLink()) entries.set(relative, `link:${readlinkSync(path)}`)
-    else if (stats.isDirectory()) entries.set(relative, 'dir')
-    else if (stats.isFIFO()) entries.set(relative, 'fifo')
-    else entries.set(relative, `file:${readFileSync(path, 'utf8')}`)
-  }
-  return entries
-}
 
 const unsafeTargets: Record<string, (world: AnswerDeliveryWorld) => void> = {
   'responses.jsonl is a symlink to an outside file': (world) => {
@@ -278,6 +258,8 @@ const agentsOf = (world: AnswerDeliveryWorld): AnswerAgents => ({
 })
 
 const answerWith = async (world: AnswerDeliveryWorld, request: unknown): Promise<void> => {
+  // Checked here, not in the fake's list: the daemon swallows a failed listing, so a missing Given would pass unseen.
+  assert.ok(world.hostAgents !== undefined, 'a scenario must say which agents the host has')
   const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
   world.before = snapshotOf(world.root)
   world.sends = []
@@ -292,6 +274,7 @@ const malformedRequests: Record<string, unknown> = {
   'an id of 65 characters': { ...validRequest, requestId: 'a'.repeat(65) },
   'an extra key': { ...validRequest, extra: 1 },
   'a non-string answer': { ...validRequest, answer: 4 },
+  'an answer over 64 KiB': { ...validRequest, answer: 'x'.repeat(64 * 1024 + 1) },
 }
 
 When(

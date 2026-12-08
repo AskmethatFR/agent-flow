@@ -24,8 +24,10 @@ const separatorNeeded = (io: AppendIo, fd: number, size: number): boolean => {
   return last[0] !== newline
 }
 
-// True when the line was appended. Every refusal leaves the file as it was, except a write that
-// fails midway, which can leave a partial line (the next append starts on its own line).
+// True when the line was appended. A refusal writes no byte, with two exceptions: a write that fails
+// midway can leave a partial line (the next append starts on its own line), and a folder swapped for a
+// link between the first check and the open can leave an empty responses.jsonl in the link target,
+// since O_CREAT made it before the later checks refuse the write (Node has no openat).
 export const appendResponse = (io: AppendIo, directory: string, path: string, line: string): boolean => {
   let fd: number | undefined
   try {

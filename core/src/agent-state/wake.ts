@@ -14,10 +14,13 @@ const isWaitingOnPermission = ({ pendingPermissions, attentionReason }: WakeReci
   attentionReason === 'permission' ||
   (pendingPermissions != null && !(Array.isArray(pendingPermissions) && pendingPermissions.length === 0))
 
+// The host keys a receipt file by (agent id, message id); an id of dots only (`.`, `..`) could name a folder.
+const isDotsOnly = (id: string): boolean => /^\.+$/.test(id)
+
 // A fixed, content-free wake: the id is inserted only when it is on a schema-valid request line, and the
 // answer never travels in it (docs/technical/paseo/messaging.md, "How a blocked agent waits").
 export const wakeOf = (requestsText: string, id: string, agent: WakeRecipient): Wake | null =>
-  isRequestIdTaken(requestsText, id) && !isWaitingOnPermission(agent)
+  !isDotsOnly(id) && isRequestIdTaken(requestsText, id) && !isWaitingOnPermission(agent)
     ? {
         text: `agent-flow: a response to request ${id} is available; read it from responses.jsonl`,
         options: { activeTurnBehavior: 'steer', messageId: id },

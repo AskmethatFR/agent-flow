@@ -34,6 +34,18 @@ describe('wakeOf', () => {
     expect(wakeOf(requests, 'dev-a-1', {})).toBeNull()
   })
 
+  // The host keys a receipt file by the message id; an id of dots only could name a folder, not a file.
+  it.each([['.'], ['..'], ['...']])('gives no wake for the id %s, made only of dots, on a valid request line', (id) => {
+    const requests = `${requestLine(id)}\n`
+    expect(validateRequests(requests).accepted).toBe(true)
+
+    expect(wakeOf(requests, id, {})).toBeNull()
+  })
+
+  it.each([['a.b'], ['.a'], ['a.']])('wakes for the id %s, which holds a dot and something else', (id) => {
+    expect(wakeOf(`${requestLine(id)}\n`, id, {})?.options.messageId).toBe(id)
+  })
+
   const requests = `${requestLine('dev-a-1')}\n`
 
   it.each([

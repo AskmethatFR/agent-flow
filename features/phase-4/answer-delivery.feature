@@ -66,6 +66,7 @@ Feature: Answer delivery: the answer is written to responses.jsonl, then the wai
       | an id of 65 characters                       |
       | an extra key                                 |
       | a non-string answer                          |
+      | an answer over 64 KiB                        |
 
   @scenario:S5
   Scenario: An idle agent receives the fixed wake, only after the answer is saved
@@ -174,3 +175,13 @@ Feature: Answer delivery: the answer is written to responses.jsonl, then the wai
       | listing                             |
       | a host error                        |
       | a refusal for lack of permission    |
+
+  @scenario:S12
+  Scenario: A request whose id is made only of dots gets no wake, and the answer is saved
+    Given a worktree whose responses.jsonl already has 2 lines
+    And the worktree has the request ".." in requests.jsonl
+    And the host has an idle agent "agent-1" on that worktree
+    When the human answers ".." with "Use option B"
+    Then responses.jsonl holds one new line with the id "..", the clock time and the answer "Use option B"
+    And the reply is "answered"
+    And no send is recorded
