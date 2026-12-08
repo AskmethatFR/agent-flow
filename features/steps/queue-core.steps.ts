@@ -27,8 +27,18 @@ const requestNamed = (world: QueueWorld, id: string): QueuedRequest => {
 }
 
 Given('a request {string} raised at {string}', function (this: QueueWorld, id: string, at: string): void {
-  this.requestsText = requestLine(id, at)
+  this.requestsText = [this.requestsText, requestLine(id, at)].filter((text) => text !== undefined).join('\n')
 })
+
+Then(
+  'the queue lists {string}, {string}, {string} in that order',
+  function (this: QueueWorld, first: string, second: string, third: string): void {
+    assert.deepEqual(
+      this.queue.queue.map(({ id }) => id),
+      [first, second, third],
+    )
+  },
+)
 
 Given('no answers file', function (this: QueueWorld): void {
   this.responses = { unavailable: 'missing' }

@@ -125,16 +125,23 @@ type RawRequest = Omit<QueuedRequest, 'options' | 'waitingTime'> & {
   readonly options?: readonly string[]
 }
 
-// S1 lists every request: the answered ones leave the queue in S4, the order comes in S2.
+// S1 lists every request: the answered ones leave the queue in S4.
+// Oldest first: each instant is parsed once, before the sort, never in the comparator. A request whose
+// instant is not readable sorts last, and Infinity - Infinity is NaN, which Array.sort counts as a tie
+// (file order, the sort being stable).
 export const queueOf = (requests: AgentFlowFile, _responses: AgentFlowFile, now: Date): Queue => {
   if (typeof requests !== 'string') {
     return { queue: [], omittedRequests: 0, errors: unavailableErrors(requestsContract.file, requests) }
   }
   const { records, errors } = readJsonl(requestsContract, requests)
-  const queue = records.map(({ record }): QueuedRequest => {
-    const { at, options, ...request } = record as RawRequest
-    return { ...request, options: options ?? [], waitingTime: waitingTimeOf(at, now) }
-  })
+  const queue = records
+    .map(({ record }) => {
+      const { at, options, ...request } = record as RawRequest
+      const queued: QueuedRequest = { ...request, options: options ?? [], waitingTime: waitingTimeOf(at, now) }
+      return { queued, raisedAt: instantOf(at) ?? Number.POSITIVE_INFINITY }
+    })
+    .sort((a, b) => a.raisedAt - b.raisedAt)
+    .map(({ queued }) => queued)
   return { queue, omittedRequests: 0, errors }
 }
 

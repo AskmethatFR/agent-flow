@@ -11,3 +11,12 @@ Feature: Core queue: the requests waiting for an answer, in order, with their wa
     When the queue is read at "2026-10-22T10:38:00Z"
     Then the queue lists "r-1" with its type, text, step, role, options and blocking
     And the request "r-1" has been waiting "38 min"
+
+  @scenario:S2
+  Scenario: Requests are listed oldest first, ties in file order
+    Given a request "r-a" raised at "2026-10-22T10:20:00Z"
+    And a request "r-b" raised at "2026-10-22T10:05:00Z"
+    And a request "r-c" raised at "2026-10-22T10:20:00Z"
+    And no answers file
+    When the queue is read at "2026-10-22T10:38:00Z"
+    Then the queue lists "r-b", "r-a", "r-c" in that order

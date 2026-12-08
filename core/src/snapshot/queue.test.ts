@@ -64,6 +64,77 @@ describe('queueOf', () => {
     expect(queue[0]?.waitingTime).toEqual({ milliseconds: 0, label: '< 1 min' })
   })
 
+  const requestsOf = (...lines: string[]): string => lines.join('\n')
+  const idsOf = (requests: string): string[] => queueOf(requests, noAnswers, now).queue.map(({ id }) => id)
+
+  it('lists the oldest request first, ties in file order', () => {
+    const requests = requestsOf(
+      requestLine({ id: 'r-a', at: '2026-10-22T10:20:00Z' }),
+      requestLine({ id: 'r-b', at: '2026-10-22T10:05:00Z' }),
+      requestLine({ id: 'r-c', at: '2026-10-22T10:20:00Z' }),
+    )
+
+    expect(idsOf(requests)).toEqual(['r-b', 'r-a', 'r-c'])
+  })
+
+  it('orders by instant, not by the text of the instant', () => {
+    const requests = requestsOf(
+      requestLine({ id: 'r-a', at: '2026-10-22T10:20:00Z' }),
+      requestLine({ id: 'r-b', at: '2026-10-22T12:05:00+03:00' }),
+    )
+
+    expect(idsOf(requests)).toEqual(['r-b', 'r-a'])
+  })
+
+  it('lists a request whose instant is not readable after the others, in file order', () => {
+    const requests = requestsOf(
+      requestLine({ id: 'r-a', at: 'yesterday' }),
+      requestLine({ id: 'r-b', at: '2026-10-22T10:20:00Z' }),
+      requestLine({ id: 'r-c', at: 'last week' }),
+    )
+
+    expect(idsOf(requests)).toEqual(['r-b', 'r-a', 'r-c'])
+  })
+
+  const shortInstant = '2026-10-22T10:00:00Z'
+  const adversarialInstant = `${'a'.repeat(450_000)}Z`
+
+  const manyRequestsAfter = (bigInstant: string, textPadding: string): string =>
+    requestsOf(
+      requestLine({ id: 'big', at: bigInstant, text: `Which table?${textPadding}` }),
+      ...Array.from({ length: 3000 }, (_, index) => requestLine({ id: `r-${index}`, at: '2026-10-22T10:01:00Z' })),
+    )
+
+  const millisecondsToRead = (requests: string): number => {
+    const began = performance.now()
+    queueOf(requests, noAnswers, now)
+    return performance.now() - began
+  }
+
+  it(
+    'costs no more than a same-size file with a short instant when a request has a huge one and many follow',
+    { timeout: 20_000 },
+    () => {
+      const adversarial = manyRequestsAfter(adversarialInstant, '')
+      const baseline = manyRequestsAfter(shortInstant, 'a'.repeat(adversarialInstant.length - shortInstant.length))
+      expect(adversarial.length).toBe(baseline.length)
+      expect(adversarial.length).toBeLessThan(1_048_576)
+      millisecondsToRead(baseline)
+      millisecondsToRead(adversarial)
+      let quickestAdversarial = Infinity
+      let quickestBaseline = Infinity
+      for (let round = 0; round < 3; round += 1) {
+        quickestAdversarial = Math.min(quickestAdversarial, millisecondsToRead(adversarial))
+        quickestBaseline = Math.min(quickestBaseline, millisecondsToRead(baseline))
+      }
+      expect(quickestAdversarial).toBeLessThan(quickestBaseline * 5)
+      const { queue, errors } = queueOf(adversarial, noAnswers, now)
+      expect(errors).toEqual([])
+      expect(queue).toHaveLength(3001)
+      expect(queue.at(-1)).toMatchObject({ id: 'big', waitingTime: null })
+    },
+  )
+
   it('lists nothing and no error when the requests file is missing', () => {
     expect(queueOf({ unavailable: 'missing' }, noAnswers, now)).toEqual({ queue: [], omittedRequests: 0, errors: [] })
   })
