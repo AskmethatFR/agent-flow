@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, linkSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Given, Then } from '@cucumber/cucumber'
+import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
 import type { QueuedRequest, Snapshot } from '@agent-flow/core/snapshot'
 
 type QueueRpcWorld = {
@@ -82,3 +83,31 @@ Then(
     )
   },
 )
+
+const requestsObstacles: Record<string, (world: QueueRpcWorld) => void> = {
+  'a directory': (world) => mkdirSync(agentFlowFileOf(world, 'requests.jsonl')),
+  'a symlink to a file outside the worktree': (world) => {
+    const outside = join(world.worktree, '..', 'outside-requests.jsonl')
+    writeFileSync(outside, requestLine('r-1', '2026-11-01T09:22:00Z'))
+    symlinkSync(outside, agentFlowFileOf(world, 'requests.jsonl'))
+  },
+  'a hard link': (world) => {
+    const original = join(world.worktree, 'original-requests.jsonl')
+    writeFileSync(original, requestLine('r-1', '2026-11-01T09:22:00Z'))
+    linkSync(original, agentFlowFileOf(world, 'requests.jsonl'))
+  },
+  'one byte over the bound': (world) => writeFileSync(agentFlowFileOf(world, 'requests.jsonl'), 'a'.repeat(MAX_TEXT_LENGTH + 1)),
+}
+
+Given(
+  /^the requests file of that worktree is (a directory|a symlink to a file outside the worktree|a hard link|one byte over the bound)$/,
+  function (this: QueueRpcWorld, state: string): void {
+    const obstacle = requestsObstacles[state]
+    assert.ok(obstacle !== undefined, state)
+    obstacle(this)
+  },
+)
+
+Then('the snapshot queue is empty', function (this: QueueRpcWorld): void {
+  assert.deepEqual(this.snapshot.queue, [])
+})

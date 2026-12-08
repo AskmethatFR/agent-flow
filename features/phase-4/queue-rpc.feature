@@ -40,3 +40,19 @@ Feature: The polled snapshot carries the requests waiting for an answer
     When the panel asks for the snapshot of that worktree without agents
     Then the snapshot queue lists only "r-1"
     And the snapshot has exactly one error labelled "plan.json"
+
+  @scenario:S4
+  Scenario Outline: A requests file that cannot be used is refused and the queue stays empty
+    Given a worktree has the step "dev-a" in progress
+    And the requests file of that worktree is <state>
+    When the panel asks for the snapshot of that worktree without agents
+    Then the plan steps of the snapshot are intact
+    And the snapshot queue is empty
+    And the snapshot has the single error "requests.jsonl" saying "<message>"
+
+    Examples:
+      | state                                    | message                    |
+      | a directory                              | cannot be read             |
+      | a symlink to a file outside the worktree | cannot be read             |
+      | a hard link                              | cannot be read             |
+      | one byte over the bound                  | exceeds 1048576 characters |
