@@ -25,7 +25,7 @@ Feature: Capture: verified facts are kept in a sixth contract file
 
     Examples: Stryker
       | agentType | command                                                       | outcome | run                                 | tool    | fact                        |
-      | qa        | npx stryker run --mutate core/src/snapshot/mutation-report.ts | passing | 47 mutants detected and 1 surviving | stryker | 47 detected and 1 surviving |
+      | qa        | npx stryker run --mutate core/src/snapshot/mutation-report.ts | failing | 47 mutants detected and 1 surviving | stryker | 47 detected and 1 surviving |
 
   @scenario:S2
   Scenario: Two vitest runs leave two facts, in run order

@@ -488,12 +488,7 @@ Then(
     total: number,
     failedSuites: number,
   ): void {
-    const lines = readFileSync(factsPathOf(this), 'utf8').split('\n')
-    assert.equal(lines.length, 2, 'one line ending with a newline')
-    assert.equal(lines[1], '')
-    const { at, ...rest } = JSON.parse(lines[0] as string)
-    assert.match(at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
-    assert.deepEqual(rest, {
+    assert.deepEqual(onlyLineOf(this), {
       tool: 'vitest',
       step,
       attachment,

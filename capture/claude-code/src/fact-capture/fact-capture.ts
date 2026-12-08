@@ -65,10 +65,22 @@ const leadingRole = (command: unknown): { statedRole: string | undefined; rest: 
   return match === null ? { statedRole: undefined, rest: command } : { statedRole: match[1], rest: (command as string).slice(match[0].length) }
 }
 
-const registeredTools: readonly string[] = ['vitest', 'cucumber-js', 'stryker']
+type Tool = ObservedRun['tool']
+
+const registeredTools: readonly Tool[] = ['vitest', 'cucumber-js', 'stryker']
+
+// One start per tool the command mentions (QA-F3 on #131): a command that runs two tools blocks the
+// runs of both. The first refusal stops the marking.
+const markStarts = (home: string, worktree: string, run: string, tools: readonly Tool[], at: Date): ValidationResult => {
+  for (const tool of tools) {
+    const marked = markStart(home, worktree, run, tool, at)
+    if (!marked.accepted) return marked
+  }
+  return { accepted: true }
+}
 
 // The tool is the one whose closed grammar the whole command matches, never a name the event gives.
-const toolOf = (command: unknown): ObservedRun['tool'] | undefined => {
+const toolOf = (command: unknown): Tool | undefined => {
   if (isVitestCommand(command)) return 'vitest'
   if (isCucumberCommand(command)) return 'cucumber-js'
   return isStrykerCommand(command) ? 'stryker' : undefined
@@ -90,12 +102,12 @@ export function captureFact(
   // cucumber-js or stryker is a run of the registry, in its grammar or not, so a run that cannot leave
   // a fact still blocks the others. Its end is marked at every PostToolUse or PostToolUseFailure, an
   // interrupted one included, but a run moved to the background has not ended.
-  const registered =
-    typeof run === 'string' && typeof command === 'string' && registeredTools.some((name) => command.includes(name))
+  const mentioned = typeof command === 'string' ? registeredTools.filter((name) => command.includes(name)) : []
+  const registered = typeof run === 'string' && mentioned.length > 0 ? run : undefined
   const event = field(payload, 'hook_event_name')
-  if (registered && event === 'PreToolUse') return markStart(home, projectDir, run, now())
-  if (registered && (event === 'PostToolUse' || event === 'PostToolUseFailure') && !isBackgrounded(payload)) {
-    const marked = markEnd(home, projectDir, run, now())
+  if (registered !== undefined && event === 'PreToolUse') return markStarts(home, projectDir, registered, mentioned, now())
+  if (registered !== undefined && (event === 'PostToolUse' || event === 'PostToolUseFailure') && !isBackgrounded(payload)) {
+    const marked = markEnd(home, projectDir, registered, now())
     if (!marked.accepted) return marked
   }
   const { statedRole, rest } = leadingRole(command)
@@ -107,7 +119,7 @@ export function captureFact(
   // A run is the one its PreToolUse started: with no string tool_use_id there is no start to find,
   // and a string one that was never started is refused by the registry.
   if (typeof run !== 'string') return undefined
-  const overlap = overlapOf(home, projectDir, run, now())
+  const overlap = overlapOf(home, projectDir, run, tool, now())
   if (overlap !== undefined) return overlap
   return appendFact(
     projectDir,

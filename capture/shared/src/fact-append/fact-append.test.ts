@@ -507,6 +507,13 @@ describe('appendFact of cucumber-js and Stryker runs', () => {
   const cucumberPath = 'reports/cucumber/cucumber.json'
   const strykerPath = 'reports/mutation/mutation.json'
 
+  // DL-F1 on #131: Stryker's json reporter is off by default and the grammar refuses --reporters, so
+  // the repo's own config must turn it on, or a real run never writes the report read here.
+  it('reads a report the repo Stryker config writes: its reporters include json', () => {
+    const config = JSON.parse(readFileSync(new URL('../../../../stryker.config.json', import.meta.url), 'utf8'))
+    expect(config.reporters).toContain('json')
+  })
+
   it.each<[Tool, string, string, object]>([
     ['cucumber-js', cucumberPath, cucumberReport(2, 3), { passed: 2, total: 3, failedSuites: 0 }],
     ['stryker', strykerPath, strykerReport(47, 1), { detected: 47, surviving: 1 }],
