@@ -6,7 +6,7 @@ status: "current"
 updated: "2026-11-08"
 relations:
   depends-on: ["decisions-jsonl-schema", "capture-events"]
-  related: ["host-adapter-boundary", "snapshot-decisions", "workspace-layout-core-boundary"]
+  related: ["host-adapter-boundary", "snapshot-decisions", "workspace-layout-core-boundary", "request-capture"]
 answers:
   - "Where do the agent rules live, and how is one rule kept identical across Claude Code and OpenCode?"
   - "How does each runtime load an agent rule?"
@@ -20,6 +20,7 @@ decided_in:
   - "#16"
   - "#79"
   - "#83"
+  - "#175"
 ---
 
 # Agent rules: one runtime-neutral source, per-runtime shims
@@ -36,7 +37,7 @@ The capture spike showed that no runtime event names the role on a plan-item eve
 | Concern | Decision | Rationale |
 |---|---|---|
 | Location | Top-level `rules/`. One runtime-neutral source per rule, `rules/<rule>.md`. Per-runtime shims sit under `rules/<runtime>/`. Shims hold pointers and thin launchers, never decisions: a shim only points at a source or at code under `capture/<runtime>/src`, and any check it runs lives there. `rules/` is not a workspace package. | One source, so the runtimes match by construction. A shim is the smallest thing a runtime or a shell can load natively. Logic in a shim would escape the Stryker gate, which mutates only `capture/<runtime>/src/**/*.ts`. |
-| Claude Code loading | `rules/claude-code/CLAUDE.md` holds a single `@../decision-logging.md` memory import. | This is the native CLAUDE.md import, so no hook or plugin code is needed. |
+| Claude Code loading | `rules/claude-code/CLAUDE.md` holds one `@../<rule>.md` memory import for every rule under `rules/`. | This is the native CLAUDE.md import, so no hook or plugin code is needed. |
 | OpenCode loading | `rules/opencode/opencode.json` holds an `instructions` entry `{env:AGENT_FLOW_HOME}/rules/<rule>.md` and a `plugins` entry for the rule guard. The operator starts OpenCode through the launcher `rules/opencode/agent-flow-opencode`, by its real path. | `instructions` is OpenCode's include mechanism. AGENTS.md does not follow file references. |
 | `AGENT_FLOW_HOME` check on OpenCode | `{env:AGENT_FLOW_HOME}` fails open, so the check runs at two points that share one predicate (`namesCheckout`). The launcher runs it before OpenCode starts: on refusal it prints one stderr line naming the variable, never its value, and exits non-zero without starting OpenCode. On acceptance it `exec`s `opencode` with the arguments unchanged. The rule guard runs it again inside the session and ends the session on refusal. | The launcher makes the refusal visible on the console; the guard's line only shows under `--print-logs`. One predicate means the two points cannot accept different values. |
 | Launcher trust | The launcher finds `tsx`, `tsconfig.json` and its check from its own physical directory, never from `AGENT_FLOW_HOME` or the working directory, and passes that `tsconfig.json` explicitly. Any non-zero status from the check, including a missing `tsx`, stops it before `opencode` runs. | `AGENT_FLOW_HOME` is untrusted until checked, and the working directory is the target project. Failing closed covers a broken install as well as a wrong value. |
@@ -69,9 +70,9 @@ The capture spike showed that no runtime event names the role on a plan-item eve
 - **MUST**: the launcher and the rule guard decide on `AGENT_FLOW_HOME` through the same predicate.
 - **MUST NOT**: a shim under `rules/` holds a decision. A check a shim needs is TypeScript under `capture/<runtime>/src`, inside the Stryker globs.
 - **MUST**: the agent's text reaches a command only as quoted-heredoc data. The template's own fields (`at`) come after the agent body.
-- **MUST NOT**: a rule tells an agent to set `step` or `at`, or to write any `.agent-flow/` file other than through the #35 command.
+- **MUST NOT**: a rule tells an agent to set `step` or `at`, or to write any `.agent-flow/` file other than through its own checked command (the #35 command for `decisions.jsonl`, `agent-flow-request` for `requests.jsonl`, see [[request-capture]]).
 - **MUST NOT**: rename a role id once it has been written to `decisions.jsonl`.
-- **Out of scope**: installing the shims into a real project (CLAUDE.md import line, OpenCode config merge, Bash allow rules, seeding `plan.json`), and `question`, `deviation` and `step_event` lines. These are #17 and later phases.
+- **Out of scope**: installing the shims into a real project (CLAUDE.md import line, OpenCode config merge, Bash allow rules, seeding `plan.json`), and `deviation` and `step_event` lines. These are #17 and later phases. Blocking questions are built: they go through the second rule `rules/blocking-requests.md` ([[request-capture]], #175), not through a `question` decision line.
 
 ## Open questions / Gaps
 

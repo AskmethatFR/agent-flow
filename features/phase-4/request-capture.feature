@@ -113,3 +113,19 @@ Feature: Request capture: a role appends one blocking request line and ends its 
     Then exactly one process exits 0 and every other exits 1 with the error "must be unique" on field "id" of "requests.jsonl"
     And the requests.jsonl has 3 lines
     And the .agent-flow folder holds only plan.json and requests.jsonl
+
+  @scenario:S11
+  Scenario: The rule's command, filled with hostile text and run in sh or bash, appends one blocking request in both runtimes
+    Given a Claude Code worktree and an OpenCode v2 worktree, each with step "s1" in progress for "dev-a"
+    And both shims reach rules/blocking-requests.md
+    When the agent fills the rule's command with hostile text and runs it in each runtime
+    Then each requests.jsonl holds one valid line per run, each with blocking true and a clock time
+    And the text of each line is what the agent wrote
+    And the canary was never created
+
+  @scenario:S12
+  Scenario: The rule tells the agent to end its turn on exit 0 and holds no polling
+    Given both shims reach rules/blocking-requests.md
+    Then the rule tells the agent to end its turn when the command exits 0
+    And the rule tells the agent to state the blocker in its final message when a refusal cannot be fixed
+    And the rule contains none of "sleep", "while", "until", "watch", "tail -f", "wait"

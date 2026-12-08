@@ -9,6 +9,7 @@ links:
   - "real-issue-run"
   - "verified-facts"
   - "queue-core"
+  - "request-capture"
 answers:
   - "Which roles log decisions, in which runtimes, and what does each logged line carry?"
   - "Which data contracts under .agent-flow/ are frozen and validated?"
@@ -32,6 +33,7 @@ answers:
   - "What does the OpenCode launcher do when AGENT_FLOW_HOME does not name this checkout?"
   - "What does each snapshot step carry as facts, and what does a fact's origin, source and label mean?"
   - "What CI fact does the snapshot give for the head commit, when is it passed, failed or pending, and why is it on no step?"
+  - "How does a role raise a blocking request, what is refused, and what does the role do after the command succeeds?"
   - "Which requests are in the To decide queue, in which order, and what happens when requests.jsonl or responses.jsonl is missing or unusable?"
 decided_in:
   - "#21"
@@ -49,6 +51,7 @@ decided_in:
   - "#109"
   - "#114"
   - "#176"
+  - "#175"
 ---
 
 # Feature catalog
@@ -204,6 +207,25 @@ that cannot be used adds an error, never a fact, and never removes another fact.
 
 Acceptance: `ci-fact` S1-S6 (`features/phase-3/ci-fact.feature`); the technical
 decision is in [[verified-facts]].
+
+### Capability: a role raises a blocking request and stops
+
+A role that cannot go on without a human answer appends one blocking request to
+`requests.jsonl` with one command, then ends its turn. It never waits for the
+answer. The same rule serves Claude Code and OpenCode.
+
+| Situation | Behaviour | Outcome |
+|---|---|---|
+| A valid request | One line is appended with the step in progress for the role, `blocking` true and the time. | Earlier lines stay byte for byte. |
+| The agent's text holds quotes, a newline, a shell expansion or a forged `blocking` or time | The text stays text; the command stamps `blocking` true and the time last. | One valid line, nothing executed. |
+| A request that fails the frozen contract | Refused with the error of its line. | Nothing is written. |
+| A step that is not the one in progress, or no step in progress | Refused. | Nothing is written; the role does not invent a step. |
+| An id already in the file | Refused as not unique, even when several writers race. | Exactly one line is kept; the role picks another id and retries once. |
+| A target outside `.agent-flow/` or over the size bound | Refused whole. | Nothing is written. |
+| The command exits 0 | The role ends its turn. | No loop, no sleep, no check for an answer. |
+
+Acceptance: `request-capture` S1-S12 (`features/phase-4/request-capture.feature`);
+the technical decision is in [[request-capture]].
 
 ### Capability: the To decide queue in core
 

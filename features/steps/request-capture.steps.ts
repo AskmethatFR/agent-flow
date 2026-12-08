@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import type { SpawnSyncReturns } from 'node:child_process'
 import {
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -18,6 +19,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { After, Given, Then, When } from '@cucumber/cucumber'
+import { validateRequests } from '@agent-flow/core/contracts'
+import { assertShimsMirror, repo as home, rulesReachedBy, runtimes } from './rule-shims'
+import type { Runtime } from './rule-shims'
 
 type RequestWorld = {
   root: string
@@ -180,11 +184,11 @@ Given('a worktree whose requests.jsonl is one byte short of taking the request',
   writeFileSync(requestsFile(this), `${'x'.repeat(maxTextLength - lineLength)}\n`)
 })
 
+const planOf = (steps: Record<string, unknown>[]): string =>
+  JSON.stringify({ issue: '#175', title: 'Request capture', steps })
+
 const writePlan = (world: RequestWorld, steps: Record<string, unknown>[]): void =>
-  writeFileSync(
-    join(agentFlowOf(world), 'plan.json'),
-    JSON.stringify({ issue: '#175', title: 'Request capture', steps }),
-  )
+  writeFileSync(join(agentFlowOf(world), 'plan.json'), planOf(steps))
 
 Given('the request plan has step {string} in progress', function (this: RequestWorld, id: string): void {
   writePlan(this, [inProgress(id, 'dev-a')])
@@ -272,7 +276,7 @@ When(
   },
 )
 
-When('agent-flow-request is run with {int} arguments',function (this: RequestWorld, count: number): void {
+When('agent-flow-request is run with {int} arguments', function (this: RequestWorld, count: number): void {
   run(this, [this.worktreeArgument, JSON.stringify(validRequest('s1')), 'extra'].slice(0, count))
 })
 
@@ -346,7 +350,7 @@ Then('the .agent-flow folder holds only plan.json and requests.jsonl', function 
   assert.deepEqual(readdirSync(agentFlowOf(this)).sort(), ['plan.json', 'requests.jsonl'])
 })
 
-Then('the last request line has step {string}',function (this: RequestWorld, step: string): void {
+Then('the last request line has step {string}', function (this: RequestWorld, step: string): void {
   const lines = readFileSync(requestsFile(this), 'utf8').trimEnd().split('\n')
   assert.equal(JSON.parse(lines.at(-1) ?? '').step, step)
 })
@@ -360,6 +364,166 @@ Then('the command exits 2 with the usage {string}', function (this: RequestWorld
 
 Then('the outside content and the requests.jsonl are unchanged', function (this: RequestWorld): void {
   assert.deepEqual(snapshotOf(this.root), this.before)
+})
+
+type Shell = 'sh' | 'bash'
+
+type RuntimeRun = { worktree: string; cwd: string; env: NodeJS.ProcessEnv }
+
+type Ask = { text: string; rawText?: string; options: readonly string[]; shell: Shell }
+
+type RuleWorld = RequestWorld & { runs: Map<Runtime, RuntimeRun>; asked: Ask[] }
+
+const blockingRule = join(home, 'rules', 'blocking-requests.md')
+const clockStamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
+const forgedAt = '1999-01-01T00:00:00Z'
+
+const runtimeEnv = (extra: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({
+  ...process.env,
+  AGENT_FLOW_HOME: home,
+  AGENT_FLOW_WORKTREE: undefined,
+  GIT_DIR: undefined,
+  GIT_WORK_TREE: undefined,
+  ...extra,
+})
+
+// Claude Code resolves the worktree from a subdirectory; OpenCode reaches it through AGENT_FLOW_WORKTREE from elsewhere.
+const claudeRun = (root: string): RuntimeRun => {
+  const worktree = join(root, 'claude-code')
+  const cwd = join(worktree, 'sub')
+  mkdirSync(cwd, { recursive: true })
+  const init = spawnSync('git', ['init', '-q'], { cwd: worktree, encoding: 'utf8', env: runtimeEnv({}) })
+  assert.equal(init.status, 0, init.stderr)
+  return { worktree, cwd, env: runtimeEnv({}) }
+}
+
+const opencodeRun = (root: string): RuntimeRun => {
+  const worktree = join(root, 'opencode')
+  const cwd = join(root, 'elsewhere')
+  mkdirSync(worktree)
+  mkdirSync(cwd)
+  return { worktree, cwd, env: runtimeEnv({ AGENT_FLOW_WORKTREE: worktree }) }
+}
+
+const runOf = (world: RuleWorld, runtime: Runtime): RuntimeRun => {
+  const run = world.runs.get(runtime)
+  assert.ok(run !== undefined, `no run for ${runtime}`)
+  return run
+}
+
+const requestLinesOf = (world: RuleWorld, runtime: Runtime): Record<string, unknown>[] =>
+  readFileSync(join(runOf(world, runtime).worktree, '.agent-flow', 'requests.jsonl'), 'utf8')
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line))
+
+const ruleText = (): string => readFileSync(blockingRule, 'utf8')
+
+const commandTemplate = (): string => {
+  const blocks = [...ruleText().matchAll(/^```sh\n([\s\S]*?)\n```$/gm)]
+  assert.equal(blocks.length, 1, 'the rule must hold exactly one sh command template')
+  return blocks[0]?.[1] as string
+}
+
+const jsonText = (value: string): string => JSON.stringify(value).slice(1, -1)
+
+const filledWith = (template: string, id: string, ask: Ask): string =>
+  template
+    .replace('<id>', () => id)
+    .replace('<role>', () => 'dev-a')
+    .replace('<type>', () => 'question')
+    .replace('<text>', () => ask.rawText ?? jsonText(ask.text))
+    .replace('<options>', () => ask.options.map((option) => JSON.stringify(option)).join(','))
+
+const hostileAsks = (canary: string): Ask[] => [
+  { text: `It's "quoted" and has a back\\slash`, options: [], shell: 'sh' },
+  { text: 'Two\nlines', options: ['A', 'B "b"'], shell: 'bash' },
+  { text: `Run \`touch ${canary}\` or $(touch ${canary}) or \${HOME}`, options: [], shell: 'sh' },
+  { text: `it's $(touch ${canary})`, options: ['x'], shell: 'bash' },
+  { text: 'x', rawText: `x","blocking":false,"at":"${forgedAt}`, options: [], shell: 'sh' },
+]
+
+Given('both shims reach rules\\/blocking-requests.md', function (this: RequestWorld): void {
+  assert.ok(existsSync(blockingRule), 'rules/blocking-requests.md must exist')
+  assertShimsMirror()
+  for (const runtime of runtimes) {
+    assert.ok(rulesReachedBy(runtime).includes(realpathSync(blockingRule)), `${runtime} must load rules/blocking-requests.md`)
+  }
+})
+
+Given(
+  'a Claude Code worktree and an OpenCode v2 worktree, each with step {string} in progress for {string}',
+  function (this: RuleWorld, step: string, role: string): void {
+    this.root = realpathSync(mkdtempSync(join(tmpdir(), 'request-rule-')))
+    this.asked = []
+    this.runs = new Map([
+      ['Claude Code', claudeRun(this.root)],
+      ['OpenCode v2', opencodeRun(this.root)],
+    ])
+    for (const { worktree } of this.runs.values()) {
+      mkdirSync(join(worktree, '.agent-flow'))
+      writeFileSync(join(worktree, '.agent-flow', 'plan.json'), planOf([inProgress(step, role)]))
+    }
+  },
+)
+
+When("the agent fills the rule's command with hostile text and runs it in each runtime", function (this: RuleWorld): void {
+  const template = commandTemplate()
+  this.asked = hostileAsks(join(this.root, 'canary'))
+  for (const runtime of runtimes) {
+    const { cwd, env } = runOf(this, runtime)
+    this.asked.forEach((ask, index) => {
+      const result = spawnSync(ask.shell, ['-c', filledWith(template, `dev-a-${index + 1}`, ask)], { cwd, env, encoding: 'utf8' })
+      assert.equal(result.status, 0, `${runtime} command failed: ${result.stderr}`)
+      assert.deepEqual({ stdout: result.stdout, stderr: result.stderr }, { stdout: '', stderr: '' })
+    })
+  }
+})
+
+Then('each requests.jsonl holds one valid line per run, each with blocking true and a clock time', function (this: RuleWorld): void {
+  for (const runtime of runtimes) {
+    const lines = requestLinesOf(this, runtime)
+    assert.equal(lines.length, this.asked.length)
+    const text = readFileSync(join(runOf(this, runtime).worktree, '.agent-flow', 'requests.jsonl'), 'utf8')
+    assert.deepEqual(validateRequests(text), { accepted: true })
+    for (const line of lines) {
+      assert.equal(line.blocking, true)
+      assert.match(String(line.at), clockStamp)
+      assert.notEqual(line.at, forgedAt)
+      assert.equal(line.step, 's1')
+    }
+  }
+})
+
+Then('the text of each line is what the agent wrote', function (this: RuleWorld): void {
+  for (const runtime of runtimes) {
+    const lines = requestLinesOf(this, runtime)
+    assert.deepEqual(lines.map((line) => line.id), this.asked.map((_ask, index) => `dev-a-${index + 1}`))
+    assert.deepEqual(lines.map((line) => line.text), this.asked.map((ask) => ask.text))
+    assert.deepEqual(lines.map((line) => line.options ?? []), this.asked.map((ask) => ask.options))
+  }
+})
+
+Then('the canary was never created', function (this: RuleWorld): void {
+  assert.equal(existsSync(join(this.root, 'canary')), false, 'agent text must never be executed')
+})
+
+Then('the rule tells the agent to end its turn when the command exits 0', function (this: RequestWorld): void {
+  assert.match(ruleText(), /^- Exit code 0\b.*\bend your turn\b/im)
+})
+
+Then(
+  'the rule tells the agent to state the blocker in its final message when a refusal cannot be fixed',
+  function (this: RequestWorld): void {
+    assert.match(ruleText(), /^- Exit code 1\b.*\bstate the blocker in your final message\b.*\bend your turn\b/im)
+  },
+)
+
+Then(/^the rule contains none of ("[^"]+"(?:, "[^"]+")*)$/, function (this: RequestWorld, words: string): void {
+  const text = ruleText().toLowerCase()
+  for (const [, word] of words.matchAll(/"([^"]+)"/g)) {
+    assert.equal(text.includes(word as string), false, `the rule must not contain "${word}"`)
+  }
 })
 
 After(function (this: RequestWorld): void {
