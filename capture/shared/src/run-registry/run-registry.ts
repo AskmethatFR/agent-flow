@@ -6,13 +6,20 @@ import { confineAgentFlow, readContractFile, refusalFor } from '../shared/confin
 import type { Rejected } from '../shared/confinement'
 import { hostStateFolder } from '../shared/host-state'
 
-// A start or an end of one vitest run, by its tool_use_id, the instant in epoch milliseconds.
-export type RunMark = { readonly run: string; readonly start: number } | { readonly run: string; readonly end: number }
+export type Tool = 'vitest' | 'cucumber-js' | 'stryker'
+
+const tools: readonly unknown[] = ['vitest', 'cucumber-js', 'stryker']
+
+// A start of one run of a tool or an end of one run, by its tool_use_id, the instant in epoch
+// milliseconds. A command that mentions several tools has one start per tool.
+export type RunMark =
+  | { readonly run: string; readonly tool: Tool; readonly start: number }
+  | { readonly run: string; readonly end: number }
 
 const registryFile = 'runs.jsonl'
 const refuse = refusalFor(registryFile)
 
-const startLine = (run: string, at: Date): string => JSON.stringify({ run, tool: 'vitest', start: at.toISOString() })
+const startLine = (run: string, tool: Tool, at: Date): string => JSON.stringify({ run, tool, start: at.toISOString() })
 const endLine = (run: string, at: Date): string => JSON.stringify({ run, end: at.toISOString() })
 
 const timeOf = (marks: readonly RunMark[], run: string, key: 'start' | 'end'): number | undefined => {
@@ -20,15 +27,16 @@ const timeOf = (marks: readonly RunMark[], run: string, key: 'start' | 'end'): n
   return mark === undefined ? undefined : Reflect.get(mark, key)
 }
 
-// Overlap (docs/technical/decisions/verified-facts.md S17): another run of the worktree overlaps this
-// one when it started no later than this end and has no end, or ended no earlier than this start. A
-// start with no end blocks, whatever the reason the end never came (ruling 2026-11-29). A run with
+// Overlap (docs/technical/decisions/verified-facts.md S17): another run of the same tool in the
+// worktree overlaps this one when it started no later than this end and has no end, or ended no
+// earlier than this start. Only a run of the same tool writes the same report path (QA-F3 on #131).
+// A start with no end blocks, whatever the reason the end never came (ruling 2026-11-29). A run with
 // no start of its own overlaps nothing here: overlapOf refuses it before this is asked.
-export const overlapsAnother = (marks: readonly RunMark[], run: string, end: number): boolean => {
+export const overlapsAnother = (marks: readonly RunMark[], run: string, tool: Tool, end: number): boolean => {
   const start = timeOf(marks, run, 'start')
   if (start === undefined) return false
   return marks.some((mark) => {
-    if (mark.run === run || !('start' in mark) || mark.start > end) return false
+    if (mark.run === run || !('start' in mark) || mark.tool !== tool || mark.start > end) return false
     const otherEnd = timeOf(marks, mark.run, 'end')
     return otherEnd === undefined || otherEnd >= start
   })
@@ -37,10 +45,10 @@ export const overlapsAnother = (marks: readonly RunMark[], run: string, end: num
 // A line is read back only when it is, byte for byte, a line this registry writes.
 const markOf = (line: string): RunMark | undefined => {
   try {
-    const { run, start, end } = JSON.parse(line)
+    const { run, tool, start, end } = JSON.parse(line)
     const at = new Date(start ?? end)
     if (typeof run !== 'string') return undefined
-    if (line === startLine(run, at)) return { run, start: at.getTime() }
+    if (tools.includes(tool) && line === startLine(run, tool, at)) return { run, tool, start: at.getTime() }
     if (line === endLine(run, at)) return { run, end: at.getTime() }
   } catch {}
   return undefined
@@ -55,9 +63,9 @@ const marksOf = (text: string): RunMark[] | undefined => {
 }
 
 type Registry = {
-  readonly markStart: (home: string, worktree: string, run: string, at: Date) => ValidationResult
+  readonly markStart: (home: string, worktree: string, run: string, tool: Tool, at: Date) => ValidationResult
   readonly markEnd: (home: string, worktree: string, run: string, at: Date) => ValidationResult
-  readonly overlapOf: (home: string, worktree: string, run: string, end: Date) => Rejected | undefined
+  readonly overlapOf: (home: string, worktree: string, run: string, tool: Tool, end: Date) => Rejected | undefined
 }
 
 // The registry exists only for a worktree whose .agent-flow is a real directory; its folder is the
@@ -75,9 +83,9 @@ export function createRunRegistry(io: AppendIo): Registry {
     return appendLine(io, folder, join(folder, registryFile), line, refuse)
   }
   return {
-    markStart: (home, worktree, run, at) => append(home, worktree, startLine(run, at)),
+    markStart: (home, worktree, run, tool, at) => append(home, worktree, startLine(run, tool, at)),
     markEnd: (home, worktree, run, at) => append(home, worktree, endLine(run, at)),
-    overlapOf: (home, worktree, run, end) => {
+    overlapOf: (home, worktree, run, tool, end) => {
       const folder = registryOf(home, worktree)
       if (typeof folder !== 'string') return folder
       const file = readContractFile(io, join(folder, registryFile), refuse)
@@ -86,7 +94,7 @@ export function createRunRegistry(io: AppendIo): Registry {
       if (marks === undefined) return refuse('holds a line that is not a run mark')
       if (timeOf(marks, run, 'start') === undefined) return refuse('has no start for this run')
       if (marks.filter((mark) => mark.run === run && 'end' in mark).length > 1) return refuse('has already ended')
-      return overlapsAnother(marks, run, end.getTime()) ? refuse('overlaps another vitest run') : undefined
+      return overlapsAnother(marks, run, tool, end.getTime()) ? refuse(`overlaps another ${tool} run`) : undefined
     },
   }
 }

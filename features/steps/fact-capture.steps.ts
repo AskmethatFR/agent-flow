@@ -275,6 +275,114 @@ When(
   },
 )
 
+// #131: cucumber-js and Stryker write their JSON reports at their own fixed paths.
+const reportPaths: Record<string, string> = {
+  'cucumber-js': 'reports/cucumber/cucumber.json',
+  stryker: 'reports/mutation/mutation.json',
+}
+
+const writeToolReport = (world: FactCaptureWorld, tool: string, text: string): void => {
+  const path = reportPaths[tool]
+  assert.ok(path, `unknown tool ${tool}`)
+  mkdirSync(join(world.worktree, path, '..'), { recursive: true })
+  writeFileSync(join(world.worktree, path), text)
+}
+
+// A cucumber-js JSON report: a scenario passes when each of its steps passed.
+const cucumberReport = (passed: number, total: number): string => {
+  const scenario = (status: string) => ({ name: 'a scenario', steps: [{ name: 'a step', result: { status } }] })
+  const elements = Array.from({ length: total }, (_, index) => scenario(index < passed ? 'passed' : 'failed'))
+  return JSON.stringify([{ uri: 'features/a.feature', elements }])
+}
+
+// A Stryker mutation-testing-elements report: Killed mutants are detected, Survived ones surviving.
+const strykerReport = (detected: number, surviving: number): string => {
+  const mutant = (status: string, index: number) => ({ id: String(index), mutatorName: 'BooleanLiteral', replacement: 'false', status })
+  const statuses = [...Array<string>(detected).fill('Killed'), ...Array<string>(surviving).fill('Survived')]
+  return JSON.stringify({
+    schemaVersion: '1.0',
+    thresholds: { high: 80, low: 60 },
+    files: { 'core/src/a.ts': { language: 'typescript', source: '', mutants: statuses.map(mutant) } },
+  })
+}
+
+When(
+  'a subagent of type {string} runs {string} and it ends {word}, {int} of {int} scenarios passed',
+  function (this: FactCaptureWorld, agentType: string, command: string, outcome: string, passed: number, total: number): void {
+    writeToolReport(this, 'cucumber-js', cucumberReport(passed, total))
+    spawnHook(this, agentType, command, outcome, freshRunDuration)
+  },
+)
+
+When(
+  'a subagent of type {string} runs {string} and it ends {word}, {int} mutants detected and {int} surviving',
+  function (this: FactCaptureWorld, agentType: string, command: string, outcome: string, detected: number, surviving: number): void {
+    writeToolReport(this, 'stryker', strykerReport(detected, surviving))
+    spawnHook(this, agentType, command, outcome, freshRunDuration)
+  },
+)
+
+// S11: a report that would be read whole if it were in the bound, padded with trailing spaces (still
+// valid JSON) to the given length, so only its size can refuse it.
+const reportsInTheBound: Record<string, string> = {
+  'cucumber-js': cucumberReport(3, 3),
+  stryker: strykerReport(47, 1),
+}
+
+When(
+  'a subagent of type {string} runs {string} and it ends {word}, its {word} report {int} characters long',
+  function (this: FactCaptureWorld, agentType: string, command: string, outcome: string, tool: string, size: number): void {
+    const report = reportsInTheBound[tool]
+    assert.ok(report, `unknown tool ${tool}`)
+    writeToolReport(this, tool, report.padEnd(size, ' '))
+    spawnHook(this, agentType, command, outcome, freshRunDuration)
+  },
+)
+
+// The only line of verified-facts.jsonl, without its instant, once its instant is checked.
+const onlyLineOf = (world: FactCaptureWorld): Record<string, unknown> => {
+  assert.equal(existsSync(factsPathOf(world)), true, 'verified-facts.jsonl holds the line')
+  const lines = readFileSync(factsPathOf(world), 'utf8').split('\n')
+  assert.equal(lines.length, 2, 'one line ending with a newline')
+  assert.equal(lines[1], '')
+  const { at, ...rest } = JSON.parse(lines[0] as string)
+  assert.match(at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+  return rest
+}
+
+Then(
+  'verified-facts.jsonl holds one {word} line on step {string}, attachment {word}, role {word}, roleFrom {word}, with {int} passed of {int} and {int} failed suites',
+  function (
+    this: FactCaptureWorld,
+    tool: string,
+    step: string,
+    attachment: string,
+    role: string,
+    roleFrom: string,
+    passed: number,
+    total: number,
+    failedSuites: number,
+  ): void {
+    assert.deepEqual(onlyLineOf(this), { tool, step, attachment, role: nullable(role), roleFrom: nullable(roleFrom), passed, total, failedSuites })
+  },
+)
+
+Then(
+  'verified-facts.jsonl holds one {word} line on step {string}, attachment {word}, role {word}, roleFrom {word}, with {int} detected and {int} surviving',
+  function (
+    this: FactCaptureWorld,
+    tool: string,
+    step: string,
+    attachment: string,
+    role: string,
+    roleFrom: string,
+    detected: number,
+    surviving: number,
+  ): void {
+    assert.deepEqual(onlyLineOf(this), { tool, step, attachment, role: nullable(role), roleFrom: nullable(roleFrom), detected, surviving })
+  },
+)
+
 // A red vitest report as the reporter writes it: each failed assertion carries its failure messages.
 const reportFailureText = 'AssertionError: expected 1 to be 2 at /home/runner/work/report-marker/path.test.ts:7'
 
@@ -380,12 +488,7 @@ Then(
     total: number,
     failedSuites: number,
   ): void {
-    const lines = readFileSync(factsPathOf(this), 'utf8').split('\n')
-    assert.equal(lines.length, 2, 'one line ending with a newline')
-    assert.equal(lines[1], '')
-    const { at, ...rest } = JSON.parse(lines[0] as string)
-    assert.match(at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
-    assert.deepEqual(rest, {
+    assert.deepEqual(onlyLineOf(this), {
       tool: 'vitest',
       step,
       attachment,
