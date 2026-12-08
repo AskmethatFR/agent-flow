@@ -148,3 +148,20 @@ Still open: the plugin's `PLUGIN_ROOT` resolves to the working tree
 (`agentic-skills/claude`), not the `.claude/plugins/cache` copy, so a fix applied
 to the cache has no effect. Confirm the path before editing, and re-check the live
 file after switching branches — a `git switch` in that repo reverts a hot edit.
+
+## 2026-12-08 — Node 25 comes first on PATH, cucumber-js refuses it, and the hook does not record `mise exec` runs (observed on #131)
+
+The default `node` on the lane's PATH is mise's Node 25.9.0
+(`~/.local/share/mise/installs/node/25/bin` comes before the shims), and
+`@cucumber/cucumber` 13.3.0 accepts only `22 || 24 || >=26`. On Node 25, `npx
+cucumber-js` exits 1 before it loads a single feature, and a plain `npx vitest
+run` is red only because `features/support/bdd-runner.test.ts` spawns `npm run
+bdd`. The runs that do pass, `mise exec node@24 -- npx vitest run` and `mise exec
+node@24 -- npx cucumber-js`, never reach the TDD log: the run hook does not
+recognise a command that starts with `mise exec`. So the red of the plain run
+stayed unpaired and the stop gate refused the lane (`tdd-log: unpaired red
+runs`). Workaround in use on #131: a literal PATH prefix the hook does record,
+`PATH=<mise node 24 bin>:/usr/bin:/bin npx vitest run`. Fix: pin the repo's
+Node (a `.mise.toml` or `.node-version` to 24, matching `engines` and
+cucumber-js), or have the run hook read the command after a `mise exec <tool>
+--` prefix as it reads a leading assignment.

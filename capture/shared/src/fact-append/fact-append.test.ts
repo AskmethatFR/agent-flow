@@ -25,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
 import { createFactAppender } from './fact-append'
 import { appendFact as appendFactOf } from './index'
+import type { ObservedRun } from './index'
 
 const realIo = { openSync, readSync, writeSync, closeSync, fstatSync, lstatSync }
 
@@ -34,8 +35,10 @@ const realIo = { openSync, readSync, writeSync, closeSync, fstatSync, lstatSync 
 const durationMs = 60_000
 let at: string
 
-const appendFact = (worktree: string, run: { agentType: unknown; statedRole?: unknown; at: string; durationMs?: number }) =>
-  appendFactOf(worktree, { durationMs, ...run }, home)
+type Tool = ObservedRun['tool']
+
+const appendFact = (worktree: string, run: { agentType: unknown; statedRole?: unknown; at: string; durationMs?: number; tool?: Tool }) =>
+  appendFactOf(worktree, { durationMs, tool: 'vitest', ...run }, home)
 
 const stepOf = (id: string, role: string, status: string) => ({
   id,
@@ -275,7 +278,7 @@ describe('appendFact', () => {
         return (realIo.lstatSync as (path: string, ...rest: never[]) => unknown)(path, ...rest)
       }) as typeof lstatSync,
     })
-    expect(failing(worktree, { agentType: 'qa', at, durationMs }, home)).toMatchObject({
+    expect(failing(worktree, { agentType: 'qa', tool: 'vitest', at, durationMs }, home)).toMatchObject({
       accepted: false,
       errors: [{ file: 'reports/vitest/vitest.json', message: 'reports cannot be read' }],
     })
@@ -300,7 +303,7 @@ describe('appendFact', () => {
         return (realIo.openSync as (path: string, ...rest: never[]) => number)(path, ...rest)
       }) as typeof openSync,
     })
-    expect(swapping(worktree, { agentType: 'qa', at, durationMs }, home)).toMatchObject({
+    expect(swapping(worktree, { agentType: 'qa', tool: 'vitest', at, durationMs }, home)).toMatchObject({
       accepted: false,
       errors: [{ file: 'reports/vitest/vitest.json', message: 'reports/vitest must be a real directory' }],
     })
@@ -323,7 +326,7 @@ describe('appendFact', () => {
         return count
       }) as typeof readSync,
     })
-    expect(moving(worktree, { agentType: 'qa', at, durationMs }, home)).toMatchObject({
+    expect(moving(worktree, { agentType: 'qa', tool: 'vitest', at, durationMs }, home)).toMatchObject({
       accepted: false,
       errors: [{ file: 'reports/vitest/vitest.json', message: 'reports/vitest cannot be read' }],
     })
@@ -383,7 +386,7 @@ describe('appendFact', () => {
         return path.endsWith('vitest.json') ? aroundOpen(path, open) : open()
       }) as typeof openSync,
     })
-    expect(swapping(worktree, { agentType: 'qa', at, durationMs }, home)).toEqual({
+    expect(swapping(worktree, { agentType: 'qa', tool: 'vitest', at, durationMs }, home)).toEqual({
       accepted: false,
       errors: [{ file: 'reports/vitest/vitest.json', location: null, field: null, message: 'was replaced once read' }],
     })
@@ -401,7 +404,7 @@ describe('appendFact', () => {
         return path === report ? Object.assign(stats, { dev: stats.dev + 1 }) : stats
       }) as typeof lstatSync,
     })
-    expect(otherDevice(worktree, { agentType: 'qa', at, durationMs }, home)).toMatchObject({
+    expect(otherDevice(worktree, { agentType: 'qa', tool: 'vitest', at, durationMs }, home)).toMatchObject({
       accepted: false,
       errors: [{ file: 'reports/vitest/vitest.json', message: 'was replaced once read' }],
     })
@@ -480,6 +483,119 @@ describe('appendFact', () => {
     ],
   ])('writes nothing when %s', (_label, arrange, expected) => {
     expect(appendFact(arrange(), { agentType: 'qa', at })).toMatchObject(expected)
+    expect(existsSync(factsPath)).toBe(false)
+  })
+})
+
+// #131: a cucumber-js or Stryker run is read from its own fixed report path, under the same rules.
+describe('appendFact of cucumber-js and Stryker runs', () => {
+  const cucumberReport = (passed: number, total: number): string => {
+    const scenario = (status: string) => ({ steps: [{ result: { status } }] })
+    return JSON.stringify([{ elements: Array.from({ length: total }, (_, index) => scenario(index < passed ? 'passed' : 'failed')) }])
+  }
+
+  const strykerReport = (detected: number, surviving: number): string => {
+    const statuses = [...Array<string>(detected).fill('Killed'), ...Array<string>(surviving).fill('Survived')]
+    return JSON.stringify({ schemaVersion: '1.0', files: { 'a.ts': { mutants: statuses.map((status) => ({ status })) } } })
+  }
+
+  const writeReport = (path: string, text: string): void => {
+    mkdirSync(dirname(join(worktree, path)), { recursive: true })
+    writeFileSync(join(worktree, path), text)
+  }
+
+  const cucumberPath = 'reports/cucumber/cucumber.json'
+  const strykerPath = 'reports/mutation/mutation.json'
+
+  it.each<[Tool, string, string, object]>([
+    ['cucumber-js', cucumberPath, cucumberReport(2, 3), { passed: 2, total: 3, failedSuites: 0 }],
+    ['stryker', strykerPath, strykerReport(47, 1), { detected: 47, surviving: 1 }],
+  ])('appends the counts of the %s report read at %s', (tool, path, text, counts) => {
+    writeReport(path, text)
+    expect(appendFact(worktree, { agentType: 'qa', tool, at })).toEqual({ accepted: true })
+    expect(readFileSync(factsPath, 'utf8')).toBe(
+      `${JSON.stringify({ at, tool, step: '2', attachment: 'role', role: 'qa', roleFrom: 'host', ...counts })}\n`,
+    )
+  })
+
+  const refusedBy = (file: string, message: string) => ({ accepted: false, errors: [{ file, location: null, field: null, message }] })
+
+  it.each<[string, Tool, string, string, string]>([
+    ['a vitest report at the cucumber-js path', 'cucumber-js', cucumberPath, vitestReport(5, 4, 1), 'is not a cucumber-js JSON report'],
+    ['a Stryker report with no mutant to score', 'stryker', strykerPath, strykerReport(0, 0), 'has no mutant to score'],
+    ['a cucumber-js report one character past the bound', 'cucumber-js', cucumberPath, cucumberReport(2, 3).padEnd(MAX_TEXT_LENGTH + 1), `exceeds ${MAX_TEXT_LENGTH} characters`],
+    ['a Stryker report one character past the bound', 'stryker', strykerPath, strykerReport(47, 1).padEnd(MAX_TEXT_LENGTH + 1), `exceeds ${MAX_TEXT_LENGTH} characters`],
+    ['a Stryker report at 279.7% of the bound', 'stryker', strykerPath, strykerReport(47, 1).padEnd(2_932_594), `exceeds ${MAX_TEXT_LENGTH} characters`],
+  ])('writes nothing for %s', (_label, tool, path, text, message) => {
+    writeReport(path, text)
+    expect(appendFact(worktree, { agentType: 'qa', tool, at })).toEqual(refusedBy(path, message))
+    expect(existsSync(factsPath)).toBe(false)
+  })
+
+  it.each<[Tool, string, string]>([
+    ['cucumber-js', cucumberPath, cucumberReport(2, 3)],
+    ['stryker', strykerPath, strykerReport(47, 1)],
+  ])('reads a %s report of exactly MAX_TEXT_LENGTH characters', (tool, path, text) => {
+    writeReport(path, text.padEnd(MAX_TEXT_LENGTH))
+    expect(appendFact(worktree, { agentType: 'qa', tool, at })).toEqual({ accepted: true })
+  })
+
+  it.each<[Tool, string, string]>([
+    ['cucumber-js', cucumberPath, 'reports/cucumber'],
+    ['stryker', strykerPath, 'reports/mutation'],
+  ])('refuses the %s report folder as a link and reads nothing through it', (tool, path, folder) => {
+    const outside = join(root, 'outside')
+    mkdirSync(outside)
+    writeFileSync(join(outside, path.split('/').at(-1) as string), tool === 'stryker' ? strykerReport(1, 0) : cucumberReport(1, 1))
+    symlinkSync(outside, join(worktree, folder))
+    expect(appendFact(worktree, { agentType: 'qa', tool, at })).toEqual(refusedBy(path, `${folder} must be a real directory`))
+    expect(existsSync(factsPath)).toBe(false)
+  })
+
+  // TOCTOU: the tool's own folder, not reports/vitest, is resolved again once its report is open.
+  it.each<[Tool, string, string]>([
+    ['cucumber-js', cucumberPath, 'reports/cucumber'],
+    ['stryker', strykerPath, 'reports/mutation'],
+  ])('refuses a %s report read after its folder was swapped for a link once checked', (tool, path, folder) => {
+    writeReport(path, tool === 'stryker' ? strykerReport(47, 1) : cucumberReport(2, 3))
+    const outside = join(root, 'outside')
+    mkdirSync(outside)
+    writeFileSync(join(outside, path.split('/').at(-1) as string), tool === 'stryker' ? strykerReport(1, 0) : cucumberReport(1, 1))
+    const swapping = createFactAppender({
+      ...realIo,
+      openSync: ((file: string, ...rest: never[]) => {
+        if (file === join(worktree, path)) {
+          renameSync(join(worktree, folder), join(root, 'moved'))
+          symlinkSync(outside, join(worktree, folder))
+        }
+        return (realIo.openSync as (file: string, ...rest: never[]) => number)(file, ...rest)
+      }) as typeof openSync,
+    })
+    expect(swapping(worktree, { agentType: 'qa', tool, at, durationMs }, home)).toEqual(refusedBy(path, `${folder} must be a real directory`))
+    expect(existsSync(factsPath)).toBe(false)
+  })
+
+  it.each<[Tool, string, string]>([
+    ['cucumber-js', cucumberPath, 'reports/cucumber'],
+    ['stryker', strykerPath, 'reports/mutation'],
+  ])('refuses a %s report whose folder is gone once read', (tool, path, folder) => {
+    writeReport(path, tool === 'stryker' ? strykerReport(47, 1) : cucumberReport(2, 3))
+    // plan.json is read first: the folder goes only once the report itself is open.
+    let reportOpened = false
+    const moving = createFactAppender({
+      ...realIo,
+      openSync: ((file: string, ...rest: never[]) => {
+        reportOpened ||= file === join(worktree, path)
+        return (realIo.openSync as (file: string, ...rest: never[]) => number)(file, ...rest)
+      }) as typeof openSync,
+      readSync: ((fd: number, ...rest: never[]) => {
+        const count = (realIo.readSync as (fd: number, ...rest: never[]) => number)(fd, ...rest)
+        if (!reportOpened) return count
+        if (existsSync(join(worktree, folder))) renameSync(join(worktree, folder), join(root, 'moved'))
+        return count
+      }) as typeof readSync,
+    })
+    expect(moving(worktree, { agentType: 'qa', tool, at, durationMs }, home)).toMatchObject(refusedBy(path, `${folder} cannot be read`))
     expect(existsSync(factsPath)).toBe(false)
   })
 })
@@ -573,7 +689,7 @@ describe('appendFact host record', () => {
   })
 
   it('keeps the worktree line and refuses when the home cannot be resolved', () => {
-    expect(appendFactOf(worktree, { agentType: 'qa', at, durationMs }, join(root, 'missing-home'))).toEqual(
+    expect(appendFactOf(worktree, { agentType: 'qa', tool: 'vitest', at, durationMs }, join(root, 'missing-home'))).toEqual(
       recordRefusal('home cannot be resolved'),
     )
     expect(readFileSync(factsPath, 'utf8')).toContain('"tool":"vitest"')

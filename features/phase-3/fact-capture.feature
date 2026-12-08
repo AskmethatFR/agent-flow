@@ -5,17 +5,27 @@ Feature: Capture: verified facts are kept in a sixth contract file
   Every tool run the capture host observes leaves one line in `.agent-flow/verified-facts.jsonl`, so a fact outlives the run. The file is a frozen contract file like the five before it: the contract check accepts it and still refuses any other name.
 
   @scenario:S1
-  Scenario Outline: A qa subagent's vitest run leaves one fact on its step
+  Scenario Outline: A qa subagent's tool run leaves one fact on its step
     Given a plan whose step "1" is in progress for the role qa
-    When a subagent of type "<agentType>" runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends <outcome>, <passed> of <total> tests passed
-    Then verified-facts.jsonl holds one line on step "1", attachment role, role qa, roleFrom host, with <passed> passed of <total> and <failedSuites> failed suites
+    When a subagent of type "<agentType>" runs "<command>" and it ends <outcome>, <run>
+    Then verified-facts.jsonl holds one <tool> line on step "1", attachment role, role qa, roleFrom host, with <fact>
     And the whole verified-facts.jsonl passes the contract check
 
-    Examples:
-      | agentType        | outcome | passed | total | failedSuites |
-      | qa               | passing | 3      | 3     | 0            |
-      | qa               | failing | 2      | 3     | 1            |
-      | agentic-team:qa  | passing | 3      | 3     | 0            |
+    Examples: vitest
+      | agentType       | command                                                                | outcome | run                 | tool   | fact                              |
+      | qa              | npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json | passing | 3 of 3 tests passed | vitest | 3 passed of 3 and 0 failed suites |
+      | qa              | npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json | failing | 2 of 3 tests passed | vitest | 2 passed of 3 and 1 failed suites |
+      | agentic-team:qa | npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json | passing | 3 of 3 tests passed | vitest | 3 passed of 3 and 0 failed suites |
+
+    Examples: cucumber-js
+      | agentType       | command                                                                                   | outcome | run                     | tool        | fact                              |
+      | qa              | npx cucumber-js --format json:reports/cucumber/cucumber.json                              | passing | 3 of 3 scenarios passed | cucumber-js | 3 passed of 3 and 0 failed suites |
+      | qa              | npx cucumber-js --format json:reports/cucumber/cucumber.json                              | failing | 2 of 3 scenarios passed | cucumber-js | 2 passed of 3 and 0 failed suites |
+      | agentic-team:qa | cucumber-js features/phase-3 --tags @smoke --format json:reports/cucumber/cucumber.json | passing | 3 of 3 scenarios passed | cucumber-js | 3 passed of 3 and 0 failed suites |
+
+    Examples: Stryker
+      | agentType | command                                                       | outcome | run                                 | tool    | fact                        |
+      | qa        | npx stryker run --mutate core/src/snapshot/mutation-report.ts | passing | 47 mutants detected and 1 surviving | stryker | 47 detected and 1 surviving |
 
   @scenario:S2
   Scenario: Two vitest runs leave two facts, in run order
@@ -117,6 +127,17 @@ Feature: Capture: verified facts are kept in a sixth contract file
       | key             |
       | failureMessages |
       | error_message   |
+
+  @scenario:S11
+  Scenario Outline: An over-bound report yields no fact
+    Given a plan whose step "1" is in progress for the role qa
+    When a subagent of type "qa" runs "<command>" and it ends passing, its <tool> report <size> characters long
+    Then verified-facts.jsonl holds no line
+
+    Examples:
+      | case                                                                   | command                                                      | tool        | size    |
+      | a cucumber-js report one character past the bound                      | npx cucumber-js --format json:reports/cucumber/cucumber.json | cucumber-js | 1048577 |
+      | a Stryker report the size of a whole-repo run, 279.7% of the bound     | npx stryker run --mutate core/src/snapshot/snapshot.ts       | stryker     | 2932594 |
 
   @scenario:S12
   Scenario Outline: A role the agent states is recorded and marked agent-supplied, unless the host gave one

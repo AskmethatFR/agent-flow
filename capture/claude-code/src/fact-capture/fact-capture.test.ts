@@ -113,6 +113,40 @@ describe('captureFact', () => {
     expect(JSON.parse(readFileSync(factsPath, 'utf8'))).toMatchObject({ step: '7', passed: 8, total: 9 })
   })
 
+  // #131: a cucumber-js or Stryker command of its grammar leaves the fact of its own report.
+  it.each<[string, string, string, string, Record<string, unknown>]>([
+    [
+      'cucumber-js',
+      'npx cucumber-js features --format json:reports/cucumber/cucumber.json',
+      'reports/cucumber/cucumber.json',
+      JSON.stringify([{ elements: [{ steps: [{ result: { status: 'passed' } }] }, { steps: [{ result: { status: 'failed' } }] }] }]),
+      { passed: 1, total: 2, failedSuites: 0 },
+    ],
+    [
+      'stryker',
+      'npx stryker run --mutate core/src/a.ts',
+      'reports/mutation/mutation.json',
+      JSON.stringify({ schemaVersion: '1.0', files: { 'a.ts': { mutants: [{ status: 'Killed' }, { status: 'NoCoverage' }] } } }),
+      { detected: 1, surviving: 1 },
+    ],
+  ])('appends one %s fact for a run of its grammar', (tool, command, path, report, counts) => {
+    mkdirSync(join(worktree, path, '..'), { recursive: true })
+    writeFileSync(join(worktree, path), report)
+    expect(captureFact(passing({ tool_input: { command } }), worktree, now)).toEqual({ accepted: true })
+    expect(readFileSync(factsPath, 'utf8')).toBe(
+      `${JSON.stringify({ at: end.toISOString(), tool, step: '7', attachment: 'role', role: 'qa', roleFrom: 'host', ...counts })}\n`,
+    )
+  })
+
+  it.each([
+    ['a whole-repo Stryker run', 'npx stryker run'],
+    ['the mutation npm script', 'npm run mutation -- --mutate core/src/a.ts'],
+    ['a cucumber-js run with no JSON format', 'npx cucumber-js features'],
+  ])('writes nothing for %s', (_label, command) => {
+    expect(captureFact(passing({ tool_input: { command } }), worktree, now)).toBeUndefined()
+    expect(existsSync(factsPath)).toBe(false)
+  })
+
   it('records a leading AGENT_FLOW_ROLE as an agent-supplied role when the event carries no agent type', () => {
     const command = `AGENT_FLOW_ROLE=dev-a ${literal}`
     expect(captureFact(passing({ agent_type: undefined, tool_input: { command } }), worktree, now)).toEqual({ accepted: true })
@@ -354,6 +388,16 @@ describe('captureFact with the run registry', () => {
     const command = 'vitest --watch'
     expect(captureFact(starting('toolu_01', { tool_input: { command } }), worktree, now)).toEqual({ accepted: true })
     expect(readFileSync(registry(), 'utf8')).toBe(`${startLine('toolu_01', now)}\n`)
+  })
+
+  // #131: a cucumber-js or Stryker run is a run of the registry too, in its grammar or not.
+  it.each([
+    ['cucumber-js', 'npx cucumber-js --profile ci'],
+    ['stryker', 'npx stryker run'],
+  ])('marks the start and the end of any Bash command that mentions %s', (_label, command) => {
+    captureFact(starting('toolu_01', { tool_input: { command } }), worktree, at(-60_000))
+    captureFact(ending('toolu_01', { tool_input: { command } }), worktree, now)
+    expect(readFileSync(registry(), 'utf8')).toBe(`${startLine('toolu_01', at(-60_000))}\n${endLine('toolu_01', now)}\n`)
   })
 
   it.each<[string, string]>([

@@ -9,14 +9,14 @@ const outputFile = '--outputFile=reports/vitest/vitest.json'
 // A project name never starts with a dash, so `--project=--config` is not a project.
 const project = /^--project=[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/
 
-// Two dots anywhere refuse a path filter, `a..b` included: no filter needs them.
+// Two dots anywhere refuse a path filter, `a..b` included: no filter needs them. Shared with the
+// cucumber-js and Stryker grammars.
 const pathFilter = /^[A-Za-z0-9_][A-Za-z0-9_./-]{0,255}$/
 
+export const isPathFilter = (token: string): boolean => pathFilter.test(token) && !token.includes('..')
+
 const production = (token: string): boolean =>
-  token === reporter ||
-  token === outputFile ||
-  project.test(token) ||
-  (pathFilter.test(token) && !token.includes('..'))
+  token === reporter || token === outputFile || project.test(token) || isPathFilter(token)
 
 const once = (tokens: readonly string[], flag: string): boolean => tokens.filter((token) => token === flag).length === 1
 

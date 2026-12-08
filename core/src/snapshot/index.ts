@@ -6,6 +6,7 @@ export {
   factEntriesOf,
 } from './snapshot'
 export { readTestReport } from './test-report'
+export { readMutationReport } from './mutation-report'
 export type {
   AgentFlowFile,
   AgentStatusUnavailable,

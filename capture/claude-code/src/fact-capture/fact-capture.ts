@@ -4,6 +4,9 @@ import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
 import type { ValidationResult } from '@agent-flow/core/contracts'
 import { appendFact } from '@agent-flow/capture-shared/fact-append'
 import { markEnd, markStart, overlapOf } from '@agent-flow/capture-shared/run-registry'
+import type { ObservedRun } from '@agent-flow/capture-shared/fact-append'
+import { isCucumberCommand } from './cucumber-command'
+import { isStrykerCommand } from './stryker-command'
 import { isVitestCommand } from './vitest-command'
 
 const asObject = (value: unknown): object => (typeof value === 'object' && value !== null ? value : {})
@@ -62,6 +65,15 @@ const leadingRole = (command: unknown): { statedRole: string | undefined; rest: 
   return match === null ? { statedRole: undefined, rest: command } : { statedRole: match[1], rest: (command as string).slice(match[0].length) }
 }
 
+const registeredTools: readonly string[] = ['vitest', 'cucumber-js', 'stryker']
+
+// The tool is the one whose closed grammar the whole command matches, never a name the event gives.
+const toolOf = (command: unknown): ObservedRun['tool'] | undefined => {
+  if (isVitestCommand(command)) return 'vitest'
+  if (isCucumberCommand(command)) return 'cucumber-js'
+  return isStrykerCommand(command) ? 'stryker' : undefined
+}
+
 // home is the folder under which the capture host keeps its state (os.homedir() in the hook).
 export function captureFact(
   input: string,
@@ -74,11 +86,12 @@ export function captureFact(
   if (field(payload, 'tool_name') !== 'Bash') return undefined
   const command = field(asObject(field(payload, 'tool_input')), 'command')
   const run = field(payload, 'tool_use_id')
-  // Overlap (docs/technical/decisions/verified-facts.md S17): any Bash command that mentions vitest
-  // is a run of the registry, in the grammar or not, so a run that cannot leave a fact still blocks
-  // the others. Its end is marked at every PostToolUse or PostToolUseFailure, an interrupted one
-  // included, but a run moved to the background has not ended.
-  const registered = typeof run === 'string' && typeof command === 'string' && command.includes('vitest')
+  // Overlap (docs/technical/decisions/verified-facts.md S17): any Bash command that mentions vitest,
+  // cucumber-js or stryker is a run of the registry, in its grammar or not, so a run that cannot leave
+  // a fact still blocks the others. Its end is marked at every PostToolUse or PostToolUseFailure, an
+  // interrupted one included, but a run moved to the background has not ended.
+  const registered =
+    typeof run === 'string' && typeof command === 'string' && registeredTools.some((name) => command.includes(name))
   const event = field(payload, 'hook_event_name')
   if (registered && event === 'PreToolUse') return markStart(home, projectDir, run, now())
   if (registered && (event === 'PostToolUse' || event === 'PostToolUseFailure') && !isBackgrounded(payload)) {
@@ -86,7 +99,8 @@ export function captureFact(
     if (!marked.accepted) return marked
   }
   const { statedRole, rest } = leadingRole(command)
-  if (!endedRun(payload) || !isVitestCommand(rest)) return undefined
+  const tool = toolOf(rest)
+  if (!endedRun(payload) || tool === undefined) return undefined
   if (isElsewhere(field(payload, 'cwd'), projectDir)) return undefined
   const durationMs = field(payload, 'duration_ms')
   if (!isDuration(durationMs)) return undefined
@@ -97,7 +111,7 @@ export function captureFact(
   if (overlap !== undefined) return overlap
   return appendFact(
     projectDir,
-    { agentType: field(payload, 'agent_type'), statedRole, at: now().toISOString(), durationMs },
+    { agentType: field(payload, 'agent_type'), statedRole, tool, at: now().toISOString(), durationMs },
     home,
   )
 }
