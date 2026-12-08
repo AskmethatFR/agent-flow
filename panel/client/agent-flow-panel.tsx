@@ -17,7 +17,11 @@ const Body = ({ state, theme }: { state: PanelState; theme: PluginWorkspacePanel
   if (state.kind === 'reply' && state.reply.kind === 'snapshot') {
     return (
       <>
-        <QueueList queue={state.reply.snapshot.queue} textColor={theme.colors.foreground} />
+        <QueueList
+          queue={state.reply.snapshot.queue}
+          omittedRequests={state.reply.snapshot.omittedRequests}
+          textColor={theme.colors.foreground}
+        />
         <PlanRail
           snapshot={state.reply.snapshot}
           textColor={theme.colors.foreground}

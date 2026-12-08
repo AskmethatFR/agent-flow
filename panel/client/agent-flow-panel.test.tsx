@@ -888,6 +888,33 @@ describe('AgentFlowPanel to decide queue', () => {
     }
     await panel.unmount()
   })
+
+  it('shows no not-shown line when the snapshot omits no request', async () => {
+    const panel = await renderPanel(async () => snapshotReply({ queue: [queued('r-1', 'Which table?', waiting)], omittedRequests: 0 }))
+
+    expect(panel.texts().some((text) => text.startsWith('Requests not shown'))).toBe(false)
+    await panel.unmount()
+  })
+
+  it('shows the omitted count after the rows, in the foreground colour', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({ steps: [], queue: [queued('r-1', 'Which table?', waiting)], omittedRequests: 3 }),
+    )
+
+    expect(panel.texts()).toEqual([
+      'To decide',
+      'Which table?',
+      'Type: question',
+      'Step: s4',
+      '38 min',
+      'Requests not shown: 3',
+      '#42',
+      'Add login',
+      'No steps yet.',
+    ])
+    expect(panel.styleOf('Requests not shown: 3')).toEqual({ color: '#fff' })
+    await panel.unmount()
+  })
 })
 
 describe('AgentFlowPanel current agent', () => {

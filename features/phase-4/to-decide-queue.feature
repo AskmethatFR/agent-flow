@@ -25,5 +25,14 @@ Feature: The panel lists the requests waiting for an answer
     And a pending request "r-1" raised at 10:20
     And a pending request "r-2" raised at 10:30
     And I have opened the panel
+    Then the To decide queue shows "r-1" and "r-2"
     When an answer to "r-1" is written and the panel polls
     Then the To decide queue shows only "r-2"
+
+  @scenario:S4
+  Scenario: More requests than the queue carries say how many are not shown
+    Given a plan with step "s4" in progress
+    And 51 pending requests are waiting
+    When I open the panel
+    Then the To decide queue lists 50 requests
+    And the To decide queue ends with the notice "Requests not shown: 1"

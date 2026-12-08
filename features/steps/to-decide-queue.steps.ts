@@ -58,6 +58,16 @@ Given('a pending request {string} raised at {word}', function (this: QueueWorld,
   raise(this, requestOf(id, 'question', 's4', `Request ${id}`, `2026-11-02T${time}:00Z`))
 })
 
+Given('{int} pending requests are waiting', function (this: QueueWorld, count: number) {
+  const start = Date.parse('2026-11-02T09:00:00Z')
+  const lines = Array.from({ length: count }, (_, index) => {
+    const id = `r-${index + 1}`
+    return requestOf(id, 'question', 's4', `Request ${id}`, new Date(start + index * minute).toISOString())
+  })
+  this.requests = lines
+  writeRequests(this, lines)
+})
+
 When('an answer to {string} is written and the panel polls', async function (this: QueueWorld, id: string) {
   writeResponses(this, [{ id, at: '2026-11-02T11:00:00Z', answer: 'Use table A' }])
   await act(async () => {
@@ -79,4 +89,17 @@ Then('the To decide queue shows {string} before {string}', function (this: Queue
 
 Then('the To decide queue shows only {string}', function (this: QueueWorld, id: string) {
   assert.deepEqual(requestTexts(this), [`Request ${id}`], JSON.stringify(this.texts))
+})
+
+Then('the To decide queue shows {string} and {string}', function (this: QueueWorld, first: string, second: string) {
+  assert.deepEqual(requestTexts(this), [`Request ${first}`, `Request ${second}`], JSON.stringify(this.texts))
+})
+
+Then('the To decide queue lists {int} requests', function (this: QueueWorld, count: number) {
+  assert.equal(requestTexts(this).length, count, JSON.stringify(this.texts))
+})
+
+Then('the To decide queue ends with the notice {string}', function (this: QueueWorld, notice: string) {
+  const rows = queueTexts(this)
+  assert.equal(rows[rows.length - 1], notice, JSON.stringify(this.texts))
 })

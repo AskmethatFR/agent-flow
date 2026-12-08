@@ -287,10 +287,11 @@ the snapshot carries; it sorts and computes nothing.
 | A pending request | Listed with its text, type, step id and waiting time. | The reviewer sees what is asked, of which step, for how long. |
 | Several pending requests | Shown in the order the snapshot gives, oldest first. | The panel never re-sorts. |
 | A request with no waiting time | Listed without a waiting line. | No invented time. |
+| More pending requests than the snapshot carries | The section ends with "Requests not shown: N", N as the snapshot gives it. | The reviewer knows requests exist beyond the list. |
 | A request answered | Gone on the next poll. | The queue follows the answers file. |
 | No pending request | The section reads "Nothing to decide." | An explicit statement, never a blank area. |
 
-Acceptance: `to-decide-queue` S1-S3 (`features/phase-4/to-decide-queue.feature`).
+Acceptance: `to-decide-queue` S1-S4 (`features/phase-4/to-decide-queue.feature`).
 
 ### Capability: the step detail lists the decisions of the selected step
 
