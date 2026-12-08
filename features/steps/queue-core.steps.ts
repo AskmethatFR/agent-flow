@@ -4,7 +4,7 @@ import { queueOf } from '@agent-flow/core/snapshot'
 import type { AgentFlowFile, Queue, QueuedRequest } from '@agent-flow/core/snapshot'
 
 type QueueWorld = {
-  requestsText: string
+  requestsText?: string
   responses: AgentFlowFile
   queue: Queue
 }
@@ -27,7 +27,8 @@ const requestNamed = (world: QueueWorld, id: string): QueuedRequest => {
 }
 
 Given('a request {string} raised at {string}', function (this: QueueWorld, id: string, at: string): void {
-  this.requestsText = [this.requestsText, requestLine(id, at)].filter((text) => text !== undefined).join('\n')
+  const line = requestLine(id, at)
+  this.requestsText = this.requestsText === undefined ? line : `${this.requestsText}\n${line}`
 })
 
 Then(
@@ -40,12 +41,27 @@ Then(
   },
 )
 
-Given('no answers file', function (this: QueueWorld): void {
+Then('the queue lists {string}, {string} in that order', function (this: QueueWorld, first: string, second: string): void {
+  assert.deepEqual(
+    this.queue.queue.map(({ id }) => id),
+    [first, second],
+  )
+})
+
+Then('the request {string} has no waiting time', function (this: QueueWorld, id: string): void {
+  assert.equal(requestNamed(this, id).waitingTime, null)
+})
+
+Then('the queue has no error', function (this: QueueWorld): void {
+  assert.deepEqual(this.queue.errors, [])
+})
+
+Given('no answers file',function (this: QueueWorld): void {
   this.responses = { unavailable: 'missing' }
 })
 
 When('the queue is read at {string}', function (this: QueueWorld, now: string): void {
-  this.queue = queueOf(this.requestsText, this.responses, new Date(now))
+  this.queue = queueOf(this.requestsText ?? '',this.responses, new Date(now))
 })
 
 Then(

@@ -20,3 +20,18 @@ Feature: Core queue: the requests waiting for an answer, in order, with their wa
     And no answers file
     When the queue is read at "2026-10-22T10:38:00Z"
     Then the queue lists "r-b", "r-a", "r-c" in that order
+
+  @scenario:S3
+  Scenario Outline: A request whose time is not an instant comes last with no waiting time
+    Given a request "r-undated" raised at "<at>"
+    And a request "r-dated" raised at "2026-10-22T10:00:00Z"
+    And no answers file
+    When the queue is read at "2026-10-22T10:38:00Z"
+    Then the queue lists "r-dated", "r-undated" in that order
+    And the request "r-undated" has no waiting time
+    And the queue has no error
+
+    Examples:
+      | at                  |
+      | yesterday           |
+      | 2026-10-22T10:00:00 |

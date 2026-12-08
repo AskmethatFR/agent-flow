@@ -96,8 +96,46 @@ describe('queueOf', () => {
     expect(idsOf(requests)).toEqual(['r-b', 'r-a', 'r-c'])
   })
 
-  const shortInstant = '2026-10-22T10:00:00Z'
-  const adversarialInstant = `${'a'.repeat(450_000)}Z`
+  it('keeps the order slot of a request raised after now, with no waiting time', () => {
+    const { queue } = queueOf(
+      requestsOf(
+        requestLine({ id: 'r-a', at: '2026-10-22T11:00:00Z' }),
+        requestLine({ id: 'r-b', at: '2026-10-22T12:00:00Z' }),
+        requestLine({ id: 'r-c', at: '2026-10-22T10:20:00Z' }),
+      ),
+      noAnswers,
+      now,
+    )
+
+    expect(queue.map(({ id, waitingTime }) => [id, waitingTime === null])).toEqual([
+      ['r-c', false],
+      ['r-a', true],
+      ['r-b', true],
+    ])
+  })
+
+  it('gives no request a waiting time and keeps the order when the clock is not a date', () => {
+    const { queue, errors } = queueOf(
+      requestsOf(
+        requestLine({ id: 'r-a', at: '2026-10-22T10:20:00Z' }),
+        requestLine({ id: 'r-b', at: '2026-10-22T10:05:00Z' }),
+        requestLine({ id: 'r-c', at: 'yesterday' }),
+      ),
+      noAnswers,
+      new Date(Number.NaN),
+    )
+
+    expect(queue.map(({ id, waitingTime }) => [id, waitingTime])).toEqual([
+      ['r-b', null],
+      ['r-a', null],
+      ['r-c', null],
+    ])
+    expect(errors).toEqual([])
+  })
+
+  const shortInstant ='2026-10-22T10:00:00Z'
+  // Every position of this text matches the start of an instant, so one read of it costs about 17 steps per character.
+  const adversarialInstant = '2026-10-22T10:00:'.repeat(26_000)
 
   const manyRequestsAfter = (bigInstant: string, textPadding: string): string =>
     requestsOf(
@@ -127,7 +165,7 @@ describe('queueOf', () => {
         quickestAdversarial = Math.min(quickestAdversarial, millisecondsToRead(adversarial))
         quickestBaseline = Math.min(quickestBaseline, millisecondsToRead(baseline))
       }
-      expect(quickestAdversarial).toBeLessThan(quickestBaseline * 5)
+      expect(quickestAdversarial).toBeLessThan(quickestBaseline * 2)
       const { queue, errors } = queueOf(adversarial, noAnswers, now)
       expect(errors).toEqual([])
       expect(queue).toHaveLength(3001)

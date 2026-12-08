@@ -38,5 +38,5 @@ const spanOf = (started: number | null, ended: number | null): TimeSpent | null 
 export const timeSpentOf = (step: PlanStep, now: Date): TimeSpent | null =>
   step.status === 'todo' ? null : spanOf(instantOf(step.startedAt), endOf(step, now))
 
-export const waitingTimeOf = (at: string, now: Date): TimeSpent | null =>
-  spanOf(instantOf(at), finiteOrNull(now.getTime()))
+export const waitingTimeFrom = (raisedAt: number | null, now: Date): TimeSpent | null =>
+  spanOf(raisedAt, finiteOrNull(now.getTime()))

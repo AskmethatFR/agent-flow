@@ -16,7 +16,7 @@ import { mutationLabelOf, readMutationReport } from './mutation-report'
 import type { ParsedMutationReport } from './mutation-report'
 import { readTestReport } from './test-report'
 import type { ParsedTestReport } from './test-report'
-import { instantOf, timeSpentOf, waitingTimeOf } from './time-spent'
+import { instantOf, timeSpentOf, waitingTimeFrom } from './time-spent'
 import type { TimeSpent } from './time-spent'
 
 export const MAX_DECISIONS_PER_STEP = 50
@@ -137,10 +137,11 @@ export const queueOf = (requests: AgentFlowFile, _responses: AgentFlowFile, now:
   const queue = records
     .map(({ record }) => {
       const { at, options, ...request } = record as RawRequest
-      const queued: QueuedRequest = { ...request, options: options ?? [], waitingTime: waitingTimeOf(at, now) }
-      return { queued, raisedAt: instantOf(at) ?? Number.POSITIVE_INFINITY }
+      const raisedAt = instantOf(at)
+      const queued: QueuedRequest = { ...request, options: options ?? [], waitingTime: waitingTimeFrom(raisedAt, now) }
+      return { queued, sortKey: raisedAt ?? Number.POSITIVE_INFINITY }
     })
-    .sort((a, b) => a.raisedAt - b.raisedAt)
+    .sort((a, b) => a.sortKey - b.sortKey)
     .map(({ queued }) => queued)
   return { queue, omittedRequests: 0, errors }
 }
