@@ -1,0 +1,56 @@
+# context: Phase 4 capture, agents write blocking requests to .agent-flow/requests.jsonl and stop
+# origin: #175
+@feature:request-capture
+Feature: Request capture: a role appends one blocking request line and ends its turn
+  The command agent-flow-request appends one request line to a worktree's .agent-flow/requests.jsonl, never touching anything outside that directory, and refuses a target that is unsafe or over the file bound whole.
+
+  @scenario:S1
+  Scenario Outline: A valid request is appended to the file and the earlier lines stay byte for byte
+    Given a worktree whose requests.jsonl <state>
+    And the request plan has step "s1" in progress
+    When agent-flow-request is run with a valid request for step "s1"
+    Then the command exits 0 with nothing on stdout or stderr
+    And the requests.jsonl has <lines> lines
+    And the first <earlier> request lines are byte for byte unchanged
+
+    Examples:
+      | state       | lines | earlier |
+      | has 2 lines | 3     | 2       |
+      | is absent   | 1     | 0       |
+
+  @scenario:S2
+  Scenario Outline: A target outside .agent-flow is refused and nothing is written
+    Given a worktree whose requests.jsonl has 2 lines
+    And the request plan has step "s1" in progress
+    And the requests target is redirected outside .agent-flow by "<redirection>"
+    When agent-flow-request is run with a valid request for step "s1"
+    Then the command exits 1 with a JSON error on "requests.jsonl"
+    And the outside content and the requests.jsonl are unchanged
+
+    Examples:
+      | redirection                                  |
+      | requests.jsonl symlinked to an outside file  |
+      | requests.jsonl is a FIFO                     |
+      | a worktree path going through ..             |
+      | .agent-flow symlinked to an outside folder   |
+
+  @scenario:S3
+  Scenario: An append that goes one byte over the file bound is refused whole
+    Given a worktree whose requests.jsonl is one byte short of taking the request
+    And the request plan has step "s1" in progress
+    When agent-flow-request is run with a valid request for step "s1"
+    Then the command exits 1 with the error "exceeds 1048576 characters"
+    And the outside content and the requests.jsonl are unchanged
+
+  @scenario:S4
+  Scenario Outline: A wrong argument count prints the usage
+    Given a worktree whose requests.jsonl has 2 lines
+    When agent-flow-request is run with <count> arguments
+    Then the command exits 2 with the usage "usage: agent-flow-request <worktree> <request-json>"
+    And the outside content and the requests.jsonl are unchanged
+
+    Examples:
+      | count |
+      | 0     |
+      | 1     |
+      | 3     |

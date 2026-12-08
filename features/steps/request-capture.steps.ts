@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import type { SpawnSyncReturns } from 'node:child_process'
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { After, Given, Then, When } from '@cucumber/cucumber'
+
+type RequestWorld = {
+  root: string
+  worktree: string
+  worktreeArgument: string
+  before: Map<string, string>
+  earlier: string
+  result: SpawnSyncReturns<string>
+}
+
+const launcher = fileURLToPath(new URL('../../capture/shared/bin/agent-flow-request.mjs', import.meta.url))
+
+const maxTextLength = 1048576
+
+const validRequest = (step: string): Record<string, unknown> => ({
+  id: 'r-new',
+  at: '2026-10-22T10:00:00Z',
+  step,
+  role: 'dev-a',
+  type: 'question',
+  text: 'Which table?',
+  blocking: true,
+})
+
+const existingLines = (count: number): string =>
+  Array.from({ length: count }, (_, index) => `${JSON.stringify({ ...validRequest('s1'), id: `r-${index + 1}` })}\n`).join('')
+
+const agentFlowOf = (world: RequestWorld): string => join(world.worktree, '.agent-flow')
+const requestsFile = (world: RequestWorld): string => join(agentFlowOf(world), 'requests.jsonl')
+const outsideOf = (world: RequestWorld): string => join(world.root, 'outside')
+
+// A FIFO is listed, never read: reading it would block.
+const snapshotOf = (root: string): Map<string, string> => {
+  const entries = new Map<string, string>()
+  for (const relative of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+    const path = join(root, relative)
+    const stats = lstatSync(path)
+    if (stats.isSymbolicLink()) entries.set(relative, `link:${readlinkSync(path)}`)
+    else if (stats.isDirectory()) entries.set(relative, 'dir')
+    else if (stats.isFIFO()) entries.set(relative, 'fifo')
+    else entries.set(relative, `file:${readFileSync(path, 'utf8')}`)
+  }
+  return entries
+}
+
+const openWorktree = (world: RequestWorld): void => {
+  world.root = realpathSync(mkdtempSync(join(tmpdir(), 'request-capture-')))
+  world.worktree = join(world.root, 'worktree')
+  world.worktreeArgument = world.worktree
+  mkdirSync(agentFlowOf(world), { recursive: true })
+  mkdirSync(outsideOf(world))
+}
+
+const redirections: Record<string, (world: RequestWorld) => void> = {
+  'requests.jsonl symlinked to an outside file': (world) => {
+    const moved = join(outsideOf(world), 'requests.jsonl')
+    renameSync(requestsFile(world), moved)
+    symlinkSync(moved, requestsFile(world))
+  },
+  'requests.jsonl is a FIFO': (world) => {
+    rmSync(requestsFile(world))
+    execFileSync('mkfifo', [requestsFile(world)])
+  },
+  'a worktree path going through ..': (world) => {
+    mkdirSync(join(outsideOf(world), '.agent-flow'))
+    writeFileSync(join(outsideOf(world), '.agent-flow', 'requests.jsonl'), existingLines(2))
+    world.worktreeArgument = `${world.worktree}/../outside`
+  },
+  '.agent-flow symlinked to an outside folder': (world) => {
+    const moved = join(outsideOf(world), 'agent-flow')
+    renameSync(agentFlowOf(world), moved)
+    symlinkSync(moved, agentFlowOf(world))
+  },
+}
+
+// The lines the file held before the run; a missing file or a FIFO holds none (a FIFO is never read).
+const readableOrEmpty = (path: string): string => {
+  try {
+    return lstatSync(path).isFile() ? readFileSync(path, 'utf8') : ''
+  } catch {
+    return ''
+  }
+}
+
+const run = (world: RequestWorld, args: readonly string[]): void => {
+  world.before = snapshotOf(world.root)
+  world.result = spawnSync(process.execPath, [launcher, ...args], { cwd: world.root, encoding: 'utf8', timeout: 25_000 })
+  assert.ifError(world.result.error)
+}
+
+const errorsOf = (world: RequestWorld): Record<string, unknown>[] => JSON.parse(world.result.stderr).errors
+
+Given('a worktree whose requests.jsonl has {int} lines', function (this: RequestWorld, count: number): void {
+  openWorktree(this)
+  writeFileSync(requestsFile(this), existingLines(count))
+})
+
+Given('a worktree whose requests.jsonl is absent', function (this: RequestWorld): void {
+  openWorktree(this)
+})
+
+Given('a worktree whose requests.jsonl is one byte short of taking the request', function (this: RequestWorld): void {
+  openWorktree(this)
+  const lineLength = Buffer.byteLength(`${JSON.stringify(validRequest('s1'))}\n`)
+  writeFileSync(requestsFile(this), `${'x'.repeat(maxTextLength - lineLength)}\n`)
+})
+
+Given('the request plan has step {string} in progress', function (this: RequestWorld, id: string): void {
+  writeFileSync(
+    join(agentFlowOf(this), 'plan.json'),
+    JSON.stringify({
+      issue: '#175',
+      title: 'Request capture',
+      steps: [
+        { id, title: 'Implementation', role: 'dev-a', status: 'in_progress', origin: 'planned', startedAt: '2026-10-22T09:00:00.000Z', endedAt: null },
+      ],
+    }),
+  )
+})
+
+Given(
+  'the requests target is redirected outside .agent-flow by {string}',
+  function (this: RequestWorld, redirection: string): void {
+    const redirect = redirections[redirection]
+    assert.ok(redirect !== undefined, `unknown redirection: ${redirection}`)
+    redirect(this)
+  },
+)
+
+When(
+  'agent-flow-request is run with a valid request for step {string}',
+  function (this: RequestWorld, step: string): void {
+    this.earlier = readableOrEmpty(requestsFile(this))
+    run(this, [this.worktreeArgument, JSON.stringify(validRequest(step))])
+  },
+)
+
+When('agent-flow-request is run with {int} arguments', function (this: RequestWorld, count: number): void {
+  run(this, [this.worktreeArgument, JSON.stringify(validRequest('s1')), 'extra'].slice(0, count))
+})
+
+Then('the command exits 0 with nothing on stdout or stderr', function (this: RequestWorld): void {
+  assert.deepEqual(
+    { status: this.result.status, stdout: this.result.stdout, stderr: this.result.stderr },
+    { status: 0, stdout: '', stderr: '' },
+  )
+})
+
+Then('the requests.jsonl has {int} lines', function (this: RequestWorld, count: number): void {
+  assert.equal(readFileSync(requestsFile(this), 'utf8').split('\n').length - 1, count)
+})
+
+Then('the first {int} request lines are byte for byte unchanged', function (this: RequestWorld, count: number): void {
+  assert.equal(this.earlier.split('\n').length - 1, count)
+  assert.ok(readFileSync(requestsFile(this), 'utf8').startsWith(this.earlier))
+})
+
+Then('the command exits 1 with a JSON error on {string}', function (this: RequestWorld, file: string): void {
+  assert.equal(this.result.status, 1, this.result.stderr)
+  assert.equal(this.result.stdout, '')
+  const [first] = errorsOf(this)
+  assert.equal(first?.file, file)
+})
+
+Then('the command exits 1 with the error {string}', function (this: RequestWorld, message: string): void {
+  assert.equal(this.result.status, 1, this.result.stderr)
+  assert.equal(errorsOf(this)[0]?.message, message)
+})
+
+Then('the command exits 2 with the usage {string}', function (this: RequestWorld, usage: string): void {
+  assert.deepEqual(
+    { status: this.result.status, stdout: this.result.stdout, stderr: this.result.stderr },
+    { status: 2, stdout: '', stderr: `${usage}\n` },
+  )
+})
+
+Then('the outside content and the requests.jsonl are unchanged', function (this: RequestWorld): void {
+  assert.deepEqual(snapshotOf(this.root), this.before)
+})
+
+After(function (this: RequestWorld): void {
+  if (this.root !== undefined) rmSync(this.root, { recursive: true, force: true })
+})
