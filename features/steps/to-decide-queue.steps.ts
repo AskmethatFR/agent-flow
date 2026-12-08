@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { mock } from 'node:test'
 import { act } from 'react-test-renderer'
 import { Given, Then, When } from '@cucumber/cucumber'
 import { stepOf, writePlan, writeRequests, writeResponses } from '../support/panel-host.ts'
 import type { PanelWorld } from '../support/panel-host.ts'
 
-type QueueWorld = PanelWorld & { requests?: Record<string, unknown>[] }
+// A line of requests.jsonl: a request object, or raw text that is not a request.
+type Line = Record<string, unknown> | string
+type QueueWorld = PanelWorld & { requests?: Line[] }
 
 const issue = '#178'
 const minute = 60_000
@@ -20,9 +24,11 @@ const requestOf = (id: string, type: string, step: string, text: string, at: str
   blocking: true,
 })
 
-const raise = (world: QueueWorld, request: Record<string, unknown>): void => {
+const lineText = (line: Line): string => (typeof line === 'string' ? line : JSON.stringify(line))
+
+const raise = (world: QueueWorld, request: Line): void => {
   world.requests = [...(world.requests ?? []), request]
-  writeRequests(world, world.requests)
+  writeFileSync(join(world.root, '.agent-flow', 'requests.jsonl'), world.requests.map(lineText).join('\n'))
 }
 
 // The rows of the "To decide" section: between its heading and the issue line of the plan below it.
@@ -102,6 +108,14 @@ Then('the To decide queue shows {string} before {string}', function (this: Queue
 
 Then('the To decide queue shows only {string}', function (this: QueueWorld, id: string) {
   assert.deepEqual(requestTexts(this), [`Request ${id}`], JSON.stringify(this.texts))
+})
+
+Given('the next line of requests.jsonl is text that is not JSON', function (this: QueueWorld) {
+  raise(this, 'this is not JSON')
+})
+
+Then('the panel shows the error row {string}', function (this: QueueWorld, row: string) {
+  assert.ok(this.texts.includes(row), `no error row "${row}" in ${JSON.stringify(this.texts)}`)
 })
 
 Then('the To decide queue shows {string} and {string}', function (this: QueueWorld, first: string, second: string) {

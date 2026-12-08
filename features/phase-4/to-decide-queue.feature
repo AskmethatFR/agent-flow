@@ -48,3 +48,13 @@ Feature: The panel lists the requests waiting for an answer
       | blocking | marker |
       | true     | shown  |
       | false    | none   |
+
+  @scenario:S6
+  Scenario: A bad line in requests.jsonl shows its error and the valid requests stay listed
+    Given a plan with step "s4" in progress
+    And a pending request "r-1" raised at 10:20
+    And the next line of requests.jsonl is text that is not JSON
+    And a pending request "r-3" raised at 10:30
+    When I open the panel
+    Then the panel shows the error row "requests.jsonl · 2 · is not valid JSON"
+    And the To decide queue shows "r-1" and "r-3"

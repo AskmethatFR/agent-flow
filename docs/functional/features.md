@@ -291,9 +291,10 @@ the snapshot carries; it sorts and computes nothing.
 | A non-blocking request | Its row carries no "Blocking" marker. | The reviewer sees which requests hold the run. |
 | More pending requests than the snapshot carries | The section ends with "Requests not shown: N", N as the snapshot gives it. | The reviewer knows requests exist beyond the list. |
 | A request answered | Gone on the next poll. | The queue follows the answers file. |
+| A line of requests.jsonl that is not JSON | Its error row shows under "Snapshot errors" as "requests.jsonl · <line> · is not valid JSON"; the valid requests around it stay listed. | A bad line never hides the requests around it. |
 | No pending request | The section reads "Nothing to decide." | An explicit statement, never a blank area. |
 
-Acceptance: `to-decide-queue` S1-S5 (`features/phase-4/to-decide-queue.feature`).
+Acceptance: `to-decide-queue` S1-S6 (`features/phase-4/to-decide-queue.feature`).
 
 ### Capability: the step detail lists the decisions of the selected step
 
