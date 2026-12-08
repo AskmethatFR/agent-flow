@@ -18,6 +18,20 @@ const openFlags =
   constants.O_NOFOLLOW |
   constants.O_NONBLOCK
 
+export type Admit = (existing: string) => ValidationResult
+
+// Reads from the fd already checked, so no second open can be raced to a link or a FIFO.
+const contentOf = (io: AppendIo, fd: number, size: number): string => {
+  const buffer = Buffer.alloc(size)
+  let offset = 0
+  while (offset < size) {
+    const read = io.readSync(fd, buffer, offset, size - offset, offset)
+    if (read === 0) break
+    offset += read
+  }
+  return buffer.toString('utf8', 0, offset)
+}
+
 const separatorNeeded = (io: AppendIo, fd: number, size: number): boolean => {
   if (size === 0) return false
   const last = Buffer.alloc(1)
@@ -31,6 +45,7 @@ export const appendLine = (
   path: string,
   line: string,
   refuse: Refuse,
+  admit?: Admit,
 ): ValidationResult => {
   let fd: number
   try {
@@ -49,6 +64,9 @@ export const appendLine = (
     if (stats.size + bytes.length > MAX_TEXT_LENGTH) {
       return refuse(`exceeds ${MAX_TEXT_LENGTH} characters`)
     }
+    // The bound check above keeps stats.size under MAX_TEXT_LENGTH.
+    const admitted = admit?.(contentOf(io, fd, stats.size))
+    if (admitted !== undefined && !admitted.accepted) return admitted
     let offset = 0
     while (offset < bytes.length) offset += io.writeSync(fd, bytes, offset)
     return { accepted: true }

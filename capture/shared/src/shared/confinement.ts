@@ -25,6 +25,8 @@ const refusePlan = refusalFor('plan.json')
 // The decisions file, as core's decisionStepOf names it in its own refusals.
 export const decisionsFile = 'decisions.jsonl'
 
+export const requestsFile = 'requests.jsonl'
+
 export const attempt = (action: () => void): void => {
   try {
     action()

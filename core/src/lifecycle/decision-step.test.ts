@@ -161,6 +161,16 @@ describe('decisionStepOf', () => {
       expect(decisionStepOf(plan, role)).toEqual(refusal('step', 'no step is in progress'))
     })
 
+    it.each<[string, string, string]>([
+      ['no step is in progress', planText(step('s1')), 'step'],
+      ['has no step in progress', planText(running('s1', 'qa', early), running('s2', 'qa', late)), 'role'],
+    ])('names the file it is given in the refusal %s', (message, plan, field) => {
+      expect(decisionStepOf(plan, 'dev-a', 'requests.jsonl')).toEqual({
+        accepted: false,
+        errors: [{ file: 'requests.jsonl', location: null, field, message }],
+      })
+    })
+
     it('refuses on a plan with no step', () => {
       expect(decisionStepOf(planText(), 'dev-a')).toEqual(
         refusal('step', 'no step is in progress'),

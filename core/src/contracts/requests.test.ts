@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import requestsSchema from '../../schemas/requests.schema.json' with { type: 'json' }
-import { validateRequests } from './index'
+import { isBlockingRequest, isRequestIdTaken, validateRequests } from './index'
 import { requestsContract } from './requests'
 
 const validRequest = {
@@ -248,5 +248,30 @@ describe('validateRequests', () => {
       field: null,
       message: 'too many errors, only the first 100 are shown',
     })
+  })
+})
+
+describe('isBlockingRequest', () => {
+  it.each([
+    [true, true],
+    [false, false],
+  ])('is %s for a request whose blocking is %s', (blocking, expected) => {
+    expect(isBlockingRequest({ blocking })).toBe(expected)
+  })
+})
+
+describe('isRequestIdTaken', () => {
+  it('takes an id that a schema-valid line of the file already holds', () => {
+    const text = fileText(lineText(requestWith({ id: 'a' })), lineText(requestWith({ id: 'b' })), '')
+    expect(isRequestIdTaken(text, 'b')).toBe(true)
+  })
+
+  it.each([
+    ['an empty file', ''],
+    ['a file of other ids', fileText(lineText(requestWith({ id: 'a' })), lineText(requestWith({ id: 'B' })))],
+    ['an id held only by a schema-invalid line', fileText(lineText(requestWith({ id: 'b', type: 'approval' })))],
+    ['an id held only by a line that is not JSON', '{"id":"b"'],
+  ])('leaves the id free in %s', (_, text) => {
+    expect(isRequestIdTaken(text, 'b')).toBe(false)
   })
 })

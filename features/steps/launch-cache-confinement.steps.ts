@@ -55,6 +55,7 @@ const entryPoints: Readonly<Record<string, { run: (world: ConfinementWorld) => S
   'agent-flow-plan': { run: launcher('agent-flow-plan'), status: launcherUsageStatus },
   'agent-flow-decision': { run: launcher('agent-flow-decision'), status: launcherUsageStatus },
   'agent-flow-check': { run: launcher('agent-flow-check'), status: launcherUsageStatus },
+  'agent-flow-request': { run: launcher('agent-flow-request'), status: launcherUsageStatus },
 }
 
 Given('an empty shared temporary directory', function (this: ConfinementWorld): void {

@@ -17,3 +17,4 @@ Feature: Operator-run commands keep their transform cache out of the shared temp
       | agent-flow-plan                   |
       | agent-flow-decision               |
       | agent-flow-check                  |
+      | agent-flow-request                |

@@ -165,3 +165,14 @@ runs`). Workaround in use on #131: a literal PATH prefix the hook does record,
 Node (a `.mise.toml` or `.node-version` to 24, matching `engines` and
 cucumber-js), or have the run hook read the command after a `mise exec <tool>
 --` prefix as it reads a leading assignment.
+
+## 2026-12-08 — the TDD hook records vitest runs but not cucumber-js runs (observed on #175)
+
+The agentic-team TDD hook records `vitest` runs and not `cucumber-js` runs. So a
+BDD red is reported by the lane in `RED_EVIDENCE` and never reaches the log, and
+at the gate `report-lint` fails on a fix backed by cucumber-js alone and on a
+doc-only fix. The user ruled to accept this on S6 of #175. Separately,
+`team-impact` and `team-mutate` exit 4 (unsupported) on this repo, so lanes run
+StrykerJS (`npm run mutation`) by hand. Fix: have the run hook recognise
+`cucumber-js` (and `npm run bdd`) as a test run, let a doc-only fix name its
+check, and teach `team-impact` / `team-mutate` the vitest and Stryker setup.
