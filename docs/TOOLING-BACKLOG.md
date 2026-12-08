@@ -176,3 +176,11 @@ doc-only fix. The user ruled to accept this on S6 of #175. Separately,
 StrykerJS (`npm run mutation`) by hand. Fix: have the run hook recognise
 `cucumber-js` (and `npm run bdd`) as a test run, let a doc-only fix name its
 check, and teach `team-impact` / `team-mutate` the vitest and Stryker setup.
+
+## 2026-12-08 — the daemon's response writer duplicates the capture append chain (observed on #177, #179)
+
+`daemon/src/answer/append-response.ts` copies about 40 lines of `capture/shared`'s
+confined append, because the daemon may not import capture
+(`answer-delivery.md:34`, `:54`), and both copies are held to the 100% mutation
+bar. Fix: move the confined append into one host-neutral package that both may
+import (not `core`, which takes no Node API), then delete the daemon copy.
