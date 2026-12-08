@@ -22,7 +22,7 @@ const requestLine = (id: string, at: string): string =>
 
 const responseLine = (id: string): string => JSON.stringify({ id, at: '2026-10-22T10:10:00Z', answer: 'The orders table.' })
 
-const requestNamed =(world: QueueWorld, id: string): QueuedRequest => {
+const requestNamed = (world: QueueWorld, id: string): QueuedRequest => {
   const found = world.queue.queue.find((candidate) => candidate.id === id)
   assert.ok(found !== undefined)
   return found
@@ -78,7 +78,25 @@ Then('the queue lists only {string}', function (this: QueueWorld, id: string): v
   )
 })
 
-Then('the queue is empty', function (this: QueueWorld): void {
+const notJson = 'this is not JSON'
+
+Given('line 2 of requests.jsonl is {string}', function (this: QueueWorld, line: string): void {
+  const second = line === 'text that is not JSON' ? notJson : requestLine('r-1', '2026-10-22T10:30:00Z')
+  this.requestsText = `${this.requestsText}\n${second}`
+})
+
+Given('line 1 of responses.jsonl is text that is not JSON', function (this: QueueWorld): void {
+  this.responses = notJson
+})
+
+Then(
+  'the only error is in {string} at line {int}, field {string}, {string}',
+  function (this: QueueWorld, file: string, location: number, field: string, message: string): void {
+    assert.deepEqual(this.queue.errors, [{ file, location, field: field === 'none' ? null : field, message }])
+  },
+)
+
+Then('the queue is empty',function (this: QueueWorld): void {
   assert.deepEqual(this.queue.queue, [])
 })
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { MAX_ERRORS, MAX_TEXT_LENGTH } from '../contracts/contract-error'
 import { queueOf } from './index'
 
 const now = new Date('2026-10-22T10:38:00Z')
@@ -194,6 +195,60 @@ describe('queueOf', () => {
 
     expect(queue.map(({ id }) => id)).toEqual(['r-1', 'r-2'])
     expect(errors).toEqual([])
+  })
+
+  it('reports a response line that is not JSON at its line, and the answer after it still settles its request', () => {
+    const { queue, errors } = queueOf(twoRequests, ['not json', responseLine('r-1')].join('\n'), now)
+
+    expect(queue.map(({ id }) => id)).toEqual(['r-2'])
+    expect(errors).toEqual([{ file: 'responses.jsonl', location: 1, field: null, message: 'is not valid JSON' }])
+  })
+
+  it.each([
+    ['has no answer', { id: 'r-1', at: '2026-10-22T10:10:00Z' }, 'answer'],
+    ['has an id that is not a string', { id: 7, at: '2026-10-22T10:10:00Z', answer: 'x' }, 'id'],
+  ])('leaves a request pending when its response line %s, and reports the line', (_case, response, field) => {
+    const { queue, errors } = queueOf(twoRequests, JSON.stringify(response), now)
+
+    expect(queue.map(({ id }) => id)).toEqual(['r-1', 'r-2'])
+    expect(errors).toEqual([expect.objectContaining({ file: 'responses.jsonl', location: 1, field })])
+  })
+
+  it('reports the errors of requests.jsonl first, then those of responses.jsonl, each in file order', () => {
+    const requests = requestsOf('not json', requestLine({ id: 'r-1' }), requestLine({ id: 'r-1' }))
+    const responses = ['also not json', responseLine('r-9'), '{}'].join('\n')
+
+    const { errors } = queueOf(requests, responses, now)
+
+    expect(errors.map(({ file, location }) => [file, location])).toEqual([
+      ['requests.jsonl', 1],
+      ['requests.jsonl', 3],
+      ['responses.jsonl', 1],
+      ['responses.jsonl', 3],
+    ])
+  })
+
+  it('does not echo the text of a bad line in its error', () => {
+    const secret = 'secret-agent-text'
+    const { errors } = queueOf(`${secret} one`, `${secret} two\n${JSON.stringify({ id: secret, answer: 1 })}`, now)
+
+    expect(errors).toHaveLength(3)
+    expect(JSON.stringify(errors)).not.toContain(secret)
+  })
+
+  it('reports a responses text over the length limit and keeps every request listed', () => {
+    const { queue, errors } = queueOf(twoRequests, 'x'.repeat(MAX_TEXT_LENGTH + 1), now)
+
+    expect(queue).toHaveLength(2)
+    expect(errors).toEqual([
+      { file: 'responses.jsonl', location: null, field: null, message: `exceeds ${MAX_TEXT_LENGTH} characters` },
+    ])
+  })
+
+  it('reports at most the capped number of errors per file', () => {
+    const { errors } = queueOf(requestLine(), Array.from({ length: MAX_ERRORS + 10 }, () => 'nope').join('\n'), now)
+
+    expect(errors.filter(({ file }) => file === 'responses.jsonl')).toHaveLength(MAX_ERRORS + 1)
   })
 
   it('lists nothing and no error when the requests file is missing', () => {

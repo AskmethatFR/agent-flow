@@ -126,13 +126,17 @@ type RawRequest = Omit<QueuedRequest, 'options' | 'waitingTime'> & {
   readonly options?: readonly string[]
 }
 
+type Answers = { readonly ids: ReadonlySet<string>; readonly errors: readonly ContractError[] }
+
 // Only the ids of the valid answers matter: a request is answered once its id is among them, so a
-// second answer, or an answer to no request, changes nothing and is no error.
+// second answer, or an answer to no request, changes nothing and is no error. A bad line is an error
+// and answers nothing.
 // shortcut: a responses file that is not text gives no answers, without error; S7 owns that case.
-const answeredIdsOf = (responses: AgentFlowFile): ReadonlySet<string> =>
-  typeof responses === 'string'
-    ? new Set(readJsonl(responsesContract, responses).records.map(({ record }) => (record as { id: string }).id))
-    : new Set()
+const answersOf = (responses: AgentFlowFile): Answers => {
+  if (typeof responses !== 'string') return { ids: new Set(), errors: [] }
+  const { records, errors } = readJsonl(responsesContract, responses)
+  return { ids: new Set(records.map(({ record }) => (record as { id: string }).id)), errors }
+}
 
 // Oldest first: each instant is parsed once, before the sort, never in the comparator. A request whose
 // instant is not readable sorts last, and Infinity - Infinity is NaN, which Array.sort counts as a tie
@@ -142,9 +146,9 @@ export const queueOf = (requests: AgentFlowFile, responses: AgentFlowFile, now: 
     return { queue: [], omittedRequests: 0, errors: unavailableErrors(requestsContract.file, requests) }
   }
   const { records, errors } = readJsonl(requestsContract, requests)
-  const answered = answeredIdsOf(responses)
+  const answers = answersOf(responses)
   const queue = records
-    .filter(({ record }) => !answered.has((record as RawRequest).id))
+    .filter(({ record }) => !answers.ids.has((record as RawRequest).id))
     .map(({ record }) => {
       const { at, options, ...request } = record as RawRequest
       const raisedAt = instantOf(at)
@@ -153,7 +157,7 @@ export const queueOf = (requests: AgentFlowFile, responses: AgentFlowFile, now: 
     })
     .sort((a, b) => a.sortKey - b.sortKey)
     .map(({ queued }) => queued)
-  return { queue, omittedRequests: 0, errors }
+  return { queue, omittedRequests: 0, errors: [...errors, ...answers.errors] }
 }
 
 export type SnapshotDecision = {
