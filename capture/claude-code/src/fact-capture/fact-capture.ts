@@ -67,13 +67,13 @@ const leadingRole = (command: unknown): { statedRole: string | undefined; rest: 
 
 type Tool = ObservedRun['tool']
 
-// The words that mark a start of each tool (SEC-F1 on #131): `cucumber` also catches `npm run bdd --
-// --format json:...`, and `mutat` catches `npm run mutation`, which write the same fixed report path
-// without naming the tool. Over-blocking is the accepted direction.
+// The run forms that mark a start of each tool (SEC-F1, USER-R3 on #131): the tool's name, and the npm
+// script that runs it (`npm run bdd`, `npm run mutation`), which writes the same fixed report path
+// without naming the tool. A command that only names a tool's files (`ls reports/cucumber`) is no run.
 const registeredTools: readonly (readonly [Tool, readonly string[]])[] = [
   ['vitest', ['vitest']],
-  ['cucumber-js', ['cucumber']],
-  ['stryker', ['stryker', 'mutat']],
+  ['cucumber-js', ['cucumber-js', 'npm run bdd']],
+  ['stryker', ['stryker', 'npm run mutation']],
 ]
 
 // One start per tool the command mentions (QA-F3 on #131): a command that runs two tools blocks the
@@ -105,9 +105,9 @@ export function captureFact(
   if (field(payload, 'tool_name') !== 'Bash') return undefined
   const command = field(asObject(field(payload, 'tool_input')), 'command')
   const run = field(payload, 'tool_use_id')
-  // Overlap (docs/technical/decisions/verified-facts.md S17): any Bash command that mentions vitest,
-  // cucumber, stryker or mutat is a run of the registry, in its grammar or not, so a run that cannot
-  // leave a fact still blocks the others. Its end is marked at every PostToolUse or PostToolUseFailure,
+  // Overlap (docs/technical/decisions/verified-facts.md S17): any Bash command that holds a run form
+  // above is a run of the registry, in its grammar or not, so a run that cannot leave a fact still
+  // blocks the others. Its end is marked at every PostToolUse or PostToolUseFailure,
   // an interrupted one included, but a run moved to the background has not ended.
   const mentioned =
     typeof command === 'string'

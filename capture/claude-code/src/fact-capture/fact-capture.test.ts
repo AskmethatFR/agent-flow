@@ -481,6 +481,13 @@ describe('captureFact with the run registry', () => {
     ['another tool', starting('toolu_01', { tool_name: 'Agent' })],
     ['no tool_use_id', starting('toolu_01', { tool_use_id: undefined })],
     ['a tool_use_id that is not a string', starting('toolu_01', { tool_use_id: 1 })],
+    // USER-R3 on #131: only the run forms register, not a command that merely names a tool's files.
+    ['a grep for cucumber', starting('toolu_01', { tool_input: { command: 'grep -rn cucumber features' } })],
+    ['a listing of the cucumber report folder', starting('toolu_01', { tool_input: { command: 'ls reports/cucumber' } })],
+    ['a read of the mutation report reader', starting('toolu_01', { tool_input: { command: 'cat core/src/snapshot/mutation-report.ts' } })],
+    ['a listing of the mutation report folder', starting('toolu_01', { tool_input: { command: 'ls reports/mutation' } })],
+    ['a grep for mutation', starting('toolu_01', { tool_input: { command: 'grep -rn mutation docs' } })],
+    ['another npm script', starting('toolu_01', { tool_input: { command: 'npm run typecheck' } })],
   ])('marks nothing and creates nothing under the home for %s', (_label, input) => {
     expect(captureFact(input, worktree, now)).toBeUndefined()
     expect(existsSync(join(home, '.local'))).toBe(false)
