@@ -40,6 +40,7 @@ const snapshotReply = (overrides: Record<string, unknown> = {}) => ({
     omittedUnattachedFacts: 0,
     queue: [],
     omittedRequests: 0,
+    requestsUnreadable: false,
     errors: [],
     ...overrides,
   },
@@ -874,6 +875,23 @@ describe('AgentFlowPanel to decide queue', () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [] }))
 
     expect(panel.texts()).toEqual(['To decide', 'Nothing to decide.', '#42', 'Add login', 'No steps yet.'])
+    await panel.unmount()
+  })
+
+  it('says the requests cannot be read, and not that there is nothing to decide, when the snapshot flags them unreadable', async () => {
+    const panel = await renderPanel(async () => snapshotReply({ steps: [], requestsUnreadable: true }))
+
+    expect(panel.texts()).toEqual(['To decide', 'Requests cannot be read', '#42', 'Add login', 'No steps yet.'])
+    expect(panel.styleOf('Requests cannot be read')).toEqual({ color: '#fff' })
+    await panel.unmount()
+  })
+
+  it('says neither message when requests are listed, whatever the unreadable flag', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({ steps: [], queue: [queued('r-1', 'Which table?', waiting)], requestsUnreadable: false }),
+    )
+
+    expect(panel.texts().some((text) => text === 'Requests cannot be read' || text === 'Nothing to decide.')).toBe(false)
     await panel.unmount()
   })
 

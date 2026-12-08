@@ -55,6 +55,7 @@ const snapshot: Snapshot = {
     },
   ],
   omittedRequests: 3,
+  requestsUnreadable: true,
   errors: [
     { file: 'plan.json', location: 3, field: 'status', message: 'bad' },
     { file: 'plan.json', location: 'steps', field: null, message: 'bad' },
@@ -169,6 +170,22 @@ describe('getSnapshotRpc', () => {
     ['a fractional count', 1.5],
   ])('rejects %s of omitted requests', (_, omittedRequests) => {
     const bad = { ...snapshot, omittedRequests }
+    expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: bad }).success).toBe(false)
+  })
+
+  it('keeps the unreadable-requests flag and rejects a snapshot without it', () => {
+    const parsed = getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot })
+    expect(parsed).toMatchObject({ snapshot: { requestsUnreadable: true } })
+    const { requestsUnreadable: _, ...withoutFlag } = snapshot
+    expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: withoutFlag }).success).toBe(false)
+  })
+
+  it.each([
+    ['a string', 'true'],
+    ['a number', 1],
+    ['null', null],
+  ])('rejects %s as the unreadable-requests flag', (_, requestsUnreadable) => {
+    const bad = { ...snapshot, requestsUnreadable }
     expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: bad }).success).toBe(false)
   })
 

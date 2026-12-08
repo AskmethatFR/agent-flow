@@ -163,6 +163,7 @@ describe('getSnapshot', () => {
         omittedUnattachedFacts: 0,
         queue: [],
         omittedRequests: 0,
+        requestsUnreadable: false,
         errors: [],
       },
     })
@@ -203,6 +204,7 @@ describe('getSnapshot', () => {
         omittedUnattachedFacts: 0,
         queue: [],
         omittedRequests: 0,
+        requestsUnreadable: false,
         errors: [{ file: 'plan.json', location: null, field: null, message: 'is missing' }],
       },
     })
@@ -388,6 +390,13 @@ describe('getSnapshot', () => {
           errors: [],
         },
       })
+    })
+
+    it('flags the requests unreadable when requests.jsonl is refused whole', async () => {
+      const worktree = worktreeWith('a', planWith('#1', 'todo'))
+      mkdirSync(join(worktree, '.agent-flow', 'requests.jsonl'))
+      const reply = await getSnapshot({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }))
+      expect(reply).toMatchObject({ snapshot: { queue: [], requestsUnreadable: true } })
     })
 
     it('leaves out a request that responses.jsonl answers', async () => {

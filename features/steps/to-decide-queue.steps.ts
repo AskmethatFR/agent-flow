@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { mock } from 'node:test'
 import { act } from 'react-test-renderer'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { Given, Then, When } from '@cucumber/cucumber'
+import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
 import { stepOf, writePlan, writeRequests, writeResponses } from '../support/panel-host.ts'
 import type { PanelWorld } from '../support/panel-host.ts'
 
@@ -121,6 +124,29 @@ Given('the next line of requests.jsonl is text that is not JSON', function (this
 
 Then('the panel shows the error row {string}', function (this: QueueWorld, row: string) {
   assert.ok(this.texts.includes(row), `no error row "${row}" in ${JSON.stringify(this.texts)}`)
+})
+
+Given(/^requests\.jsonl is (a directory|one byte over the bound)$/, function (this: QueueWorld, state: string) {
+  const file = join(this.root, '.agent-flow', 'requests.jsonl')
+  if (state === 'a directory') mkdirSync(file)
+  else writeFileSync(file, 'a'.repeat(MAX_TEXT_LENGTH + 1))
+})
+
+Given('the request {string} is already answered', function (this: QueueWorld, id: string) {
+  writeResponses(this, [{ id, at: '2026-11-02T11:00:00Z', answer: 'Use table A' }])
+})
+
+Then('the To decide section says {string}', function (this: QueueWorld, message: string) {
+  assert.deepEqual(queueTexts(this), [message], JSON.stringify(this.texts))
+})
+
+Then('the To decide section does not say {string}', function (this: QueueWorld, message: string) {
+  assert.ok(!queueTexts(this).includes(message), JSON.stringify(this.texts))
+})
+
+Then('the To decide section says neither {string} nor {string}', function (this: QueueWorld, first: string, second: string) {
+  const rows = queueTexts(this)
+  assert.ok(!rows.includes(first) && !rows.includes(second), JSON.stringify(this.texts))
 })
 
 Then('the To decide queue shows {string} and {string}', function (this: QueueWorld, first: string, second: string) {

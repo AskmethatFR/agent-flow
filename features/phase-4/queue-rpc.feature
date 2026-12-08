@@ -12,6 +12,7 @@ Feature: The polled snapshot carries the requests waiting for an answer
     Then the snapshot queue lists "r-1" with its type, text, step, role, options and blocking
     And the queued request "r-1" of the snapshot has been waiting "38 min"
     And the snapshot has no error
+    And the snapshot does not flag the requests as unreadable
 
   @scenario:S2
   Scenario: An answered request leaves the queue
@@ -38,6 +39,7 @@ Feature: The polled snapshot carries the requests waiting for an answer
     When the panel asks for the snapshot of that worktree without agents
     Then the plan steps of the snapshot are intact
     And the snapshot queue is empty
+    And the snapshot flags the requests as unreadable
     And the snapshot has the single error "requests.jsonl" saying "<message>"
 
     Examples:
