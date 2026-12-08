@@ -118,6 +118,31 @@ Feature: Capture: verified facts are kept in a sixth contract file
       | failureMessages |
       | error_message   |
 
+  @scenario:S12
+  Scenario Outline: A role the agent states is recorded and marked agent-supplied, unless the host gave one
+    Given a plan whose step "1" is in progress for the role dev-a
+    When <runner> runs "AGENT_FLOW_ROLE=dev-a npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends passing, 3 of 3 tests passed
+    Then verified-facts.jsonl holds one line on step "1", attachment <attachment>, role <role>, roleFrom <roleFrom>, with 3 passed of 3 and 0 failed suites
+    And the whole verified-facts.jsonl passes the contract check
+
+    Examples:
+      | runner                        | attachment | role  | roleFrom |
+      | the main session              | role       | dev-a | agent    |
+      | a subagent of type "other:qa" | role       | dev-a | agent    |
+      | a subagent of type "qa"       | only-step  | qa    | host     |
+
+  @scenario:S13
+  Scenario Outline: A stated role that is not a role id gives no role
+    Given a plan whose step "1" is in progress for the role dev-a
+    When the main session runs "AGENT_FLOW_ROLE=<stated> npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends passing, 3 of 3 tests passed
+    Then verified-facts.jsonl holds one line on step "1", attachment only-step, role null, roleFrom null, with 3 passed of 3 and 0 failed suites
+
+    Examples:
+      | stated   |
+      | reviewer |
+      | DEV-A    |
+      | dev-c    |
+
   @scenario:S14
   Scenario: An append that would pass the size ceiling is refused whole
     Given a plan whose step "1" is in progress for the role qa

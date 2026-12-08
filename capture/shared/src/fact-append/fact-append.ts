@@ -11,7 +11,13 @@ import type { ContractFile, Rejected } from '../shared/confinement'
 import { hostStateFolder } from '../shared/host-state'
 
 // The run is [at - durationMs, at]: at is its end, durationMs its length (a safe non-negative integer).
-export type ObservedRun = { readonly agentType: unknown; readonly at: string; readonly durationMs: number }
+// statedRole is the id the agent wrote on its command: untrusted, so only a ROLE_IDS member is kept.
+export type ObservedRun = {
+  readonly agentType: unknown
+  readonly statedRole?: unknown
+  readonly at: string
+  readonly durationMs: number
+}
 
 // home is the folder under which the capture host keeps its state (os.homedir() in the hook).
 type Appender = (worktree: string, run: ObservedRun, home: string) => ValidationResult
@@ -97,7 +103,9 @@ const vitestCountsOf = (io: AppendIo, realWorktree: string, run: ObservedRun): C
 
 export function createFactAppender(io: AppendIo): Appender {
   return function appendFact(worktree, run, home) {
-    const role = hostRoleOf(run.agentType) ?? null
+    const hostRole = hostRoleOf(run.agentType)
+    const agentRole = ROLE_IDS.find((id) => id === run.statedRole)
+    const role = hostRole ?? agentRole ?? null
     const confined = confineAgentFlow(worktree, refuse)
     if ('accepted' in confined) return confined
     const plan = readPlan(io, join(confined.directory, 'plan.json'))
@@ -112,7 +120,7 @@ export function createFactAppender(io: AppendIo): Appender {
       step: step.stepId,
       attachment: step.attachment,
       role,
-      roleFrom: role === null ? null : 'host',
+      roleFrom: hostRole !== undefined ? 'host' : agentRole !== undefined ? 'agent' : null,
       ...counts,
     })
     const checked = checkContractFile(factsFile, line)

@@ -51,6 +51,17 @@ const isElsewhere = (cwd: unknown, projectDir: string): boolean => {
   }
 }
 
+// The command is the agent's text. Only a leading `AGENT_FLOW_ROLE=<id> ` is taken off it, once and
+// never mid-command; what is left must still be the whole vitest grammar. The id is a word of
+// letters, digits, `_` and `-` only: anything else (`;`, `&`, `|`, `>`, `$`, a quote...) is shell
+// syntax the host ran, so it is no prefix and the command is refused whole. The id is returned as
+// written: the appender keeps it only when it is a role id (docs verified-facts.md S12 (a)).
+const leadingRole = (command: unknown): { statedRole: string | undefined; rest: unknown } => {
+  if (typeof command !== 'string') return { statedRole: undefined, rest: command }
+  const match = /^AGENT_FLOW_ROLE=([A-Za-z0-9_-]+) /.exec(command)
+  return match === null ? { statedRole: undefined, rest: command } : { statedRole: match[1], rest: command.slice(match[0].length) }
+}
+
 // home is the folder under which the capture host keeps its state (os.homedir() in the hook).
 export function captureFact(
   input: string,
@@ -74,7 +85,8 @@ export function captureFact(
     const marked = markEnd(home, projectDir, run, now())
     if (!marked.accepted) return marked
   }
-  if (!endedRun(payload) || !isVitestCommand(command)) return undefined
+  const { statedRole, rest } = leadingRole(command)
+  if (!endedRun(payload) || !isVitestCommand(rest)) return undefined
   if (isElsewhere(field(payload, 'cwd'), projectDir)) return undefined
   const durationMs = field(payload, 'duration_ms')
   if (!isDuration(durationMs)) return undefined
@@ -83,5 +95,9 @@ export function captureFact(
   if (typeof run !== 'string') return undefined
   const overlap = overlapOf(home, projectDir, run, now())
   if (overlap !== undefined) return overlap
-  return appendFact(projectDir, { agentType: field(payload, 'agent_type'), at: now().toISOString(), durationMs }, home)
+  return appendFact(
+    projectDir,
+    { agentType: field(payload, 'agent_type'), statedRole, at: now().toISOString(), durationMs },
+    home,
+  )
 }

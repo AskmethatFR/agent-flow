@@ -113,8 +113,52 @@ describe('captureFact', () => {
     expect(JSON.parse(readFileSync(factsPath, 'utf8'))).toMatchObject({ step: '7', passed: 8, total: 9 })
   })
 
+  it('records a leading AGENT_FLOW_ROLE as an agent-supplied role when the event carries no agent type', () => {
+    const command = `AGENT_FLOW_ROLE=dev-a ${literal}`
+    expect(captureFact(passing({ agent_type: undefined, tool_input: { command } }), worktree, now)).toEqual({ accepted: true })
+    expect(JSON.parse(readFileSync(factsPath, 'utf8'))).toMatchObject({ step: '7', attachment: 'only-step', role: 'dev-a', roleFrom: 'agent' })
+  })
+
+  it('ignores a leading AGENT_FLOW_ROLE when the host gave a role', () => {
+    const command = `AGENT_FLOW_ROLE=dev-a ${literal}`
+    expect(captureFact(passing({ tool_input: { command } }), worktree, now)).toEqual({ accepted: true })
+    expect(JSON.parse(readFileSync(factsPath, 'utf8'))).toMatchObject({ role: 'qa', roleFrom: 'host' })
+  })
+
+  it('leaves a fact with no role for a leading AGENT_FLOW_ROLE that is no role id', () => {
+    const command = `AGENT_FLOW_ROLE=reviewer ${literal}`
+    expect(captureFact(passing({ agent_type: undefined, tool_input: { command } }), worktree, now)).toEqual({ accepted: true })
+    expect(JSON.parse(readFileSync(factsPath, 'utf8'))).toMatchObject({ role: null, roleFrom: null })
+  })
+
+  // The id is the agent's text and the command ran in a shell: an id that carries shell syntax is no
+  // prefix, so the command is refused whole and no fact is left.
+  it.each([
+    ['a semicolon', 'x;echo>reports/vitest/vitest.json'],
+    ['an ampersand', 'x&echo>reports/vitest/vitest.json'],
+    ['a pipe', 'x|tee'],
+    ['a redirect', 'x>reports/vitest/vitest.json'],
+    ['a command substitution', '$(x)'],
+    ['a backquote', '`x`'],
+    ['a newline', 'x\necho'],
+    ['a tab', 'x\techo'],
+  ])('writes nothing for a leading AGENT_FLOW_ROLE whose id carries %s', (_label, id) => {
+    const command = `AGENT_FLOW_ROLE=${id} ${literal}`
+    expect(captureFact(passing({ agent_type: undefined, tool_input: { command } }), worktree, now)).toBeUndefined()
+    expect(existsSync(factsPath)).toBe(false)
+  })
+
   it.each([
     ['an echo into the report path', 'echo {} > reports/vitest/vitest.json'],
+    ['a role assignment after the command', `${literal} AGENT_FLOW_ROLE=dev-a`],
+    ['a role assignment after another command', `true; AGENT_FLOW_ROLE=dev-a ${literal}`],
+    // Cut at the length of the prefix from a start that is not the command's own, this would leave the vitest command.
+    ['a role assignment mid-command that ends in npx', 'xxxxAGENT_FLOW_ROLE=npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json'],
+    ['two role assignments', `AGENT_FLOW_ROLE=dev-a AGENT_FLOW_ROLE=qa ${literal}`],
+    ['a role assignment and another assignment', `AGENT_FLOW_ROLE=dev-a NODE_OPTIONS=--require=x ${literal}`],
+    ['a role assignment with no id', `AGENT_FLOW_ROLE= ${literal}`],
+    ['a role assignment and two spaces', `AGENT_FLOW_ROLE=dev-a  ${literal}`],
+    ['a role assignment and no command', 'AGENT_FLOW_ROLE=dev-a'],
     ['a configuration file', `${literal} --config x`],
     ['a chained command', `${literal}; true`],
     ['an extra argument', `${literal} --watch`],

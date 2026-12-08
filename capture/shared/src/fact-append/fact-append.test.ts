@@ -34,7 +34,7 @@ const realIo = { openSync, readSync, writeSync, closeSync, fstatSync, lstatSync 
 const durationMs = 60_000
 let at: string
 
-const appendFact = (worktree: string, run: { agentType: unknown; at: string; durationMs?: number }) =>
+const appendFact = (worktree: string, run: { agentType: unknown; statedRole?: unknown; at: string; durationMs?: number }) =>
   appendFactOf(worktree, { durationMs, ...run }, home)
 
 const stepOf = (id: string, role: string, status: string) => ({
@@ -143,6 +143,29 @@ describe('appendFact', () => {
     expect(readFileSync(factsPath, 'utf8')).toBe(
       `${JSON.stringify({ at, tool: 'vitest', step: null, attachment: 'unattached', role: 'qa', roleFrom: 'host', passed: 4, total: 5, failedSuites: 1 })}\n`,
     )
+  })
+
+  it('records a role the agent states as agent-supplied when the host gave none', () => {
+    expect(appendFact(worktree, { agentType: undefined, statedRole: 'dev-a', at })).toEqual({ accepted: true })
+    expect(readFileSync(factsPath, 'utf8')).toBe(
+      `${JSON.stringify({ at, tool: 'vitest', step: '1', attachment: 'role', role: 'dev-a', roleFrom: 'agent', passed: 4, total: 5, failedSuites: 1 })}\n`,
+    )
+  })
+
+  it('ignores a role the agent states when the host gave one', () => {
+    expect(appendFact(worktree, { agentType: 'qa', statedRole: 'dev-a', at })).toEqual({ accepted: true })
+    expect(JSON.parse(readFileSync(factsPath, 'utf8'))).toMatchObject({ step: '2', role: 'qa', roleFrom: 'host' })
+  })
+
+  it.each([
+    ['an id that is no role id', 'reviewer'],
+    ['a role id in capitals', 'DEV-A'],
+    ['a role id with a trailing space', 'dev-a '],
+    ['an empty id', ''],
+    ['a non-string id', 42],
+  ])('records no role for a stated role that is %s', (_label, statedRole) => {
+    expect(appendFact(worktree, { agentType: undefined, statedRole, at })).toEqual({ accepted: true })
+    expect(JSON.parse(readFileSync(factsPath, 'utf8'))).toMatchObject({ step: null, attachment: 'unattached', role: null, roleFrom: null })
   })
 
   it('asks for the step of no role, never of the empty role, so a role-less step is not matched', () => {
