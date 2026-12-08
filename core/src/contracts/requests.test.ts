@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import requestsSchema from '../../schemas/requests.schema.json' with { type: 'json' }
-import { isRequestIdTaken, validateRequests } from './index'
+import { isBlockingRequest, isRequestIdTaken, validateRequests } from './index'
 import { requestsContract } from './requests'
 
 const validRequest = {
@@ -248,6 +248,15 @@ describe('validateRequests', () => {
       field: null,
       message: 'too many errors, only the first 100 are shown',
     })
+  })
+})
+
+describe('isBlockingRequest', () => {
+  it.each([
+    [true, true],
+    [false, false],
+  ])('is %s for a request whose blocking is %s', (blocking, expected) => {
+    expect(isBlockingRequest({ blocking })).toBe(expected)
   })
 })
 

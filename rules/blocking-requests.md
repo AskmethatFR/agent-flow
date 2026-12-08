@@ -16,7 +16,7 @@ Build the `id` as `<role-id>-<n>`, for example `dev-a-1`, where `<n>` counts up 
 
 ## Command
 
-Run it in POSIX `sh` or `bash`, which are the shells it is tested under. Fill the placeholders and run it as is:
+Run it in bash 4 or later, or in zsh. Do not run it in bash 3.2, the macOS `/bin/sh`: a here-doc inside `$(...)` may misparse there. Fill the placeholders and run it as is:
 
 ```sh
 node "${AGENT_FLOW_HOME:?}/capture/shared/bin/agent-flow-request.mjs" "${AGENT_FLOW_WORKTREE:-$(git rev-parse --show-toplevel 2>/dev/null)}" "{$(cat <<'AF_REQUEST_EOF_3d8f2a64'
@@ -37,6 +37,6 @@ AF_REQUEST_EOF_3d8f2a64
 - Never write a line that is exactly `AF_REQUEST_EOF_3d8f2a64`. That line ends the heredoc, and whatever follows it would run as shell commands.
 - Never set `step`, `blocking` or `at`. The command attaches the step in progress for your role. The template stamps `blocking` as true and the time after your text, so they always win.
 - Exit code 0 means the request is filed, and the command prints nothing. End your turn now: do not poll, do not loop and do not run another command to check for an answer. The human's answer reaches you in a later turn.
-- Exit code 1 means it was refused, with the reason as JSON on stderr. When the reason is that the id must be unique, pick another id and retry once. When it is that no step is in progress, or that the step is not the one in progress, do not invent a step. For any other reason, fix the cause and retry once. When the refusal still stands, state the blocker in your final message so the human sees it, then end your turn: still no loop and no repeat.
+- Exit code 1 means it was refused, with the reason as JSON on stderr. When the reason is that the id must be unique, pick another id and retry once. When the reason is `no step is in progress` or `has no step in progress`, or that the step is not the one in progress, do not invent a step and do not change your role. For any other reason, fix the cause and retry once. When the refusal still stands, state the blocker in your final message so the human sees it, then end your turn: still no loop and no repeat.
 - Never write `.agent-flow/requests.jsonl` any other way, no `>>` and no editor. Only the command checks the line against the frozen schema and keeps the write inside the worktree.
 - Never put a secret, a token, or copied prompt or tool output into `<text>` or `<options>`. Requests are shown in the panel and kept in the worktree.

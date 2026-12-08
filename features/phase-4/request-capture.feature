@@ -129,3 +129,25 @@ Feature: Request capture: a role appends one blocking request line and ends its 
     Then the rule tells the agent to end its turn when the command exits 0
     And the rule tells the agent to state the blocker in its final message when a refusal cannot be fixed
     And the rule contains none of "sleep", "while", "until", "watch", "tail -f", "wait"
+    And the rule names the refusals "no step is in progress" and "has no step in progress" together
+
+  @scenario:S13
+  Scenario Outline: A request from a role with no step of its own is refused, even when one other step is in progress
+    Given a worktree whose requests.jsonl has 2 lines
+    And the request plan has only step "s2" in progress for "qa"
+    When agent-flow-request is run with a request by "dev-b" that <names>
+    Then the command exits 1 with the error "has no step in progress" on field "role" of "requests.jsonl"
+    And the outside content and the requests.jsonl are unchanged
+
+    Examples:
+      | names                  |
+      | has no step            |
+      | names step "s2"        |
+
+  @scenario:S14
+  Scenario: A request that is not blocking is refused and nothing is written
+    Given a worktree whose requests.jsonl has 2 lines
+    And the request plan has step "s1" in progress
+    When agent-flow-request is run with a valid request for step "s1" that is not blocking
+    Then the command exits 1 with the error "must be true" on field "blocking" of "requests.jsonl" at no line
+    And the outside content and the requests.jsonl are unchanged

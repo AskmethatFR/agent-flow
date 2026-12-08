@@ -3,7 +3,7 @@ id: "agent-rules"
 type: "technical"
 owner: "architect"
 status: "current"
-updated: "2026-11-08"
+updated: "2026-12-08"
 relations:
   depends-on: ["decisions-jsonl-schema", "capture-events"]
   related: ["host-adapter-boundary", "snapshot-decisions", "workspace-layout-core-boundary", "request-capture"]

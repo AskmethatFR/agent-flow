@@ -201,6 +201,13 @@ Given(
   },
 )
 
+Given(
+  'the request plan has only step {string} in progress for {string}',
+  function (this: RequestWorld, id: string, role: string): void {
+    writePlan(this, [inProgress(id, role)])
+  },
+)
+
 Given('the request plan has no step in progress', function (this: RequestWorld): void {
   writePlan(this, [{ ...inProgress('s1', 'dev-b'), status: 'todo', startedAt: null }])
 })
@@ -226,6 +233,13 @@ When(
   'agent-flow-request is run with a valid request for step {string} with id {string}',
   function (this: RequestWorld, step: string, id: string): void {
     run(this, [this.worktreeArgument, JSON.stringify({ ...validRequest(step), id })])
+  },
+)
+
+When(
+  'agent-flow-request is run with a valid request for step {string} that is not blocking',
+  function (this: RequestWorld, step: string): void {
+    run(this, [this.worktreeArgument, JSON.stringify({ ...validRequest(step), blocking: false })])
   },
 )
 
@@ -516,6 +530,13 @@ Then(
   'the rule tells the agent to state the blocker in its final message when a refusal cannot be fixed',
   function (this: RequestWorld): void {
     assert.match(ruleText(), /^- Exit code 1\b.*\bstate the blocker in your final message\b.*\bend your turn\b/im)
+  },
+)
+
+Then(
+  'the rule names the refusals {string} and {string} together',
+  function (this: RequestWorld, first: string, second: string): void {
+    assert.ok(ruleText().includes(`\`${first}\` or \`${second}\``), `the rule must name \`${first}\` or \`${second}\``)
   },
 )
 

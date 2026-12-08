@@ -146,6 +146,18 @@ describe('appendRequest', () => {
     })
   })
 
+  describe('a request that is not blocking', () => {
+    it('is refused on the blocking field and leaves the file byte for byte', () => {
+      writeFileSync(requestsPath, 'old one\n')
+
+      expect(appendRequest(worktree, { ...request, blocking: false })).toEqual({
+        accepted: false,
+        errors: [{ file: 'requests.jsonl', location: null, field: 'blocking', message: 'must be true' }],
+      })
+      expect(readFileSync(requestsPath, 'utf8')).toBe('old one\n')
+    })
+  })
+
   describe('the id already in the file', () => {
     it('refuses a request whose id a valid line already holds and leaves the file byte for byte', () => {
       const earlier = `${JSON.stringify(request)}\n`
@@ -227,6 +239,20 @@ describe('appendRequest', () => {
       writeFileSync(requestsPath, 'old one\n')
 
       expect(appendRequest(worktree, { ...devB, step: 's2' })).toEqual(stepRefusal('is not the step in progress'))
+      expect(readFileSync(requestsPath, 'utf8')).toBe('old one\n')
+    })
+
+    it.each([
+      ['has no step', devB],
+      ['names the only step in progress', { ...devB, step: 's2' }],
+    ])('refuses a request whose role has no step when another role has the only one: it %s', (_, named) => {
+      writePlan(inProgress('s2', 'qa'))
+      writeFileSync(requestsPath, 'old one\n')
+
+      expect(appendRequest(worktree, named)).toEqual({
+        accepted: false,
+        errors: [{ file: 'requests.jsonl', location: null, field: 'role', message: 'has no step in progress' }],
+      })
       expect(readFileSync(requestsPath, 'utf8')).toBe('old one\n')
     })
 
