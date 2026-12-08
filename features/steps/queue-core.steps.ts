@@ -96,7 +96,7 @@ Then(
   },
 )
 
-Then('the queue is empty',function (this: QueueWorld): void {
+Then('the queue is empty', function (this: QueueWorld): void {
   assert.deepEqual(this.queue.queue, [])
 })
 
@@ -119,4 +119,22 @@ Then(
 
 Then('the request {string} has been waiting {string}', function (this: QueueWorld, id: string, label: string): void {
   assert.equal(requestNamed(this, id).waitingTime?.label, label)
+})
+
+// "r-1" is the oldest, one second before "r-2" and so on; the file lists the newest first.
+Given('{int} pending requests, the file listing the newest first', function (this: QueueWorld, count: number): void {
+  this.requestsText = Array.from({ length: count }, (_, index) => count - index)
+    .map((rank) => requestLine(`r-${rank}`, new Date(Date.UTC(2026, 9, 22, 8, 0, rank)).toISOString().replace('.000Z', 'Z')))
+    .join('\n')
+})
+
+Then('the queue carries the {int} oldest requests, in queue order', function (this: QueueWorld, carried: number): void {
+  assert.deepEqual(
+    this.queue.queue.map(({ id }) => id),
+    Array.from({ length: carried }, (_, index) => `r-${index + 1}`),
+  )
+})
+
+Then('{int} requests are omitted', function (this: QueueWorld, omitted: number): void {
+  assert.equal(this.queue.omittedRequests, omitted)
 })

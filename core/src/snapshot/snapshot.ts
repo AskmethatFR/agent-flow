@@ -23,6 +23,7 @@ import type { TimeSpent } from './time-spent'
 export const MAX_DECISIONS_PER_STEP = 50
 export const MAX_REPORTS_PER_BUILD = 200
 export const MAX_UNATTACHED_FACTS = 50
+export const MAX_QUEUED_REQUESTS = 50
 
 export type FileUnavailable = {
   readonly unavailable: 'missing' | 'unreadable' | 'too-large'
@@ -147,7 +148,7 @@ export const queueOf = (requests: AgentFlowFile, responses: AgentFlowFile, now: 
   }
   const { records, errors } = readJsonl(requestsContract, requests)
   const answers = answersOf(responses)
-  const queue = records
+  const pending = records
     .filter(({ record }) => !answers.ids.has((record as RawRequest).id))
     .map(({ record }) => {
       const { at, options, ...request } = record as RawRequest
@@ -157,7 +158,10 @@ export const queueOf = (requests: AgentFlowFile, responses: AgentFlowFile, now: 
     })
     .sort((a, b) => a.sortKey - b.sortKey)
     .map(({ queued }) => queued)
-  return { queue, omittedRequests: 0, errors: [...errors, ...answers.errors] }
+  // The cap comes after the sort and the answers: the oldest pending requests are kept, the rest counted.
+  // Errors stay uncapped here: each file is already capped by readJsonl (MAX_ERRORS + 1), at most twice that.
+  const omittedRequests = Math.max(0, pending.length - MAX_QUEUED_REQUESTS)
+  return { queue: pending.slice(0, MAX_QUEUED_REQUESTS), omittedRequests, errors: [...errors, ...answers.errors] }
 }
 
 export type SnapshotDecision = {

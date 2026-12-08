@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MAX_ERRORS, MAX_TEXT_LENGTH } from '../contracts/contract-error'
-import { queueOf } from './index'
+import { MAX_QUEUED_REQUESTS, queueOf } from './index'
 
 const now = new Date('2026-10-22T10:38:00Z')
 const noAnswers = { unavailable: 'missing' } as const
@@ -167,12 +167,26 @@ describe('queueOf', () => {
         quickestBaseline = Math.min(quickestBaseline, millisecondsToRead(baseline))
       }
       expect(quickestAdversarial).toBeLessThan(quickestBaseline * 2)
-      const { queue, errors } = queueOf(adversarial, noAnswers, now)
+      const { queue, omittedRequests, errors } = queueOf(adversarial, noAnswers, now)
       expect(errors).toEqual([])
-      expect(queue).toHaveLength(3001)
-      expect(queue.at(-1)).toMatchObject({ id: 'big', waitingTime: null })
+      expect(queue).toHaveLength(50)
+      expect(omittedRequests).toBe(2951)
     },
   )
+
+  it('gives no waiting time to a request with a huge instant, listed last, when the cap leaves it carried', () => {
+    const adversarial = requestsOf(
+      requestLine({ id: 'big', at: adversarialInstant }),
+      ...Array.from({ length: 49 }, (_, index) => requestLine({ id: `r-${index}`, at: '2026-10-22T10:01:00Z' })),
+    )
+
+    const { queue, omittedRequests, errors } = queueOf(adversarial, noAnswers, now)
+
+    expect(errors).toEqual([])
+    expect(queue).toHaveLength(50)
+    expect(omittedRequests).toBe(0)
+    expect(queue.at(-1)).toMatchObject({ id: 'big', waitingTime: null })
+  })
 
   const responseLine = (id: string): string => JSON.stringify({ id, at: '2026-10-22T10:10:00Z', answer: 'The orders table.' })
   const twoRequests = requestsOf(requestLine({ id: 'r-1' }), requestLine({ id: 'r-2' }))
@@ -249,6 +263,47 @@ describe('queueOf', () => {
     const { errors } = queueOf(requestLine(), Array.from({ length: MAX_ERRORS + 10 }, () => 'nope').join('\n'), now)
 
     expect(errors.filter(({ file }) => file === 'responses.jsonl')).toHaveLength(MAX_ERRORS + 1)
+  })
+
+  // r-1 is the oldest; the file lists the newest first, so the cap must follow the order, not the file.
+  const pendingRequests = (count: number, answered = 0): { requests: string; responses: string } => {
+    const ids = Array.from({ length: count }, (_, index) => `r-${count - index}`)
+    return {
+      requests: ids
+        .map((id) => requestLine({ id, at: new Date(Date.UTC(2026, 9, 22, 8, 0, Number(id.slice(2)))).toISOString().replace('.000Z', 'Z') }))
+        .join('\n'),
+      responses: ids
+        .slice(0, answered)
+        .map(responseLine)
+        .join('\n'),
+    }
+  }
+
+  it('caps the queue at 50 requests', () => {
+    expect(MAX_QUEUED_REQUESTS).toBe(50)
+  })
+
+  it.each([
+    [49, 49, 0],
+    [50, 50, 0],
+    [51, 50, 1],
+    [60, 50, 10],
+  ])('carries the oldest of %i pending requests (%i) and counts the omitted (%i)', (pending, carried, omitted) => {
+    const { requests } = pendingRequests(pending)
+
+    const { queue, omittedRequests } = queueOf(requests, noAnswers, now)
+
+    expect(queue.map(({ id }) => id)).toEqual(Array.from({ length: carried }, (_, index) => `r-${index + 1}`))
+    expect(omittedRequests).toBe(omitted)
+  })
+
+  it('does not count the answered requests toward the cap', () => {
+    const { requests, responses } = pendingRequests(55, 5)
+
+    const { queue, omittedRequests } = queueOf(requests, responses, now)
+
+    expect(queue).toHaveLength(50)
+    expect(omittedRequests).toBe(0)
   })
 
   it('lists nothing and no error when the requests file is missing', () => {

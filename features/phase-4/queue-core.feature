@@ -79,3 +79,18 @@ Feature: Core queue: the requests waiting for an answer, in order, with their wa
     When the queue is read at "2026-10-22T10:38:00Z"
     Then the only error is in "responses.jsonl" at line 1, field "none", "is not valid JSON"
     And the queue lists only "r-2"
+
+  @scenario:S8
+  Scenario Outline: The queue carries at most 50 requests, the oldest ones, and counts the omitted ones
+    Given <pending> pending requests, the file listing the newest first
+    And no answers file
+    When the queue is read at "2026-10-22T10:38:00Z"
+    Then the queue carries the <carried> oldest requests, in queue order
+    And <omitted> requests are omitted
+
+    Examples:
+      | pending | carried | omitted |
+      | 49      | 49      | 0       |
+      | 50      | 50      | 0       |
+      | 51      | 50      | 1       |
+      | 60      | 50      | 10      |
