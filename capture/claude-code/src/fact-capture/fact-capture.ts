@@ -4,6 +4,9 @@ import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
 import type { ValidationResult } from '@agent-flow/core/contracts'
 import { appendFact } from '@agent-flow/capture-shared/fact-append'
 import { markEnd, markStart, overlapOf } from '@agent-flow/capture-shared/run-registry'
+import type { ObservedRun } from '@agent-flow/capture-shared/fact-append'
+import { isCucumberCommand } from './cucumber-command'
+import { isStrykerCommand } from './stryker-command'
 import { isVitestCommand } from './vitest-command'
 
 const asObject = (value: unknown): object => (typeof value === 'object' && value !== null ? value : {})
@@ -62,6 +65,34 @@ const leadingRole = (command: unknown): { statedRole: string | undefined; rest: 
   return match === null ? { statedRole: undefined, rest: command } : { statedRole: match[1], rest: (command as string).slice(match[0].length) }
 }
 
+type Tool = ObservedRun['tool']
+
+// The run forms that mark a start of each tool (SEC-F1, USER-R3 on #131): the tool's name, and the npm
+// script that runs it (`npm run bdd`, `npm run mutation`), which writes the same fixed report path
+// without naming the tool. A command that only names a tool's files (`ls reports/cucumber`) is no run.
+const registeredTools: readonly (readonly [Tool, readonly string[]])[] = [
+  ['vitest', ['vitest']],
+  ['cucumber-js', ['cucumber-js', 'npm run bdd']],
+  ['stryker', ['stryker', 'npm run mutation']],
+]
+
+// One start per tool the command mentions (QA-F3 on #131): a command that runs two tools blocks the
+// runs of both. The first refusal stops the marking.
+const markStarts = (home: string, worktree: string, run: string, tools: readonly Tool[], at: Date): ValidationResult => {
+  for (const tool of tools) {
+    const marked = markStart(home, worktree, run, tool, at)
+    if (!marked.accepted) return marked
+  }
+  return { accepted: true }
+}
+
+// The tool is the one whose closed grammar the whole command matches, never a name the event gives.
+const toolOf = (command: unknown): Tool | undefined => {
+  if (isVitestCommand(command)) return 'vitest'
+  if (isCucumberCommand(command)) return 'cucumber-js'
+  return isStrykerCommand(command) ? 'stryker' : undefined
+}
+
 // home is the folder under which the capture host keeps its state (os.homedir() in the hook).
 export function captureFact(
   input: string,
@@ -74,30 +105,35 @@ export function captureFact(
   if (field(payload, 'tool_name') !== 'Bash') return undefined
   const command = field(asObject(field(payload, 'tool_input')), 'command')
   const run = field(payload, 'tool_use_id')
-  // Overlap (docs/technical/decisions/verified-facts.md S17): any Bash command that mentions vitest
-  // is a run of the registry, in the grammar or not, so a run that cannot leave a fact still blocks
-  // the others. Its end is marked at every PostToolUse or PostToolUseFailure, an interrupted one
-  // included, but a run moved to the background has not ended.
-  const registered = typeof run === 'string' && typeof command === 'string' && command.includes('vitest')
+  // Overlap (docs/technical/decisions/verified-facts.md S17): any Bash command that holds a run form
+  // above is a run of the registry, in its grammar or not, so a run that cannot leave a fact still
+  // blocks the others. Its end is marked at every PostToolUse or PostToolUseFailure,
+  // an interrupted one included, but a run moved to the background has not ended.
+  const mentioned =
+    typeof command === 'string'
+      ? registeredTools.filter(([, words]) => words.some((word) => command.includes(word))).map(([tool]) => tool)
+      : []
+  const registered = typeof run === 'string' && mentioned.length > 0 ? run : undefined
   const event = field(payload, 'hook_event_name')
-  if (registered && event === 'PreToolUse') return markStart(home, projectDir, run, now())
-  if (registered && (event === 'PostToolUse' || event === 'PostToolUseFailure') && !isBackgrounded(payload)) {
-    const marked = markEnd(home, projectDir, run, now())
+  if (registered !== undefined && event === 'PreToolUse') return markStarts(home, projectDir, registered, mentioned, now())
+  if (registered !== undefined && (event === 'PostToolUse' || event === 'PostToolUseFailure') && !isBackgrounded(payload)) {
+    const marked = markEnd(home, projectDir, registered, now())
     if (!marked.accepted) return marked
   }
   const { statedRole, rest } = leadingRole(command)
-  if (!endedRun(payload) || !isVitestCommand(rest)) return undefined
+  const tool = toolOf(rest)
+  if (!endedRun(payload) || tool === undefined) return undefined
   if (isElsewhere(field(payload, 'cwd'), projectDir)) return undefined
   const durationMs = field(payload, 'duration_ms')
   if (!isDuration(durationMs)) return undefined
   // A run is the one its PreToolUse started: with no string tool_use_id there is no start to find,
   // and a string one that was never started is refused by the registry.
   if (typeof run !== 'string') return undefined
-  const overlap = overlapOf(home, projectDir, run, now())
+  const overlap = overlapOf(home, projectDir, run, tool, now())
   if (overlap !== undefined) return overlap
   return appendFact(
     projectDir,
-    { agentType: field(payload, 'agent_type'), statedRole, at: now().toISOString(), durationMs },
+    { agentType: field(payload, 'agent_type'), statedRole, tool, at: now().toISOString(), durationMs },
     home,
   )
 }

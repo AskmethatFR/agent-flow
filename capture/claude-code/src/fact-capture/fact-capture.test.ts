@@ -113,6 +113,40 @@ describe('captureFact', () => {
     expect(JSON.parse(readFileSync(factsPath, 'utf8'))).toMatchObject({ step: '7', passed: 8, total: 9 })
   })
 
+  // #131: a cucumber-js or Stryker command of its grammar leaves the fact of its own report.
+  it.each<[string, string, string, string, Record<string, unknown>]>([
+    [
+      'cucumber-js',
+      'npx cucumber-js features --format json:reports/cucumber/cucumber.json',
+      'reports/cucumber/cucumber.json',
+      JSON.stringify([{ elements: [{ steps: [{ result: { status: 'passed' } }] }, { steps: [{ result: { status: 'failed' } }] }] }]),
+      { passed: 1, total: 2, failedSuites: 0 },
+    ],
+    [
+      'stryker',
+      'npx stryker run --mutate core/src/a.ts',
+      'reports/mutation/mutation.json',
+      JSON.stringify({ schemaVersion: '1.0', files: { 'a.ts': { mutants: [{ status: 'Killed' }, { status: 'NoCoverage' }] } } }),
+      { detected: 1, surviving: 1 },
+    ],
+  ])('appends one %s fact for a run of its grammar', (tool, command, path, report, counts) => {
+    mkdirSync(join(worktree, path, '..'), { recursive: true })
+    writeFileSync(join(worktree, path), report)
+    expect(captureFact(passing({ tool_input: { command } }), worktree, now)).toEqual({ accepted: true })
+    expect(readFileSync(factsPath, 'utf8')).toBe(
+      `${JSON.stringify({ at: end.toISOString(), tool, step: '7', attachment: 'role', role: 'qa', roleFrom: 'host', ...counts })}\n`,
+    )
+  })
+
+  it.each([
+    ['a whole-repo Stryker run', 'npx stryker run'],
+    ['the mutation npm script', 'npm run mutation -- --mutate core/src/a.ts'],
+    ['a cucumber-js run with no JSON format', 'npx cucumber-js features'],
+  ])('writes nothing for %s', (_label, command) => {
+    expect(captureFact(passing({ tool_input: { command } }), worktree, now)).toBeUndefined()
+    expect(existsSync(factsPath)).toBe(false)
+  })
+
   it('records a leading AGENT_FLOW_ROLE as an agent-supplied role when the event carries no agent type', () => {
     const command = `AGENT_FLOW_ROLE=dev-a ${literal}`
     expect(captureFact(passing({ agent_type: undefined, tool_input: { command } }), worktree, now)).toEqual({ accepted: true })
@@ -341,7 +375,7 @@ describe('captureFact with the run registry', () => {
   const at = (offset: number) => () => new Date(end.getTime() + offset)
   const ending = (run: string, overlays: Record<string, unknown> = {}, response: Record<string, unknown> = {}) =>
     passing({ tool_use_id: run, ...overlays }, response)
-  const startLine = (run: string, clock: () => Date) => JSON.stringify({ run, tool: 'vitest', start: clock().toISOString() })
+  const startLine = (run: string, clock: () => Date, tool = 'vitest') => JSON.stringify({ run, tool, start: clock().toISOString() })
   const endLine = (run: string, clock: () => Date) => JSON.stringify({ run, end: clock().toISOString() })
 
   it('marks the start of a vitest run on its PreToolUse, and writes no fact', () => {
@@ -356,14 +390,114 @@ describe('captureFact with the run registry', () => {
     expect(readFileSync(registry(), 'utf8')).toBe(`${startLine('toolu_01', now)}\n`)
   })
 
+  // #131: a cucumber-js or Stryker run is a run of the registry too, in its grammar or not.
+  it.each([
+    ['cucumber-js', 'npx cucumber-js --profile ci'],
+    ['stryker', 'npx stryker run'],
+  ])('marks the start and the end of any Bash command that mentions %s', (tool, command) => {
+    captureFact(starting('toolu_01', { tool_input: { command } }), worktree, at(-60_000))
+    captureFact(ending('toolu_01', { tool_input: { command } }), worktree, now)
+    expect(readFileSync(registry(), 'utf8')).toBe(`${startLine('toolu_01', at(-60_000), tool)}\n${endLine('toolu_01', now)}\n`)
+  })
+
+  // QA-F3 on #131: a start names its tool, one start per tool the command mentions.
+  it('marks one start per tool a command mentions, in the registry order', () => {
+    const command = 'npx stryker run --mutate a.ts && npx vitest run && npx cucumber-js'
+    expect(captureFact(starting('toolu_01', { tool_input: { command } }), worktree, now)).toEqual({ accepted: true })
+    expect(readFileSync(registry(), 'utf8')).toBe(
+      ['vitest', 'cucumber-js', 'stryker'].map((tool) => `${startLine('toolu_01', now, tool)}\n`).join(''),
+    )
+  })
+
+  const strykerCommand = 'npx stryker run --mutate core/src/a.ts'
+  const cucumberCommand = 'npx cucumber-js --format json:reports/cucumber/cucumber.json'
+  const cucumberReport = JSON.stringify([{ elements: [{ steps: [{ result: { status: 'passed' } }] }] }])
+
+  it('appends the vitest fact while a Stryker run of the worktree is in flight', () => {
+    captureFact(starting('toolu_02', { tool_input: { command: strykerCommand } }), worktree, at(-50_000))
+    captureFact(starting('toolu_01'), worktree, at(-40_000))
+    expect(captureFact(ending('toolu_01'), worktree, now)).toEqual({ accepted: true })
+    expect(JSON.parse(readFileSync(factsPath, 'utf8'))).toMatchObject({ tool: 'vitest', passed: 8, total: 9 })
+  })
+
+  it('appends the cucumber-js fact while a Stryker run of the worktree is in flight', () => {
+    mkdirSync(join(worktree, 'reports', 'cucumber'))
+    writeFileSync(join(worktree, 'reports', 'cucumber', 'cucumber.json'), cucumberReport)
+    captureFact(starting('toolu_02', { tool_input: { command: strykerCommand } }), worktree, at(-50_000))
+    captureFact(starting('toolu_01', { tool_input: { command: cucumberCommand } }), worktree, at(-40_000))
+    expect(captureFact(ending('toolu_01', { tool_input: { command: cucumberCommand } }), worktree, now)).toEqual({ accepted: true })
+    expect(JSON.parse(readFileSync(factsPath, 'utf8'))).toMatchObject({ tool: 'cucumber-js', passed: 1, total: 1 })
+  })
+
+  it.each([
+    ['cucumber-js', cucumberCommand, cucumberCommand],
+    ['vitest', literal, 'npx stryker run && vitest --watch'],
+  ])('writes no %s line while another run of that tool is in flight', (tool, command, other) => {
+    mkdirSync(join(worktree, 'reports', 'cucumber'))
+    writeFileSync(join(worktree, 'reports', 'cucumber', 'cucumber.json'), cucumberReport)
+    captureFact(starting('toolu_02', { tool_input: { command: other } }), worktree, at(-50_000))
+    captureFact(starting('toolu_01', { tool_input: { command } }), worktree, at(-40_000))
+    expect(captureFact(ending('toolu_01', { tool_input: { command } }), worktree, now)).toEqual({
+      accepted: false,
+      errors: [{ file: 'runs.jsonl', location: null, field: null, message: `overlaps another ${tool} run` }],
+    })
+    expect(existsSync(factsPath)).toBe(false)
+  })
+
+  // SEC-F1 on #131: an npm script writes the same fixed report path without naming the tool, so the
+  // start is marked on `cucumber` for cucumber-js and on `stryker` or `mutat` for Stryker.
+  const mutationScript = 'npm run mutation -- --mutate core/src/a.ts'
+  const bddScript = 'npm run bdd -- --format json:reports/cucumber/cucumber.json'
+
+  it.each([
+    ['stryker', mutationScript],
+    ['stryker', 'npm run mutation'],
+    ['stryker', 'npx stryker run'],
+    ['cucumber-js', bddScript],
+    ['cucumber-js', 'npx cucumber-js'],
+  ])('marks a %s start for the command %s', (tool, command) => {
+    expect(captureFact(starting('toolu_01', { tool_input: { command } }), worktree, now)).toEqual({ accepted: true })
+    expect(readFileSync(registry(), 'utf8')).toBe(`${startLine('toolu_01', now, tool)}\n`)
+  })
+
+  it.each([
+    ['stryker', strykerCommand, mutationScript],
+    ['cucumber-js', cucumberCommand, bddScript],
+  ])('writes no %s line while the npm script of that tool is in flight', (tool, command, other) => {
+    mkdirSync(join(worktree, 'reports', 'cucumber'))
+    writeFileSync(join(worktree, 'reports', 'cucumber', 'cucumber.json'), cucumberReport)
+    captureFact(starting('toolu_02', { tool_input: { command: other } }), worktree, at(-50_000))
+    captureFact(starting('toolu_01', { tool_input: { command } }), worktree, at(-40_000))
+    expect(captureFact(ending('toolu_01', { tool_input: { command } }), worktree, now)).toEqual({
+      accepted: false,
+      errors: [{ file: 'runs.jsonl', location: null, field: null, message: `overlaps another ${tool} run` }],
+    })
+    expect(existsSync(factsPath)).toBe(false)
+  })
+
   it.each<[string, string]>([
     ['a command that does not mention vitest', starting('toolu_01', { tool_input: { command: 'npm test' } })],
     ['no command', starting('toolu_01', { tool_input: {} })],
     ['another tool', starting('toolu_01', { tool_name: 'Agent' })],
     ['no tool_use_id', starting('toolu_01', { tool_use_id: undefined })],
     ['a tool_use_id that is not a string', starting('toolu_01', { tool_use_id: 1 })],
+    // USER-R3 on #131: only the run forms register, not a command that merely names a tool's files.
+    ['a grep for cucumber', starting('toolu_01', { tool_input: { command: 'grep -rn cucumber features' } })],
+    ['a listing of the cucumber report folder', starting('toolu_01', { tool_input: { command: 'ls reports/cucumber' } })],
+    ['a read of the mutation report reader', starting('toolu_01', { tool_input: { command: 'cat core/src/snapshot/mutation-report.ts' } })],
+    ['a listing of the mutation report folder', starting('toolu_01', { tool_input: { command: 'ls reports/mutation' } })],
+    ['a grep for mutation', starting('toolu_01', { tool_input: { command: 'grep -rn mutation docs' } })],
+    ['another npm script', starting('toolu_01', { tool_input: { command: 'npm run typecheck' } })],
   ])('marks nothing and creates nothing under the home for %s', (_label, input) => {
     expect(captureFact(input, worktree, now)).toBeUndefined()
+    expect(existsSync(join(home, '.local'))).toBe(false)
+  })
+
+  it.each<[string, string]>([
+    ['the end of a command that mentions no tool', ending('toolu_01', { tool_input: { command: 'npm test' } })],
+    ['an end with no tool_use_id', ending('toolu_01', { tool_use_id: undefined })],
+  ])('marks no end and creates nothing under the home for %s', (_label, input) => {
+    captureFact(input, worktree, now)
     expect(existsSync(join(home, '.local'))).toBe(false)
   })
 
