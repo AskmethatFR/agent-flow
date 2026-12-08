@@ -36,3 +36,15 @@ Feature: The panel lists the requests waiting for an answer
     When I open the panel
     Then the To decide queue lists 50 requests
     And the To decide queue ends with the notice "Requests not shown: 1"
+
+  @scenario:S5
+  Scenario Outline: A blocking request carries a Blocking marker, a non-blocking one carries none
+    Given a plan with step "s4" in progress
+    And a request "r-5" on "s4" with text "Approve the rollout?" and blocking <blocking>
+    When I open the panel
+    Then the To decide queue shows the blocking marker <marker>
+
+    Examples:
+      | blocking | marker |
+      | true     | shown  |
+      | false    | none   |

@@ -21,6 +21,7 @@ const Body = ({ state, theme }: { state: PanelState; theme: PluginWorkspacePanel
           queue={state.reply.snapshot.queue}
           omittedRequests={state.reply.snapshot.omittedRequests}
           textColor={theme.colors.foreground}
+          accentColor={theme.colors.accent}
         />
         <PlanRail
           snapshot={state.reply.snapshot}

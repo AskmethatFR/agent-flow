@@ -79,9 +79,22 @@ When('an answer to {string} is written and the panel polls', async function (thi
 Then(
   'the To decide queue shows {string} with type {string}, step {string} and waiting time {string}',
   function (this: QueueWorld, text: string, type: string, step: string, waiting: string) {
-    assert.deepEqual(queueTexts(this), [text, `Type: ${type}`, `Step: ${step}`, waiting], JSON.stringify(this.texts))
+    assert.deepEqual(queueTexts(this), [text, `Type: ${type}`, `Step: ${step}`, waiting, 'Blocking'], JSON.stringify(this.texts))
   },
 )
+
+Given(
+  'a request {string} on {string} with text {string} and blocking {word}',
+  function (this: QueueWorld, id: string, step: string, text: string, blocking: string) {
+    assert.ok(blocking === 'true' || blocking === 'false', `blocking must be true or false, not ${blocking}`)
+    raise(this, { ...requestOf(id, 'question', step, text, '2026-11-02T10:00:00Z'), blocking: blocking === 'true' })
+  },
+)
+
+Then('the To decide queue shows the blocking marker {word}', function (this: QueueWorld, marker: string) {
+  assert.ok(marker === 'shown' || marker === 'none', `marker must be shown or none, not ${marker}`)
+  assert.equal(queueTexts(this).includes('Blocking'), marker === 'shown', JSON.stringify(this.texts))
+})
 
 Then('the To decide queue shows {string} before {string}', function (this: QueueWorld, first: string, second: string) {
   assert.deepEqual(requestTexts(this), [`Request ${first}`, `Request ${second}`], JSON.stringify(this.texts))

@@ -842,6 +842,7 @@ describe('AgentFlowPanel to decide queue', () => {
       'Type: question',
       'Step: s4',
       '38 min',
+      'Blocking',
       '#42',
       'Add login',
       'No steps yet.',
@@ -865,7 +866,7 @@ describe('AgentFlowPanel to decide queue', () => {
   it('shows no waiting line for a request with no waiting time', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [queued('r-1', 'No instant')] }))
 
-    expect(panel.texts()).toEqual(['To decide', 'No instant', 'Type: question', 'Step: s4', '#42', 'Add login', 'No steps yet.'])
+    expect(panel.texts()).toEqual(['To decide', 'No instant', 'Type: question', 'Step: s4', 'Blocking', '#42', 'Add login', 'No steps yet.'])
     await panel.unmount()
   })
 
@@ -907,12 +908,42 @@ describe('AgentFlowPanel to decide queue', () => {
       'Type: question',
       'Step: s4',
       '38 min',
+      'Blocking',
       'Requests not shown: 3',
       '#42',
       'Add login',
       'No steps yet.',
     ])
     expect(panel.styleOf('Requests not shown: 3')).toEqual({ color: '#fff' })
+    await panel.unmount()
+  })
+
+  it('marks only the blocking request with a Blocking line in the accent colour, after its own rows', async () => {
+    const queue = [queued('r-1', 'Approve the rollout?', waiting), { ...queued('r-2', 'FYI only'), blocking: false }]
+    const panel = await renderPanel(async () => snapshotReply({ steps: [], queue }))
+
+    const texts = panel.texts()
+    expect(texts.slice(0, texts.indexOf('#42'))).toEqual([
+      'To decide',
+      'Approve the rollout?',
+      'Type: question',
+      'Step: s4',
+      '38 min',
+      'Blocking',
+      'FYI only',
+      'Type: question',
+      'Step: s4',
+    ])
+    expect(panel.styleOf('Blocking')).toEqual({ color: '#08f' })
+    expect(panel.styleOf('Approve the rollout?')).toEqual({ color: '#fff' })
+    expect(panel.styleOf('FYI only')).toEqual({ color: '#fff' })
+    await panel.unmount()
+  })
+
+  it('shows no Blocking line when every request is non-blocking', async () => {
+    const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [{ ...queued('r-1', 'Just a note'), blocking: false }] }))
+
+    expect(panel.texts()).not.toContain('Blocking')
     await panel.unmount()
   })
 })
