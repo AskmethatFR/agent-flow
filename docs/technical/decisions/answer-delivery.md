@@ -53,5 +53,5 @@ A blocked agent writes its request and ends its turn ([[request-capture]]). The 
 - **User rulings**: an id outside the schema pattern is refused whole (`invalid-answer`); a valid id with no valid request line is saved with no wake; there is no RPC in #177 (it lands with #179); duplicate answers are saved without refusal (#179 owns that); the record of who answered is deferred to epic #6.
 - **MUST**: the answer is in `responses.jsonl` before any wake is sent.
 - **MUST NOT**: put the answer, a path or an error text in the wake, the reply or a log.
-- **MUST NOT**: send to an agent whose `pendingPermissions` is non-empty or whose `attentionReason` is `permission` ([[paseo-messaging]] Consequences); `wakeOf` holds the guard and fails closed: a `pendingPermissions` that is neither a list nor null gives no wake, and the answer stays saved.
+- **MUST NOT**: send to an agent whose `pendingPermissions` is non-empty or whose `attentionReason` is `permission` ([[paseo-messaging]] Consequences); `wakeOf` holds the guard and fails closed: a `pendingPermissions` that is neither a list, null nor absent gives no wake, and the answer stays saved.
 - **Out of scope**: the RPC and the panel form (#179), the record of the answering human (epic #6).

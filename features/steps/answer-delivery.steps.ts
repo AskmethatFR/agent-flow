@@ -43,6 +43,7 @@ type AnswerDeliveryWorld = {
   hostAgents: HostAgent[]
   sends: Send[]
   answered: { id: string; answer: string }
+  rejection: (Error & { code?: string }) | undefined
   reply: AnswerReply
 }
 
@@ -159,7 +160,24 @@ Given(
   },
 )
 
-Given('the host has these agents:', function (this: AnswerDeliveryWorld, table: DataTable): void {
+// The host's receipt codes reach the plugin as an Error with a `code` (messaging.md gives the codes, not the shape).
+const hostRejections: Record<string, () => Error & { code?: string }> = {
+  agent_request_key_conflict: () =>
+    Object.assign(new Error('host refused the send: agent_request_key_conflict'), { code: 'agent_request_key_conflict' }),
+  agent_request_outcome_unknown: () =>
+    Object.assign(new Error('host refused the send: agent_request_outcome_unknown'), {
+      code: 'agent_request_outcome_unknown',
+    }),
+  'an unrelated host error': () => new Error('host fell over: sentinel-reason-9d2e'),
+}
+
+Given('the host rejects the send with {string}', function (this: AnswerDeliveryWorld, rejection: string): void {
+  const rejects = hostRejections[rejection]
+  assert.ok(rejects, `unknown rejection: ${rejection}`)
+  this.rejection = rejects()
+})
+
+Given('the host has these agents:',function (this: AnswerDeliveryWorld, table: DataTable): void {
   const elsewhere = join(this.root, 'elsewhere')
   mkdirSync(elsewhere)
   const rootOf = { 'that worktree': this.worktree, 'another worktree': elsewhere }
@@ -238,6 +256,7 @@ const agentsOf = (world: AnswerDeliveryWorld): AnswerAgents => ({
     send: async (text, options) => {
       const responsesWhenSent = existsSync(responsesPath(world)) ? readFileSync(responsesPath(world), 'utf8') : null
       world.sends.push({ agentId, text, options, responsesWhenSent })
+      if (world.rejection !== undefined) throw world.rejection
     },
   }),
 })
@@ -332,6 +351,14 @@ Then('the answer {string} appears nowhere in the call', function (this: AnswerDe
   assert.ok(this.sends.length > 0, 'a send must have been recorded')
   const { agentId, text, options } = this.sends[0] as Send
   assert.ok(!JSON.stringify({ agentId, text, options }).includes(answer))
+})
+
+Then('the reply carries no text of the rejection', function (this: AnswerDeliveryWorld): void {
+  assert.ok(this.rejection !== undefined, 'a rejection must have been set up')
+  const { message, code } = this.rejection
+  const reply = JSON.stringify(this.reply)
+  assert.ok(!reply.includes(message))
+  if (code !== undefined) assert.ok(!reply.includes(code))
 })
 
 Then('responses.jsonl already held the answer line when the send ran', function (this: AnswerDeliveryWorld): void {

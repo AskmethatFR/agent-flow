@@ -138,3 +138,22 @@ Feature: Answer delivery: the answer is written to responses.jsonl, then the wai
       | a pending permission                                 |
       | the attention reason permission                      |
       | pending permissions that are neither a list nor null |
+
+  @scenario:S10
+  Scenario Outline: A rejected wake is not retried and the answer is kept
+    Given a worktree whose responses.jsonl already has 2 lines
+    And the worktree has the request "dev-a-1" in requests.jsonl
+    And the host has an idle agent "agent-1" on that worktree
+    And the host rejects the send with "<rejection>"
+    When the human answers "dev-a-1" with "Use option B"
+    Then responses.jsonl holds one new line with the id "dev-a-1", the clock time and the answer "Use option B"
+    And the reply is "answered"
+    And exactly one send is recorded, to "agent-1"
+    And the send options are exactly "steer" and the message id "dev-a-1"
+    And the reply carries no text of the rejection
+
+    Examples:
+      | rejection                     |
+      | agent_request_key_conflict    |
+      | agent_request_outcome_unknown |
+      | an unrelated host error       |

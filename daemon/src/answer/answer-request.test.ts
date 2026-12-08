@@ -184,6 +184,46 @@ describe('answerRequest', () => {
       expect(sends).toHaveLength(1)
     })
 
+    // The host's receipt codes reach the plugin as an Error with a `code` (messaging.md gives the codes, not the shape).
+    const coded = (code: string): Error => Object.assign(new Error(`host refused the send: ${code}`), { code })
+    const rejecting = (error: unknown) => () => Promise.reject(error)
+    const throwing = (error: unknown) => () => {
+      throw error
+    }
+
+    it.each([
+      ['agent_request_key_conflict', rejecting(coded('agent_request_key_conflict')), 'agent_request_key_conflict'],
+      ['agent_request_outcome_unknown', rejecting(coded('agent_request_outcome_unknown')), 'agent_request_outcome_unknown'],
+      ['any other error', rejecting(new Error('host fell over: sentinel-reason-9d2e')), 'sentinel-reason-9d2e'],
+      ['a rejection that is not an Error', rejecting('sentinel-raw-4b1a'), 'sentinel-raw-4b1a'],
+      ['a send that throws at once', throwing(new Error('sentinel-sync-77c0')), 'sentinel-sync-77c0'],
+    ])('does not retry after %s, keeps the answer and says nothing of it', async (_name, fail, text) => {
+      const sends: Sent[] = []
+      const agents: AnswerAgents = {
+        ...recordingAgents(root, 'agent-1', sends),
+        ref: (id) => ({
+          send: (sentText, options) => {
+            sends.push({ agentId: id, text: sentText, options, responses: readFileSync(responses, 'utf8') })
+            return fail()
+          },
+        }),
+      }
+
+      const reply = await answerRequest(valid, workspaceOf(root), agents)
+
+      expect(reply).toStrictEqual({ kind: 'answered' })
+      expect(JSON.stringify(reply)).not.toContain(text)
+      expect(sends).toStrictEqual([
+        {
+          agentId: 'agent-1',
+          text: 'agent-flow: a response to request dev-a-1 is available; read it from responses.jsonl',
+          options: { activeTurnBehavior: 'steer', messageId: 'dev-a-1' },
+          responses: answerLine,
+        },
+      ])
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
+
     it('replies answered, the answer saved, when the host fails to list its agents', async () => {
       const failing: AnswerAgents = { ...noAgents, list: () => Promise.reject(new Error('host down')) }
 
