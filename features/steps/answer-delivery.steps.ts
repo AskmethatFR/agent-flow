@@ -19,12 +19,16 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { After, Given, Then, When } from '@cucumber/cucumber'
+import type { DataTable } from '@cucumber/cucumber'
 import { MAX_TEXT_LENGTH, validateRequests } from '@agent-flow/core/contracts'
 import { createAnswerRequest } from '@agent-flow/daemon/answer'
 import type { AnswerAgents, AnswerReply } from '@agent-flow/daemon/answer'
 import type { WorkspaceSource } from '@agent-flow/daemon/snapshot'
 
 type AgentEntries = Awaited<ReturnType<AnswerAgents['list']>>['entries']
+
+// An agent as the host holds it: where it works and when it was last updated.
+type HostAgent = { id: string; worktreeRoot: string; updatedAt: string }
 
 // What the recorder saw of one `agents.ref(id).send(text, options)` call.
 type Send = { agentId: string; text: string; options: unknown; responsesWhenSent: string | null }
@@ -35,7 +39,7 @@ type AnswerDeliveryWorld = {
   responsesBefore: string | null
   workspaces: WorkspaceSource | undefined
   before: Map<string, string>
-  agentEntries: AgentEntries
+  hostAgents: HostAgent[]
   sends: Send[]
   answered: { id: string; answer: string }
   reply: AnswerReply
@@ -129,15 +133,26 @@ Given('the host does not know the workspace', function (this: AnswerDeliveryWorl
 })
 
 Given('the host has no agent on that worktree', function (this: AnswerDeliveryWorld): void {
-  this.agentEntries = []
+  this.hostAgents = []
 })
 
 Given(
   'the host has an idle agent {string} on that worktree',
   function (this: AnswerDeliveryWorld, id: string): void {
-    this.agentEntries = [{ agent: { id, status: 'idle' }, project: { checkout: { worktreeRoot: this.worktree } } }]
+    this.hostAgents = [{ id, worktreeRoot: this.worktree, updatedAt: '2026-12-08T08:00:00Z' }]
   },
 )
+
+Given('the host has these agents:', function (this: AnswerDeliveryWorld, table: DataTable): void {
+  const elsewhere = join(this.root, 'elsewhere')
+  mkdirSync(elsewhere)
+  const rootOf = { 'that worktree': this.worktree, 'another worktree': elsewhere }
+  this.hostAgents = table.hashes().map(({ agent, worktree, updated }) => {
+    const worktreeRoot = rootOf[worktree as keyof typeof rootOf]
+    assert.ok(worktreeRoot, `unknown worktree: ${worktree}`)
+    return { id: agent as string, worktreeRoot, updatedAt: updated as string }
+  })
+})
 
 const requestLineOf = (id: string, extra: Record<string, unknown> = {}): string =>
   JSON.stringify({
@@ -184,9 +199,22 @@ Given('the worktree requests.jsonl is {string}', function (this: AnswerDeliveryW
   makeState(this)
 })
 
+// The host orders and pages its agents as the request asks; the daemon never sorts.
+const listedBy = (hostAgents: HostAgent[], options: Parameters<AnswerAgents['list']>[0]): AgentEntries => {
+  const sorted = [...hostAgents]
+  for (const { key, direction } of [...options.sort].reverse()) {
+    assert.equal(key, 'updated_at', `the host sorts on updated_at only, not ${key}`)
+    const sign = direction === 'desc' ? -1 : 1
+    sorted.sort((a, b) => sign * (Date.parse(a.updatedAt) - Date.parse(b.updatedAt)))
+  }
+  return sorted
+    .slice(0, options.page.limit)
+    .map(({ id, worktreeRoot }) => ({ agent: { id, status: 'idle' }, project: { checkout: { worktreeRoot } } }))
+}
+
 // The recorder: every `ref(id).send(...)` lands in `sends`, with responses.jsonl as it was at that moment.
 const agentsOf = (world: AnswerDeliveryWorld): AnswerAgents => ({
-  list: async () => ({ entries: world.agentEntries }),
+  list: async (options) => ({ entries: listedBy(world.hostAgents, options) }),
   ref: (agentId) => ({
     send: async (text, options) => {
       const responsesWhenSent = existsSync(responsesPath(world)) ? readFileSync(responsesPath(world), 'utf8') : null

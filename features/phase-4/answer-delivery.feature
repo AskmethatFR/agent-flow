@@ -97,3 +97,28 @@ Feature: Answer delivery: the answer is written to responses.jsonl, then the wai
       | holds the id on a line that fails the contract |
       | is a symlink to a valid outside file           |
       | is over the size bound                         |
+
+  @scenario:S7
+  Scenario: Only the most recently updated agent on the worktree is woken
+    Given a worktree whose responses.jsonl already has 2 lines
+    And the worktree has the request "dev-a-1" in requests.jsonl
+    And the host has these agents:
+      | agent     | worktree         | updated              |
+      | agent-old | that worktree    | 2026-12-08T08:00:00Z |
+      | agent-new | that worktree    | 2026-12-08T09:00:00Z |
+      | agent-far | another worktree | 2026-12-08T09:30:00Z |
+    When the human answers "dev-a-1" with "Use option B"
+    Then the reply is "answered"
+    And exactly one send is recorded, to "agent-new"
+
+  @scenario:S8
+  Scenario: An agent on another worktree only is not woken, and the answer is saved
+    Given a worktree whose responses.jsonl already has 2 lines
+    And the worktree has the request "dev-a-1" in requests.jsonl
+    And the host has these agents:
+      | agent     | worktree         | updated              |
+      | agent-far | another worktree | 2026-12-08T09:30:00Z |
+    When the human answers "dev-a-1" with "Use option B"
+    Then responses.jsonl holds one new line with the id "dev-a-1", the clock time and the answer "Use option B"
+    And the reply is "answered"
+    And no send is recorded
