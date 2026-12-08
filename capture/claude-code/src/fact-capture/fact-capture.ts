@@ -56,10 +56,10 @@ const isElsewhere = (cwd: unknown, projectDir: string): boolean => {
 // letters, digits, `_` and `-` only: anything else (`;`, `&`, `|`, `>`, `$`, a quote...) is shell
 // syntax the host ran, so it is no prefix and the command is refused whole. The id is returned as
 // written: the appender keeps it only when it is a role id (docs verified-facts.md S12 (a)).
+// No string guard: isVitestCommand refuses any non-string left in rest (an array that reads as a prefixed command is cut as an array, so it stays an array).
 const leadingRole = (command: unknown): { statedRole: string | undefined; rest: unknown } => {
-  if (typeof command !== 'string') return { statedRole: undefined, rest: command }
-  const match = /^AGENT_FLOW_ROLE=([A-Za-z0-9_-]+) /.exec(command)
-  return match === null ? { statedRole: undefined, rest: command } : { statedRole: match[1], rest: command.slice(match[0].length) }
+  const match = /^AGENT_FLOW_ROLE=([A-Za-z0-9_-]+) /.exec(String(command))
+  return match === null ? { statedRole: undefined, rest: command } : { statedRole: match[1], rest: (command as string).slice(match[0].length) }
 }
 
 // home is the folder under which the capture host keeps its state (os.homedir() in the hook).

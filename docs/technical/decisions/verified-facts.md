@@ -453,7 +453,7 @@ Consequences, each pinned by a test (`vitest-command.test.ts`): no leading envir
 
 **Attachment.** The writer asks `decisionStepOf(plan, role)` (`core/src/lifecycle/decision-step.ts:37-47`) and writes the kind it returns: `role` when a step in progress carries the run's role, `only-step` when exactly one step is in progress and it is another role's or the run has none (S12 (c)). It writes only the step id that call returns (Step MUST).
 
-**Role resolution** sits in `capture/shared` (`capture/shared/src/fact-append/fact-append.ts:33-37`): the event's `agent_type` gives the role when it is a bare `ROLE_IDS` value or one with the `agentic-team:` prefix (G2), with `roleFrom: "host"`, or the agent-stated `ROLE_IDS` id, `roleFrom: "agent"`, when the host gave none. Otherwise the role is `null`, never `''`, and `roleFrom` is `null`.
+**Role resolution** sits in `capture/shared` (`capture/shared/src/fact-append/fact-append.ts:33-37` for the host role, `:106-108,123` for the agent-stated one): the event's `agent_type` gives the role when it is a bare `ROLE_IDS` value or one with the `agentic-team:` prefix (G2), with `roleFrom: "host"`, or the agent-stated `ROLE_IDS` id, `roleFrom: "agent"`, when the host gave none. Otherwise the role is `null`, never `''`, and `roleFrom` is `null`.
 
 **Met by S17: the Overlap MUST and its "Test owed by #128"** (S13 MUSTs). The first #128 writer did not meet it, and #112 reads the file (S15), so a misattributed line would have reached a reader. The run registry of S17 meets it, and `fact-capture/S17` is the owed test. The provenance MUST below is met by the confirmation rule of S17 (`report-feed/S7`).
 

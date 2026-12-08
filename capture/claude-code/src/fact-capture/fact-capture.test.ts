@@ -148,6 +148,21 @@ describe('captureFact', () => {
     expect(existsSync(factsPath)).toBe(false)
   })
 
+  // The role prefix is looked for in the command's text, so a command that is no string must still be
+  // refused whole, even when its text would read as a prefixed vitest command.
+  it.each<[string, unknown]>([
+    ['an array that reads as a prefixed command', [`AGENT_FLOW_ROLE=dev-a ${literal}`]],
+    ['an array that reads as the bare command', [literal]],
+    ['an array of an array that reads as a prefixed command', [[`AGENT_FLOW_ROLE=dev-a ${literal}`]]],
+    ['an object', { command: `AGENT_FLOW_ROLE=dev-a ${literal}` }],
+    ['a number', 42],
+    ['null', null],
+    ['a boolean', true],
+  ])('writes nothing for a command that is %s', (_label, command) => {
+    expect(captureFact(passing({ agent_type: undefined, tool_input: { command } }), worktree, now)).toBeUndefined()
+    expect(existsSync(factsPath)).toBe(false)
+  })
+
   it.each([
     ['an echo into the report path', 'echo {} > reports/vitest/vitest.json'],
     ['a role assignment after the command', `${literal} AGENT_FLOW_ROLE=dev-a`],
