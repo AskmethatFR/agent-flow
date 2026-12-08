@@ -35,3 +35,21 @@ Feature: Core queue: the requests waiting for an answer, in order, with their wa
       | at                  |
       | yesterday           |
       | 2026-10-22T10:00:00 |
+
+  @scenario:S4
+  Scenario: An answered request leaves the queue
+    Given a request "r-1" raised at "2026-10-22T10:00:00Z"
+    And a request "r-2" raised at "2026-10-22T10:05:00Z"
+    And an answer to "r-1"
+    When the queue is read at "2026-10-22T10:38:00Z"
+    Then the queue lists only "r-2"
+
+  @scenario:S5
+  Scenario: A request answered several times leaves the queue with no error
+    Given a request "r-1" raised at "2026-10-22T10:00:00Z"
+    And an answer to "r-1"
+    And an answer to "r-1"
+    And an answer to "r-1"
+    When the queue is read at "2026-10-22T10:38:00Z"
+    Then the queue is empty
+    And the queue has no error

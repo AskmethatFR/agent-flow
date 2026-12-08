@@ -20,7 +20,9 @@ const requestLine = (id: string, at: string): string =>
     blocking: true,
   })
 
-const requestNamed = (world: QueueWorld, id: string): QueuedRequest => {
+const responseLine = (id: string): string => JSON.stringify({ id, at: '2026-10-22T10:10:00Z', answer: 'The orders table.' })
+
+const requestNamed =(world: QueueWorld, id: string): QueuedRequest => {
   const found = world.queue.queue.find((candidate) => candidate.id === id)
   assert.ok(found !== undefined)
   return found
@@ -56,12 +58,28 @@ Then('the queue has no error', function (this: QueueWorld): void {
   assert.deepEqual(this.queue.errors, [])
 })
 
-Given('no answers file',function (this: QueueWorld): void {
+Given('no answers file', function (this: QueueWorld): void {
   this.responses = { unavailable: 'missing' }
 })
 
+Given('an answer to {string}', function (this: QueueWorld, id: string): void {
+  const line = responseLine(id)
+  this.responses = typeof this.responses === 'string' ? `${this.responses}\n${line}` : line
+})
+
 When('the queue is read at {string}', function (this: QueueWorld, now: string): void {
-  this.queue = queueOf(this.requestsText ?? '',this.responses, new Date(now))
+  this.queue = queueOf(this.requestsText ?? '', this.responses, new Date(now))
+})
+
+Then('the queue lists only {string}', function (this: QueueWorld, id: string): void {
+  assert.deepEqual(
+    this.queue.queue.map((request) => request.id),
+    [id],
+  )
+})
+
+Then('the queue is empty', function (this: QueueWorld): void {
+  assert.deepEqual(this.queue.queue, [])
 })
 
 Then(

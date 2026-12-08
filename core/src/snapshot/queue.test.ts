@@ -133,8 +133,8 @@ describe('queueOf', () => {
     expect(errors).toEqual([])
   })
 
-  const shortInstant ='2026-10-22T10:00:00Z'
-  // Every position of this text matches the start of an instant, so one read of it costs about 17 steps per character.
+  const shortInstant = '2026-10-22T10:00:00Z'
+  // Every position of this text matches the start of an instant: the worst input for a regex read of it.
   const adversarialInstant = '2026-10-22T10:00:'.repeat(26_000)
 
   const manyRequestsAfter = (bigInstant: string, textPadding: string): string =>
@@ -172,6 +172,29 @@ describe('queueOf', () => {
       expect(queue.at(-1)).toMatchObject({ id: 'big', waitingTime: null })
     },
   )
+
+  const responseLine = (id: string): string => JSON.stringify({ id, at: '2026-10-22T10:10:00Z', answer: 'The orders table.' })
+  const twoRequests = requestsOf(requestLine({ id: 'r-1' }), requestLine({ id: 'r-2' }))
+
+  it('drops the request that has an answer and keeps the others', () => {
+    expect(queueOf(twoRequests, responseLine('r-1'), now).queue.map(({ id }) => id)).toEqual(['r-2'])
+  })
+
+  it('drops a request answered several times, with no error', () => {
+    const answers = [responseLine('r-1'), responseLine('r-1'), responseLine('r-1')].join('\n')
+
+    const { queue, errors } = queueOf(requestLine(), answers, now)
+
+    expect(queue).toEqual([])
+    expect(errors).toEqual([])
+  })
+
+  it('changes nothing for an answer to an id that is no request, with no error', () => {
+    const { queue, errors } = queueOf(twoRequests, responseLine('r-9'), now)
+
+    expect(queue.map(({ id }) => id)).toEqual(['r-1', 'r-2'])
+    expect(errors).toEqual([])
+  })
 
   it('lists nothing and no error when the requests file is missing', () => {
     expect(queueOf({ unavailable: 'missing' }, noAnswers, now)).toEqual({ queue: [], omittedRequests: 0, errors: [] })

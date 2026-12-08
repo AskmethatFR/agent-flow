@@ -8,6 +8,7 @@ import type { JsonlContract } from '../contracts/jsonl'
 import { readPlan } from '../contracts/plan'
 import type { PlanStep, ReadPlanResult } from '../contracts/plan'
 import { requestsContract } from '../contracts/requests'
+import { responsesContract } from '../contracts/responses'
 import { verifiedFactsContract } from '../contracts/verified-facts'
 import { readCiStatus } from './ci-status'
 import type { CiState } from './ci-status'
@@ -125,16 +126,25 @@ type RawRequest = Omit<QueuedRequest, 'options' | 'waitingTime'> & {
   readonly options?: readonly string[]
 }
 
-// S1 lists every request: the answered ones leave the queue in S4.
+// Only the ids of the valid answers matter: a request is answered once its id is among them, so a
+// second answer, or an answer to no request, changes nothing and is no error.
+// shortcut: a responses file that is not text gives no answers, without error; S7 owns that case.
+const answeredIdsOf = (responses: AgentFlowFile): ReadonlySet<string> =>
+  typeof responses === 'string'
+    ? new Set(readJsonl(responsesContract, responses).records.map(({ record }) => (record as { id: string }).id))
+    : new Set()
+
 // Oldest first: each instant is parsed once, before the sort, never in the comparator. A request whose
 // instant is not readable sorts last, and Infinity - Infinity is NaN, which Array.sort counts as a tie
 // (file order, the sort being stable).
-export const queueOf = (requests: AgentFlowFile, _responses: AgentFlowFile, now: Date): Queue => {
+export const queueOf = (requests: AgentFlowFile, responses: AgentFlowFile, now: Date): Queue => {
   if (typeof requests !== 'string') {
     return { queue: [], omittedRequests: 0, errors: unavailableErrors(requestsContract.file, requests) }
   }
   const { records, errors } = readJsonl(requestsContract, requests)
+  const answered = answeredIdsOf(responses)
   const queue = records
+    .filter(({ record }) => !answered.has((record as RawRequest).id))
     .map(({ record }) => {
       const { at, options, ...request } = record as RawRequest
       const raisedAt = instantOf(at)
