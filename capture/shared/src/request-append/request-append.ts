@@ -1,12 +1,11 @@
 import { join } from 'node:path'
+import { validateRequests } from '@agent-flow/core/contracts'
 import type { ValidationResult } from '@agent-flow/core/contracts'
 import { appendLine } from '../shared/confined-append'
 import type { AppendIo } from '../shared/confined-append'
-import { confineAgentFlow, refusalFor } from '../shared/confinement'
+import { confineAgentFlow, refusalFor, requestsFile } from '../shared/confinement'
 
 export type RequestAppenderIo = AppendIo
-
-export const requestsFile = 'requests.jsonl'
 
 type Appender = (worktree: string, request: unknown) => ValidationResult
 
@@ -17,6 +16,10 @@ export function createRequestAppender(io: RequestAppenderIo): Appender {
     const confined = confineAgentFlow(worktree, refuse)
     if ('accepted' in confined) return confined
     const { directory } = confined
-    return appendLine(io, directory, join(directory, requestsFile), JSON.stringify(request), refuse)
+    const line = JSON.stringify(request)
+    // The frozen schema is checked before anything is opened or written.
+    const checked = validateRequests(line)
+    if (!checked.accepted) return checked
+    return appendLine(io, directory, join(directory, requestsFile), line, refuse)
   }
 }

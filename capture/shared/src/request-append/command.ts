@@ -1,6 +1,6 @@
 import type { ValidationResult } from '@agent-flow/core/contracts'
 import { appendRequest } from './index'
-import { requestsFile } from './request-append'
+import { requestsFile } from '../shared/confinement'
 
 const usage = 'usage: agent-flow-request <worktree> <request-json>\n'
 

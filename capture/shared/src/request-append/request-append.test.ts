@@ -101,6 +101,25 @@ describe('appendRequest', () => {
     expect(() => statSync(join(moved, 'requests.jsonl'))).toThrow()
   })
 
+  describe('the contract check before any write', () => {
+    it('refuses a request that fails the contract with its per-line error and leaves an absent file absent', () => {
+      const result = appendRequest(worktree, { ...request, type: 'approval' })
+
+      expect(result).toMatchObject({
+        accepted: false,
+        errors: [{ file: 'requests.jsonl', location: 1, field: 'type' }],
+      })
+      expect(() => statSync(requestsPath)).toThrow()
+    })
+
+    it('leaves the earlier lines byte for byte when it refuses', () => {
+      writeFileSync(requestsPath, 'old one\n')
+
+      expect(appendRequest(worktree, { ...request, id: 'a b' })).toMatchObject({ accepted: false })
+      expect(readFileSync(requestsPath, 'utf8')).toBe('old one\n')
+    })
+  })
+
   describe('the file bound', () => {
     const lineLength = Buffer.byteLength(`${JSON.stringify(request)}\n`)
     const fillerOf = (size: number): string => `${'x'.repeat(size - 1)}\n`

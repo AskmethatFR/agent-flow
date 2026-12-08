@@ -54,3 +54,20 @@ Feature: Request capture: a role appends one blocking request line and ends its 
       | 0     |
       | 1     |
       | 3     |
+
+  @scenario:S5
+  Scenario Outline: A request that fails the contract is refused with its per-line error and nothing is written
+    Given a worktree whose requests.jsonl <state>
+    And the request plan has step "s1" in progress
+    When agent-flow-request is run with a request that has <flaw>
+    Then the command exits 1 with a JSON error at line 1 on field "<field>"
+    And the outside content and the requests.jsonl are unchanged
+
+    Examples:
+      | state       | flaw                    | field    |
+      | has 2 lines | an unknown type         | type     |
+      | has 2 lines | no blocking             | blocking |
+      | has 2 lines | an id of 65 characters  | id       |
+      | has 2 lines | an id with a space      | id       |
+      | has 2 lines | an empty id             | id       |
+      | is absent   | an unknown type         | type     |

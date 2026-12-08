@@ -155,6 +155,20 @@ When(
   },
 )
 
+const flaws: Record<string, (request: Record<string, unknown>) => Record<string, unknown>> = {
+  'an unknown type': (request) => ({ ...request, type: 'approval' }),
+  'no blocking': ({ blocking: _blocking, ...request }) => request,
+  'an id of 65 characters': (request) => ({ ...request, id: 'a'.repeat(65) }),
+  'an id with a space': (request) => ({ ...request, id: 'r 1' }),
+  'an empty id': (request) => ({ ...request, id: '' }),
+}
+
+When('agent-flow-request is run with a request that has {}', function (this: RequestWorld, flaw: string): void {
+  const flawed = flaws[flaw]
+  assert.ok(flawed !== undefined, `unknown flaw: ${flaw}`)
+  run(this, [this.worktreeArgument, JSON.stringify(flawed(validRequest('s1')))])
+})
+
 When('agent-flow-request is run with {int} arguments', function (this: RequestWorld, count: number): void {
   run(this, [this.worktreeArgument, JSON.stringify(validRequest('s1')), 'extra'].slice(0, count))
 })
@@ -181,6 +195,16 @@ Then('the command exits 1 with a JSON error on {string}', function (this: Reques
   const [first] = errorsOf(this)
   assert.equal(first?.file, file)
 })
+
+Then(
+  'the command exits 1 with a JSON error at line {int} on field {string}',
+  function (this: RequestWorld, location: number, field: string): void {
+    assert.equal(this.result.status, 1, this.result.stderr)
+    assert.equal(this.result.stdout, '')
+    const [first] = errorsOf(this)
+    assert.deepEqual({ file: first?.file, location: first?.location, field: first?.field }, { file: 'requests.jsonl', location, field })
+  },
+)
 
 Then('the command exits 1 with the error {string}', function (this: RequestWorld, message: string): void {
   assert.equal(this.result.status, 1, this.result.stderr)
