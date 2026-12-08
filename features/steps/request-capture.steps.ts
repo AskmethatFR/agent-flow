@@ -173,6 +173,13 @@ When(
   },
 )
 
+When(
+  'agent-flow-request is run with a valid request for step {string} with id {string}',
+  function (this: RequestWorld, step: string, id: string): void {
+    run(this, [this.worktreeArgument, JSON.stringify({ ...validRequest(step), id })])
+  },
+)
+
 const flaws: Record<string, (request: Record<string, unknown>) => Record<string, unknown>> = {
   'an unknown type': (request) => ({ ...request, type: 'approval' }),
   'no blocking': ({ blocking: _blocking, ...request }) => request,
@@ -251,6 +258,15 @@ Then(
     assert.equal(this.result.stdout, '')
     const [first] = errorsOf(this)
     assert.deepEqual({ file: first?.file, field: first?.field, message: first?.message }, { file, field, message })
+  },
+)
+
+Then(
+  'the command exits 1 with the error {string} on field {string} of {string} at no line',
+  function (this: RequestWorld, message: string, field: string, file: string): void {
+    assert.equal(this.result.status, 1, this.result.stderr)
+    assert.equal(this.result.stdout, '')
+    assert.deepEqual(errorsOf(this), [{ file, location: null, field, message }])
   },
 )
 

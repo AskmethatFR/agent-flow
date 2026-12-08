@@ -82,6 +82,91 @@ describe('appendLine', () => {
     expect(existsSync(outside)).toBe(false)
   })
 
+  describe('the admit check on the existing content', () => {
+    const taken = refuse('is taken')
+
+    it('refuses whole when admit refuses the existing content, the file byte-identical', () => {
+      writeFileSync(path, 'one\ntwo')
+      const seen: string[] = []
+
+      const result = appendLine(realIo, directory, path, 'three', refuse, (existing) => {
+        seen.push(existing)
+        return taken
+      })
+
+      expect(result).toEqual(taken)
+      expect(seen).toEqual(['one\ntwo'])
+      expect(readFileSync(path, 'utf8')).toBe('one\ntwo')
+    })
+
+    it('appends the line when admit accepts', () => {
+      writeFileSync(path, 'one\n')
+
+      expect(appendLine(realIo, directory, path, 'two', refuse, () => ({ accepted: true }))).toEqual({
+        accepted: true,
+      })
+      expect(readFileSync(path, 'utf8')).toBe('one\ntwo\n')
+    })
+
+    it('gives admit an empty text on an absent file', () => {
+      const seen: string[] = []
+
+      appendLine(realIo, directory, path, 'one', refuse, (existing) => {
+        seen.push(existing)
+        return { accepted: true }
+      })
+
+      expect(seen).toEqual([''])
+    })
+
+    it('gives admit the whole content when the reads come back one byte at a time', () => {
+      writeFileSync(path, 'one\ntwo\n')
+      // Like the real readSync, it refuses a window that runs past the buffer.
+      const oneByteReads: AppendIo = {
+        ...realIo,
+        readSync: ((fd: number, buffer: NodeJS.ArrayBufferView, offset: number, length: number, position: number) => {
+          if (offset + length > buffer.byteLength) throw new RangeError('past the buffer')
+          return readSync(fd, buffer, offset, 1, position)
+        }) as unknown as typeof readSync,
+      }
+      const seen: string[] = []
+
+      appendLine(oneByteReads, directory, path, 'three', refuse, (existing) => {
+        seen.push(existing)
+        return taken
+      })
+
+      expect(seen).toEqual(['one\ntwo\n'])
+    })
+
+    it('gives admit what was read when the file comes back shorter than its size', () => {
+      writeFileSync(path, 'one\n')
+      const endOfFile: AppendIo = { ...realIo, readSync: (() => 0) as unknown as typeof readSync }
+      const seen: string[] = []
+
+      appendLine(endOfFile, directory, path, 'two', refuse, (existing) => {
+        seen.push(existing)
+        return taken
+      })
+
+      expect(seen).toEqual([''])
+    })
+
+    it('does not run admit on a target it refuses as a link', () => {
+      const outside = join(root, 'outside.jsonl')
+      writeFileSync(outside, 'secret\n')
+      symlinkSync(outside, path)
+      const seen: string[] = []
+
+      appendLine(realIo, directory, path, 'one', refuse, (existing) => {
+        seen.push(existing)
+        return { accepted: true }
+      })
+
+      expect(seen).toEqual([])
+    })
+  })
+
   describe('size ceiling', () => {
     const line = 'y'.repeat(99)
     const lineBytes = Buffer.byteLength(line) + 1

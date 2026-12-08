@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { validateRequests } from '@agent-flow/core/contracts'
+import { isRequestIdTaken, validateRequests } from '@agent-flow/core/contracts'
 import type { ValidationResult } from '@agent-flow/core/contracts'
 import { appendLine } from '../shared/confined-append'
 import type { AppendIo } from '../shared/confined-append'
@@ -23,6 +23,10 @@ export function createRequestAppender(io: RequestAppenderIo): Appender {
     // The frozen schema is checked before anything is opened or written.
     const checked = validateRequests(line)
     if (!checked.accepted) return checked
-    return appendLine(io, directory, join(directory, requestsFile), line, refuse)
+    // The checked line is a request, so it has a string id.
+    const { id } = completed.record as { id: string }
+    return appendLine(io, directory, join(directory, requestsFile), line, refuse, (existing) =>
+      isRequestIdTaken(existing, id) ? refuse('must be unique', 'id') : { accepted: true },
+    )
   }
 }

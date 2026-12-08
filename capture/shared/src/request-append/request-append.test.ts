@@ -134,6 +134,27 @@ describe('appendRequest', () => {
     })
   })
 
+  describe('the id already in the file', () => {
+    it('refuses a request whose id a valid line already holds and leaves the file byte for byte', () => {
+      const earlier = `${JSON.stringify(request)}\n`
+      writeFileSync(requestsPath, earlier)
+
+      expect(appendRequest(worktree, { ...request, text: 'Another question?' })).toEqual({
+        accepted: false,
+        errors: [{ file: 'requests.jsonl', location: null, field: 'id', message: 'must be unique' }],
+      })
+      expect(readFileSync(requestsPath, 'utf8')).toBe(earlier)
+    })
+
+    it('appends a request whose id only a schema-invalid line holds', () => {
+      const invalid = `${JSON.stringify({ ...request, type: 'approval' })}\n`
+      writeFileSync(requestsPath, invalid)
+
+      expect(appendRequest(worktree, request)).toEqual({ accepted: true })
+      expect(readFileSync(requestsPath, 'utf8')).toBe(`${invalid}${JSON.stringify(request)}\n`)
+    })
+  })
+
   describe('the step in progress', () => {
     const { step: _step, ...withoutStep } = request
     const devB = { ...withoutStep, role: 'dev-b' }

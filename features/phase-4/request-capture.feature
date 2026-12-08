@@ -96,3 +96,11 @@ Feature: Request capture: a role appends one blocking request line and ends its 
     When agent-flow-request is run with a request by "dev-b" that has no step
     Then the command exits 1 with the error "no step is in progress" on field "step" of "requests.jsonl"
     And the outside content and the requests.jsonl are unchanged
+
+  @scenario:S9
+  Scenario: A request whose id is already in the file is refused and nothing is written
+    Given a worktree whose requests.jsonl has 2 lines
+    And the request plan has step "s1" in progress
+    When agent-flow-request is run with a valid request for step "s1" with id "r-1"
+    Then the command exits 1 with the error "must be unique" on field "id" of "requests.jsonl" at no line
+    And the outside content and the requests.jsonl are unchanged
