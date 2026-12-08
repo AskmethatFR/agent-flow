@@ -96,6 +96,41 @@ describe('answerRequest', () => {
     afterEach(() => expect(existsSync(responses)).toBe(false))
   })
 
+  it.each([
+    ['an empty answer', { ...valid, answer: '' }],
+    ['an id with a character outside the pattern', { ...valid, requestId: 'has space' }],
+    ['an id of 65 characters', { ...valid, requestId: 'a'.repeat(65) }],
+    ['an extra key', { ...valid, extra: 1 }],
+    ['a non-string answer', { ...valid, answer: 4 }],
+  ])('touches no io and no workspace lookup for %s', async (_name, request) => {
+    const touched: string[] = []
+    const traced = Object.fromEntries(
+      Object.entries(fs).map(([name, fn]) => [
+        name,
+        typeof fn === 'function'
+          ? (...args: unknown[]) => {
+              touched.push(name)
+              return (fn as (...a: unknown[]) => unknown)(...args)
+            }
+          : fn,
+      ]),
+    ) as typeof fs
+    const looked: string[] = []
+    const workspaces: WorkspaceSource = {
+      ref: (id: string) => {
+        looked.push(id)
+        return { refresh: async () => ({ project: { checkout: { worktreeRoot: root } } }) }
+      },
+    }
+
+    expect(await createAnswerRequest({ io: traced, now: () => answeredAt })(request, workspaces, noAgents)).toEqual({
+      kind: 'refused',
+      reason: 'invalid-answer',
+    })
+    expect(touched).toEqual([])
+    expect(looked).toEqual([])
+  })
+
   it('resolves no path when the workspace names no worktree root', async () => {
     const resolved: string[] = []
     const watching = {

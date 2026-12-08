@@ -44,12 +44,13 @@ export const createAnswerRequest =
     const parsed = input.safeParse(request)
     if (!parsed.success) return refused('invalid-answer')
     const { workspaceId, requestId, answer } = parsed.data
+    // The frozen schema is checked before the workspace is looked up or any path is resolved.
+    const line = JSON.stringify({ id: requestId, at: now().toISOString(), answer })
+    if (!validateResponses(line).accepted) return refused('invalid-answer')
     const worktreeRoot = worktreeRootOf(await readingOf(workspaces, workspaceId))
     if (worktreeRoot === null) return refused('unknown-worktree')
     const realWorktree = realPathOf(io, worktreeRoot)
     if (realWorktree === null) return refused('unknown-worktree')
-    const line = JSON.stringify({ id: requestId, at: now().toISOString(), answer })
-    if (!validateResponses(line).accepted) return refused('invalid-answer')
     const directory = join(realWorktree, '.agent-flow')
     return appendResponse(io, directory, join(directory, 'responses.jsonl'), line)
       ? { kind: 'answered' }

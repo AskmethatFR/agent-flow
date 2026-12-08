@@ -129,16 +129,35 @@ Given('the host has no agent on that worktree', function (this: AnswerDeliveryWo
   this.agents = { list: async () => ({ entries: [] }), send: async (text: string) => void sent.push(text) }
 })
 
+const answerWith = async (world: AnswerDeliveryWorld, request: unknown): Promise<void> => {
+  const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
+  world.before = snapshotOf(world.root)
+  world.reply = await answerRequest(request, world.workspaces ?? workspaceOf(world.worktree), world.agents)
+}
+
+const validRequest = { workspaceId: 'w1', requestId: 'dev-a-1', answer: 'Use option B' }
+
+const malformedRequests: Record<string, unknown> = {
+  'an empty answer': { ...validRequest, answer: '' },
+  'an id with a character outside the pattern': { ...validRequest, requestId: 'dev a 1' },
+  'an id of 65 characters': { ...validRequest, requestId: 'a'.repeat(65) },
+  'an extra key': { ...validRequest, extra: 1 },
+  'a non-string answer': { ...validRequest, answer: 4 },
+}
+
 When(
   'the human answers {string} with {string}',
   async function (this: AnswerDeliveryWorld, requestId: string, answer: string): Promise<void> {
-    const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
-    this.before = snapshotOf(this.root)
-    this.reply = await answerRequest(
-      { workspaceId: 'w1', requestId, answer },
-      this.workspaces ?? workspaceOf(this.worktree),
-      this.agents,
-    )
+    await answerWith(this, { workspaceId: 'w1', requestId, answer })
+  },
+)
+
+When(
+  'the human sends the malformed answer {string}',
+  async function (this: AnswerDeliveryWorld, malformed: string): Promise<void> {
+    const request = malformedRequests[malformed]
+    assert.ok(request !== undefined, `unknown malformed answer: ${malformed}`)
+    await answerWith(this, request)
   },
 )
 

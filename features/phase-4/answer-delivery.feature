@@ -46,3 +46,20 @@ Feature: Answer delivery: the answer is written to responses.jsonl, then the wai
     Then the reply is refused with "unknown-worktree"
     And nothing under the worktree or beside it has changed
     And no send is recorded
+
+  @scenario:S4
+  Scenario Outline: A malformed answer is refused, nothing is written and no wake is sent
+    Given a worktree whose responses.jsonl already has 2 lines
+    And the host has no agent on that worktree
+    When the human sends the malformed answer "<malformed>"
+    Then the reply is refused with "invalid-answer"
+    And nothing under the worktree or beside it has changed
+    And no send is recorded
+
+    Examples:
+      | malformed                                    |
+      | an empty answer                              |
+      | an id with a character outside the pattern   |
+      | an id of 65 characters                       |
+      | an extra key                                 |
+      | a non-string answer                          |
