@@ -3,6 +3,7 @@ import { useRpc } from '@getpaseo/plugin/client'
 import type { PluginWorkspacePanelProps } from '@getpaseo/plugin/client'
 import { getSnapshotRpc } from '../shared/snapshot-rpc.ts'
 import { PlanRail } from './plan-rail.tsx'
+import { QueueList } from './queue-list.tsx'
 import { useSnapshotPolling } from './use-snapshot-polling.ts'
 import type { PanelState } from './use-snapshot-polling.ts'
 
@@ -15,12 +16,15 @@ const NOTICE: Record<'loading' | 'refused' | 'unreachable', string> = {
 const Body = ({ state, theme }: { state: PanelState; theme: PluginWorkspacePanelProps['theme'] }) => {
   if (state.kind === 'reply' && state.reply.kind === 'snapshot') {
     return (
-      <PlanRail
-        snapshot={state.reply.snapshot}
-        textColor={theme.colors.foreground}
-        errorColor={theme.colors.statusDanger}
-        accentColor={theme.colors.accent}
-      />
+      <>
+        <QueueList queue={state.reply.snapshot.queue} textColor={theme.colors.foreground} />
+        <PlanRail
+          snapshot={state.reply.snapshot}
+          textColor={theme.colors.foreground}
+          errorColor={theme.colors.statusDanger}
+          accentColor={theme.colors.accent}
+        />
+      </>
     )
   }
   const notice = state.kind === 'reply' ? 'refused' : state.kind

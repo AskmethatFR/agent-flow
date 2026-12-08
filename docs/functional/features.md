@@ -37,6 +37,7 @@ answers:
   - "How does a role raise a blocking request, what is refused, and what does the role do after the command succeeds?"
   - "Which requests are in the To decide queue, in which order, and what happens when requests.jsonl or responses.jsonl is missing or unusable?"
   - "Where is a human answer saved, and what is the waiting agent sent?"
+  - "What does the panel's To decide section show for each pending request, and when does it read Nothing to decide?"
 decided_in:
   - "#21"
   - "#41"
@@ -274,6 +275,22 @@ then sends the idle agent on that worktree one fixed message that holds no answe
 
 Acceptance: `answer-delivery` S1-S12 (`features/phase-4/answer-delivery.feature`);
 the technical decision is in [[answer-delivery]].
+
+### Capability: the To decide queue in the panel
+
+The panel lists the pending requests of the snapshot in a "To decide" section above
+the plan, so a reviewer sees what the agents wait on. The panel only displays what
+the snapshot carries; it sorts and computes nothing.
+
+| Situation | Behaviour | Outcome |
+|---|---|---|
+| A pending request | Listed with its text, type, step id and waiting time. | The reviewer sees what is asked, of which step, for how long. |
+| Several pending requests | Shown in the order the snapshot gives, oldest first. | The panel never re-sorts. |
+| A request with no waiting time | Listed without a waiting line. | No invented time. |
+| A request answered | Gone on the next poll. | The queue follows the answers file. |
+| No pending request | The section reads "Nothing to decide." | An explicit statement, never a blank area. |
+
+Acceptance: `to-decide-queue` S1-S3 (`features/phase-4/to-decide-queue.feature`).
 
 ### Capability: the step detail lists the decisions of the selected step
 

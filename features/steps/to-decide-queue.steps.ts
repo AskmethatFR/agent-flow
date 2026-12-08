@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict'
+import { mock } from 'node:test'
+import { act } from 'react-test-renderer'
+import { Given, Then, When } from '@cucumber/cucumber'
+import { stepOf, writePlan, writeRequests, writeResponses } from '../support/panel-host.ts'
+import type { PanelWorld } from '../support/panel-host.ts'
+
+type QueueWorld = PanelWorld & { requests?: Record<string, unknown>[] }
+
+const issue = '#178'
+const minute = 60_000
+
+const requestOf = (id: string, type: string, step: string, text: string, at: string): Record<string, unknown> => ({
+  id,
+  at,
+  step,
+  role: 'dev-a',
+  type,
+  text,
+  blocking: true,
+})
+
+const raise = (world: QueueWorld, request: Record<string, unknown>): void => {
+  world.requests = [...(world.requests ?? []), request]
+  writeRequests(world, world.requests)
+}
+
+// The rows of the "To decide" section: between its heading and the issue line of the plan below it.
+const queueTexts = (world: PanelWorld): string[] => {
+  const start = world.texts.indexOf('To decide')
+  assert.ok(start >= 0, `no To decide section in ${JSON.stringify(world.texts)}`)
+  const end = world.texts.indexOf(issue)
+  assert.ok(end > start, `no plan below the queue in ${JSON.stringify(world.texts)}`)
+  return world.texts.slice(start + 1, end)
+}
+
+// The request texts of the queue, in the order shown: each request raised by id carries the text "Request <id>".
+const requestTexts = (world: PanelWorld): string[] => queueTexts(world).filter((row) => row.startsWith('Request '))
+
+Given('a plan with step {string} in progress', function (this: QueueWorld, step: string) {
+  this.now = new Date('2026-11-02T12:00:00Z')
+  writePlan(this, {
+    issue,
+    title: 'To decide queue',
+    steps: [stepOf(step, 'Implement', 'in_progress', '2026-11-02T09:00:00Z')],
+  })
+})
+
+Given(
+  'a request {string} of type {string} on {string} with text {string}, waiting {int} minutes',
+  function (this: QueueWorld, id: string, type: string, step: string, text: string, minutes: number) {
+    const at = new Date(this.now!.getTime() - minutes * minute).toISOString()
+    raise(this, requestOf(id, type, step, text, at))
+  },
+)
+
+Given('a pending request {string} raised at {word}', function (this: QueueWorld, id: string, time: string) {
+  raise(this, requestOf(id, 'question', 's4', `Request ${id}`, `2026-11-02T${time}:00Z`))
+})
+
+When('an answer to {string} is written and the panel polls', async function (this: QueueWorld, id: string) {
+  writeResponses(this, [{ id, at: '2026-11-02T11:00:00Z', answer: 'Use table A' }])
+  await act(async () => {
+    mock.timers.tick(2_000)
+  })
+  this.texts = this.panel.texts()
+})
+
+Then(
+  'the To decide queue shows {string} with type {string}, step {string} and waiting time {string}',
+  function (this: QueueWorld, text: string, type: string, step: string, waiting: string) {
+    assert.deepEqual(queueTexts(this), [text, `Type: ${type}`, `Step: ${step}`, waiting], JSON.stringify(this.texts))
+  },
+)
+
+Then('the To decide queue shows {string} before {string}', function (this: QueueWorld, first: string, second: string) {
+  assert.deepEqual(requestTexts(this), [`Request ${first}`, `Request ${second}`], JSON.stringify(this.texts))
+})
+
+Then('the To decide queue shows only {string}', function (this: QueueWorld, id: string) {
+  assert.deepEqual(requestTexts(this), [`Request ${id}`], JSON.stringify(this.texts))
+})

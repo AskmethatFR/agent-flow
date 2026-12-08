@@ -1,0 +1,29 @@
+# context: Phase 4 To decide queue in the panel
+# origin: #178
+@feature:to-decide-queue
+Feature: The panel lists the requests waiting for an answer
+  The panel shows a "To decide" section with each pending request, its text, type, step and waiting time, oldest first as the snapshot gives them; an answered request is gone on the next poll.
+
+  @scenario:S1
+  Scenario: A pending request is listed with its text, type, step and waiting time
+    Given a plan with step "s4" in progress
+    And a request "r-1" of type "question" on "s4" with text "Is the link valid on two devices?", waiting 38 minutes
+    When I open the panel
+    Then the To decide queue shows "Is the link valid on two devices?" with type "question", step "s4" and waiting time "38 min"
+
+  @scenario:S2
+  Scenario: The oldest request comes first, whatever the order of the file
+    Given a plan with step "s4" in progress
+    And a pending request "r-a" raised at 10:20
+    And a pending request "r-b" raised at 10:05
+    When I open the panel
+    Then the To decide queue shows "r-b" before "r-a"
+
+  @scenario:S3
+  Scenario: An answered request is gone on the next poll
+    Given a plan with step "s4" in progress
+    And a pending request "r-1" raised at 10:20
+    And a pending request "r-2" raised at 10:30
+    And I have opened the panel
+    When an answer to "r-1" is written and the panel polls
+    Then the To decide queue shows only "r-2"

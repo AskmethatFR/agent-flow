@@ -71,6 +71,14 @@ export const writeDecisions = (world: PanelWorld, lines: readonly Record<string,
   )
 }
 
+export const writeRequests = (world: PanelWorld, lines: readonly Record<string, unknown>[]): void => {
+  writeFileSync(join(world.root, '.agent-flow', 'requests.jsonl'), lines.map((line) => JSON.stringify(line)).join('\n'))
+}
+
+export const writeResponses = (world: PanelWorld, lines: readonly Record<string, unknown>[]): void => {
+  writeFileSync(join(world.root, '.agent-flow', 'responses.jsonl'), lines.map((line) => JSON.stringify(line)).join('\n'))
+}
+
 const hostInvoke = (world: PanelWorld) => {
   let handler: Handler | undefined
   const server = {
