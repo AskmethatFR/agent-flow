@@ -886,11 +886,12 @@ describe('AgentFlowPanel to decide queue', () => {
     await panel.unmount()
   })
 
-  it('says neither message when requests are listed, whatever the unreadable flag', async () => {
+  it.each([false, true])('lists the requests and says neither message, whatever the unreadable flag (%s)', async (requestsUnreadable) => {
     const panel = await renderPanel(async () =>
-      snapshotReply({ steps: [], queue: [queued('r-1', 'Which table?', waiting)], requestsUnreadable: false }),
+      snapshotReply({ steps: [], queue: [queued('r-1', 'Which table?', waiting)], requestsUnreadable }),
     )
 
+    expect(panel.texts()).toContain('Request: Which table?')
     expect(panel.texts().some((text) => text === 'Requests cannot be read' || text === 'Nothing to decide.')).toBe(false)
     await panel.unmount()
   })

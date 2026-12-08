@@ -331,6 +331,16 @@ describe('queueOf', () => {
     expect(queueOf(requestsOf('not json', requestLine()), { unavailable: 'unreadable' }, now).requestsUnreadable).toBe(false)
   })
 
+  it.each([
+    ['one past the size cap', MAX_TEXT_LENGTH + 1, true],
+    ['at the size cap', MAX_TEXT_LENGTH, false],
+  ] as const)('flags a requests text unreadable only when it is over the size cap (%s)', (_, length, flagged) => {
+    const { queue, requestsUnreadable } = queueOf(' '.repeat(length), noAnswers, now)
+
+    expect(queue).toEqual([])
+    expect(requestsUnreadable).toBe(flagged)
+  })
+
   it('reports no error when the responses file is missing and lists every request', () => {
     const { queue, errors } = queueOf(twoRequests, { unavailable: 'missing' }, now)
 

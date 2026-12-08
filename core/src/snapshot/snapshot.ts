@@ -174,7 +174,7 @@ export const queueOf = (requests: AgentFlowFile, responses: AgentFlowFile, now: 
   return {
     queue: pending.slice(0, MAX_QUEUED_REQUESTS),
     omittedRequests,
-    requestsUnreadable: false,
+    requestsUnreadable: requests.length > MAX_TEXT_LENGTH,
     errors: [...errors, ...answers.errors],
   }
 }
