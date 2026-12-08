@@ -104,3 +104,12 @@ Feature: Request capture: a role appends one blocking request line and ends its 
     When agent-flow-request is run with a valid request for step "s1" with id "r-1"
     Then the command exits 1 with the error "must be unique" on field "id" of "requests.jsonl" at no line
     And the outside content and the requests.jsonl are unchanged
+
+  @scenario:S10
+  Scenario: Requests with the same id written at the same moment leave exactly one line
+    Given a worktree whose requests.jsonl has 2 lines
+    And the request plan has step "s1" in progress
+    When 12 processes run agent-flow-request at the same moment with a valid request for step "s1" with id "r-same"
+    Then exactly one process exits 0 and every other exits 1 with the error "must be unique" on field "id" of "requests.jsonl"
+    And the requests.jsonl has 3 lines
+    And the .agent-flow folder holds only plan.json and requests.jsonl

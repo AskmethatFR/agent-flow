@@ -1,19 +1,31 @@
 import { execFileSync } from 'node:child_process'
 import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
+  readSync,
+  readdirSync,
   realpathSync,
   renameSync,
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { appendRequest } from './index'
+import { createRequestAppender } from './request-append'
+
+const nodeIo = { openSync, readSync, writeSync, closeSync, fstatSync, lstatSync }
 
 const request = {
   id: 'r-1',
@@ -152,6 +164,46 @@ describe('appendRequest', () => {
 
       expect(appendRequest(worktree, request)).toEqual({ accepted: true })
       expect(readFileSync(requestsPath, 'utf8')).toBe(`${invalid}${JSON.stringify(request)}\n`)
+    })
+  })
+
+  describe('the requests lock', () => {
+    const lockPath = (): string => join(agentFlow, '.requests.lock')
+
+    it('waits while another writer holds a fresh lock, then refuses as busy and keeps the lock', () => {
+      writeFileSync(requestsPath, 'old one\n')
+      writeFileSync(lockPath(), '')
+      const waitMs = 100
+      const appender = createRequestAppender(nodeIo, { waitMs, staleAfterMs: 60_000 })
+      const started = performance.now()
+
+      const result = appender(worktree, request)
+
+      expect(performance.now() - started).toBeGreaterThanOrEqual(waitMs)
+      expect(result).toEqual(refused('is busy; remove .agent-flow/.requests.lock only if no write is running'))
+      expect(readFileSync(requestsPath, 'utf8')).toBe('old one\n')
+      expect(existsSync(lockPath())).toBe(true)
+    })
+
+    it('refuses a stale lock without stealing it and writes nothing', () => {
+      writeFileSync(requestsPath, 'old one\n')
+      writeFileSync(lockPath(), '')
+      const hourAgo = Date.now() / 1000 - 3600
+      utimesSync(lockPath(), hourAgo, hourAgo)
+
+      expect(appendRequest(worktree, request)).toEqual(
+        refused('is locked by a stale lock file; remove .agent-flow/.requests.lock'),
+      )
+      expect(readFileSync(requestsPath, 'utf8')).toBe('old one\n')
+      expect(existsSync(lockPath())).toBe(true)
+    })
+
+    it('removes the lock after each write, accepted or refused', () => {
+      expect(appendRequest(worktree, request)).toEqual({ accepted: true })
+      expect(readdirSync(agentFlow).sort()).toEqual(['plan.json', 'requests.jsonl'])
+
+      expect(appendRequest(worktree, request)).toMatchObject({ accepted: false })
+      expect(readdirSync(agentFlow).sort()).toEqual(['plan.json', 'requests.jsonl'])
     })
   })
 

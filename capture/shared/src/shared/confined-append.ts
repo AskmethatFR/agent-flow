@@ -32,7 +32,7 @@ const contentOf = (io: AppendIo, fd: number, size: number): string => {
   return buffer.toString('utf8', 0, offset)
 }
 
-const separatorNeeded =(io: AppendIo, fd: number, size: number): boolean => {
+const separatorNeeded = (io: AppendIo, fd: number, size: number): boolean => {
   if (size === 0) return false
   const last = Buffer.alloc(1)
   io.readSync(fd, last, 0, 1, size - 1)

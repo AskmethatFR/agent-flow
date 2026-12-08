@@ -4,6 +4,8 @@ import type { ValidationResult } from '@agent-flow/core/contracts'
 import { appendLine } from '../shared/confined-append'
 import type { AppendIo } from '../shared/confined-append'
 import { confineAgentFlow, refusalFor, requestsFile } from '../shared/confinement'
+import { defaultLockPolicy, withLock } from '../shared/plan-lock'
+import type { LockPolicy } from '../shared/plan-lock'
 import { withStepInProgress } from '../shared/step-in-progress'
 
 export type RequestAppenderIo = AppendIo
@@ -12,7 +14,9 @@ type Appender = (worktree: string, request: unknown) => ValidationResult
 
 const refuse = refusalFor(requestsFile)
 
-export function createRequestAppender(io: RequestAppenderIo): Appender {
+const lockFileName = '.requests.lock'
+
+export function createRequestAppender(io: RequestAppenderIo, policy: LockPolicy = defaultLockPolicy): Appender {
   return function appendRequest(worktree, request) {
     const confined = confineAgentFlow(worktree, refuse)
     if ('accepted' in confined) return confined
@@ -25,8 +29,11 @@ export function createRequestAppender(io: RequestAppenderIo): Appender {
     if (!checked.accepted) return checked
     // The checked line is a request, so it has a string id.
     const { id } = completed.record as { id: string }
-    return appendLine(io, directory, join(directory, requestsFile), line, refuse, (existing) =>
-      isRequestIdTaken(existing, id) ? refuse('must be unique', 'id') : { accepted: true },
+    // The id check and the append run under one lock, so two writers cannot both see the id free.
+    return withLock(join(directory, lockFileName), policy, refuse, () =>
+      appendLine(io, directory, join(directory, requestsFile), line, refuse, (existing) =>
+        isRequestIdTaken(existing, id) ? refuse('must be unique', 'id') : { accepted: true },
+      ),
     )
   }
 }

@@ -1,6 +1,7 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, unlinkSync } from 'node:fs'
 import type * as NodeFs from 'node:fs'
 import type { Stats } from 'node:fs'
+import { basename } from 'node:path'
 import type { ValidationResult } from '@agent-flow/core/contracts'
 import { attempt, codeOf } from './confinement'
 import type { Refuse, Rejected } from './confinement'
@@ -63,7 +64,7 @@ const judgeHeldLock = (io: LockIo, lockPath: string, policy: LockPolicy, refuse:
   if (held === undefined) return undefined
   if (!held.isFile()) return refuse('lock must be a regular file, not a link')
   if (Math.abs(Date.now() - held.mtimeMs) > policy.staleAfterMs) {
-    return refuse(`is locked by a stale lock file; remove .agent-flow/${lockFileName}`)
+    return refuse(`is locked by a stale lock file; remove .agent-flow/${basename(lockPath)}`)
   }
   return undefined
 }
@@ -76,7 +77,7 @@ const acquire = (io: LockIo, lockPath: string, policy: LockPolicy, refuse: Refus
     const verdict = judgeHeldLock(io, lockPath, policy, refuse)
     if (verdict !== undefined) return verdict
     if (performance.now() >= deadline) {
-      return refuse(`is busy; remove .agent-flow/${lockFileName} only if no write is running`)
+      return refuse(`is busy; remove .agent-flow/${basename(lockPath)} only if no write is running`)
     }
     sleep(pollMs)
   }

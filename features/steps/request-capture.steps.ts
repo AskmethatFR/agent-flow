@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import type { SpawnSyncReturns } from 'node:child_process'
 import {
   lstatSync,
@@ -16,7 +16,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { After, Given, Then, When } from '@cucumber/cucumber'
 
 type RequestWorld = {
@@ -26,6 +26,7 @@ type RequestWorld = {
   before: Map<string, string>
   earlier: string
   result: SpawnSyncReturns<string>
+  finished: readonly Finished[]
 }
 
 const launcher = fileURLToPath(new URL('../../capture/shared/bin/agent-flow-request.mjs', import.meta.url))
@@ -120,6 +121,50 @@ const run = (world: RequestWorld, args: readonly string[]): void => {
 
 const errorsOf = (world: RequestWorld): Record<string, unknown>[] => JSON.parse(world.result.stderr).errors
 
+const repo = fileURLToPath(new URL('../../', import.meta.url))
+
+// Each worker loads the command, reports ready, then waits for the go file so every write starts at the same moment.
+const workerSource = `
+import { existsSync } from 'node:fs'
+import { register } from 'tsx/esm/api'
+const [tsconfig, moduleUrl, goFile, ...args] = process.argv.slice(1)
+register({ tsconfig })
+const { runRequestCommand } = await import(moduleUrl)
+process.stdout.write('ready\\n')
+const pause = new Int32Array(new SharedArrayBuffer(4))
+while (!existsSync(goFile)) Atomics.wait(pause, 0, 0, 1)
+process.exitCode = runRequestCommand(args, (text) => process.stderr.write(text))
+`
+
+type Finished = { readonly status: number | null; readonly stderr: string }
+
+const runWorker = (goFile: string, args: readonly string[], onReady: () => void): Promise<Finished> =>
+  new Promise((resolve) => {
+    const child = spawn(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        workerSource,
+        join(repo, 'tsconfig.json'),
+        pathToFileURL(join(repo, 'capture/shared/src/request-append/command.ts')).href,
+        goFile,
+        ...args,
+      ],
+      { cwd: repo },
+    )
+    let ready = false
+    let stderr = ''
+    child.stdout.on('data', () => {
+      if (!ready) onReady()
+      ready = true
+    })
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk
+    })
+    child.on('close', (status) => resolve({ status, stderr }))
+  })
+
 Given('a worktree whose requests.jsonl has {int} lines', function (this: RequestWorld, count: number): void {
   openWorktree(this)
   writeFileSync(requestsFile(this), existingLines(count))
@@ -209,7 +254,25 @@ When(
   },
 )
 
-When('agent-flow-request is run with {int} arguments', function (this: RequestWorld, count: number): void {
+When(
+  '{int} processes run agent-flow-request at the same moment with a valid request for step {string} with id {string}',
+  { timeout: 60_000 },
+  async function (this: RequestWorld, count: number, step: string, id: string): Promise<void> {
+    const goFile = join(this.root, 'go')
+    const args = [this.worktreeArgument, JSON.stringify({ ...validRequest(step), id })]
+    let ready = 0
+    this.finished = await Promise.all(
+      Array.from({ length: count }, () =>
+        runWorker(goFile, args, () => {
+          ready += 1
+          if (ready === count) writeFileSync(goFile, '')
+        }),
+      ),
+    )
+  },
+)
+
+When('agent-flow-request is run with {int} arguments',function (this: RequestWorld, count: number): void {
   run(this, [this.worktreeArgument, JSON.stringify(validRequest('s1')), 'extra'].slice(0, count))
 })
 
@@ -270,7 +333,20 @@ Then(
   },
 )
 
-Then('the last request line has step {string}', function (this: RequestWorld, step: string): void {
+Then(
+  'exactly one process exits 0 and every other exits 1 with the error {string} on field {string} of {string}',
+  function (this: RequestWorld, message: string, field: string, file: string): void {
+    const refusal = `${JSON.stringify({ errors: [{ file, location: null, field, message }] })}\n`
+    const outcomes = this.finished.map(({ status, stderr }) => (status === 0 && stderr === '' ? 'written' : `${status} ${stderr}`))
+    assert.deepEqual(outcomes.sort(), ['written', ...this.finished.slice(1).map(() => `1 ${refusal}`)].sort())
+  },
+)
+
+Then('the .agent-flow folder holds only plan.json and requests.jsonl', function (this: RequestWorld): void {
+  assert.deepEqual(readdirSync(agentFlowOf(this)).sort(), ['plan.json', 'requests.jsonl'])
+})
+
+Then('the last request line has step {string}',function (this: RequestWorld, step: string): void {
   const lines = readFileSync(requestsFile(this), 'utf8').trimEnd().split('\n')
   assert.equal(JSON.parse(lines.at(-1) ?? '').step, step)
 })
