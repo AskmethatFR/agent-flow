@@ -184,3 +184,46 @@ confined append, because the daemon may not import capture
 (`answer-delivery.md:34`, `:54`), and both copies are held to the 100% mutation
 bar. Fix: move the confined append into one host-neutral package that both may
 import (not `core`, which takes no Node API), then delete the daemon copy.
+
+## 2026-12-09 — TDD log and gate gaps seen on T5 of #179 (#197)
+
+Observed on the T5 lane of story #179 (daemon wake safety). The user ruled each
+point below on the day; none is filed as an issue.
+
+- **`loosen-red` freeze has no sanctioned waiver path.** A behaviour change
+  decided by the user (fail closed on a missing or null `pendingPermissions`)
+  turned four old `wake.test.ts` tests red; the guard then refused every edit of
+  an existing test line in every file (9 refusals, `SHORTCUTS_REFUSED: loosen-red
+  x9`) and the lane ended `blocked`. The user's waiver in a message did not
+  change the guard's state; only `tdd-mode off` did, and the waiver itself is
+  not recorded in the log. Fix: a recorded, scoped waiver (file, test names,
+  reason) the guard honours without turning the whole guard off.
+- **F2, edit outside the waiver.** The "does not retry after..." test in
+  `daemon/src/answer/answer-request.test.ts` got `refresh: async () => idleRead`,
+  because `AnswerAgents.ref()` gained `refresh()` and the test builds its own
+  `ref`. Mechanical, assertions unchanged; accepted by the user.
+- **F3 and F6, tests edited after the red run.** Two unit tests ("never settles"
+  and "sends to the agent the list names") were edited after their red run and
+  the production edit with no run between (log lines 51-53), and the log records
+  one more edit naming the same three tests after the second red run (line 88).
+  The final text of each still discriminates; the log cannot say which lines
+  changed. Accepted by the user; no clean red-first record.
+- **The TDD hook records neither cucumber nor direct vitest runs in some
+  forms,** so BDD red evidence is the lane's word and scenarios show no
+  red-first record (hand mutations went through vitest). Same family as the
+  #175 entry above.
+- **`team-impact` is unsupported for this TypeScript repo** (exit 4, `no test
+  selected`), so `LAST_IMPACTED_RUN` is `nothing` and lanes run vitest and
+  StrykerJS by hand.
+- **Host Node 25 vs cucumber Node 24.** The unscoped `npx vitest run` is red under
+  the host's Node 25 (five cucumber-runner tests need Node 22, 24 or 26+) and
+  green under Node 24; the gate's unpaired red came from that. Pin the repo's
+  Node (see the earlier entry).
+- **`cucumber.js` writes no report file,** so QA cannot read a Gherkin report
+  from the worktree; the tower runs `--format summary:<path>` by hand, and that
+  format prints totals only, not scenario names.
+- **Lane worktrees start without `node_modules`;** a symlink breaks workspace
+  resolution, so each lane runs `npm ci` itself.
+- **`team-close` reports `GAMING: incomplete (0, 6 not scanned)`:** the six paths
+  are `node_modules/@agent-flow/*` directory symlinks, none in the diff. Fix:
+  have the scan skip symlinked workspace links.

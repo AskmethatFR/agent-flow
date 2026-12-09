@@ -18,46 +18,14 @@ import { join } from 'node:path'
 import { After, Given, Then, When } from '@cucumber/cucumber'
 import type { DataTable } from '@cucumber/cucumber'
 import { MAX_TEXT_LENGTH, validateRequests } from '@agent-flow/core/contracts'
-import { createAnswerRequest } from '@agent-flow/daemon/answer'
-import type { AnswerAgents, AnswerReply } from '@agent-flow/daemon/answer'
-import type { WorkspaceSource } from '@agent-flow/daemon/snapshot'
+import { answerWith, answeredAt, idleRead, responsesPath } from './answer-delivery-world'
+import type { AnswerDeliveryWorld, Send } from './answer-delivery-world'
 import { snapshotOf } from './snapshot-of'
-
-type AgentEntries = Awaited<ReturnType<AnswerAgents['list']>>['entries']
-
-// An agent as the host holds it: where it works and when it was last updated.
-// `held` is what else the host reports on the agent (a pending permission, an attention reason).
-type HostAgent = { id: string; worktreeRoot: string; updatedAt: string; held?: Record<string, unknown> }
-
-// What the recorder saw of one `agents.ref(id).send(text, options)` call.
-type Send = { agentId: string; text: string; options: unknown; responsesWhenSent: string | null }
-
-type AnswerDeliveryWorld = {
-  root: string
-  worktree: string
-  responsesBefore: string | null
-  workspaces: WorkspaceSource | undefined
-  before: Map<string, string>
-  hostAgents: HostAgent[]
-  sends: Send[]
-  answered: { id: string; answer: string }
-  rejection: (Error & { code?: string }) | undefined
-  listing: Error | undefined
-  reply: AnswerReply
-}
-
-const answeredAt = new Date('2026-12-08T10:00:00.000Z')
 
 const earlierLines = [
   JSON.stringify({ id: 'dev-a-0', at: '2026-12-08T09:00:00.000Z', answer: 'Use the orders table' }),
   JSON.stringify({ id: 'dev-b-1', at: '2026-12-08T09:30:00.000Z', answer: 'Keep it' }),
 ]
-
-const workspaceOf = (worktreeRoot: string): WorkspaceSource => ({
-  ref: () => ({ refresh: async () => ({ project: { checkout: { worktreeRoot } } }) }),
-})
-
-const responsesPath = (world: AnswerDeliveryWorld): string => join(world.worktree, '.agent-flow', 'responses.jsonl')
 
 // A fresh worktree with an .agent-flow folder; responses.jsonl holds `responses`, or is absent for null.
 const createWorktree = (world: AnswerDeliveryWorld, responses: string | null): void => {
@@ -133,11 +101,13 @@ const hostStates: Record<string, Record<string, unknown>> = {
 }
 
 Given(
-  'the host has the agent {string} on that worktree with {string}',
+  'the host has the agent {string} on that worktree whose own read reports {string}',
   function (this: AnswerDeliveryWorld, id: string, state: string): void {
     const held = hostStates[state]
     assert.ok(held, `unknown host state: ${state}`)
-    this.hostAgents = [{ id, worktreeRoot: this.worktree, updatedAt: '2026-12-08T08:00:00Z', held }]
+    this.hostAgents = [
+      { id, worktreeRoot: this.worktree, updatedAt: '2026-12-08T08:00:00Z', own: { ...idleRead(id), ...held } },
+    ]
   },
 )
 
@@ -214,22 +184,6 @@ Given('the worktree requests.jsonl is {string}', function (this: AnswerDeliveryW
   makeState(this)
 })
 
-// The host orders and pages its agents as the request asks; the daemon never sorts.
-const listedBy = (hostAgents: HostAgent[], options: Parameters<AnswerAgents['list']>[0]): AgentEntries => {
-  const sorted = [...hostAgents]
-  for (const { key, direction } of [...options.sort].reverse()) {
-    assert.equal(key, 'updated_at', `the host sorts on updated_at only, not ${key}`)
-    const sign = direction === 'desc' ? -1 : 1
-    sorted.sort((a, b) => sign * (Date.parse(a.updatedAt) - Date.parse(b.updatedAt)))
-  }
-  return sorted
-    .slice(0, options.page.limit)
-    .map(({ id, worktreeRoot, held }) => ({
-      agent: { id, status: 'idle', ...held },
-      project: { checkout: { worktreeRoot } },
-    }))
-}
-
 // The host's refusals are modelled as Errors too (agent-state.md and messaging.md give no shape for them).
 const hostListings: Record<string, () => Error> = {
   'a host error': () => new Error('host down: sentinel-list-3e8a'),
@@ -241,30 +195,6 @@ Given('the host fails the agent listing with {string}', function (this: AnswerDe
   assert.ok(fails, `unknown listing failure: ${failure}`)
   this.listing = fails()
 })
-
-// The recorder: every `ref(id).send(...)` lands in `sends`, with responses.jsonl as it was at that moment.
-const agentsOf = (world: AnswerDeliveryWorld): AnswerAgents => ({
-  list: async (options) => {
-    if (world.listing !== undefined) throw world.listing
-    return { entries: listedBy(world.hostAgents, options) }
-  },
-  ref: (agentId) => ({
-    send: async (text, options) => {
-      const responsesWhenSent = existsSync(responsesPath(world)) ? readFileSync(responsesPath(world), 'utf8') : null
-      world.sends.push({ agentId, text, options, responsesWhenSent })
-      if (world.rejection !== undefined) throw world.rejection
-    },
-  }),
-})
-
-const answerWith = async (world: AnswerDeliveryWorld, request: unknown): Promise<void> => {
-  // Checked here, not in the fake's list: the daemon swallows a failed listing, so a missing Given would pass unseen.
-  assert.ok(world.hostAgents !== undefined, 'a scenario must say which agents the host has')
-  const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
-  world.before = snapshotOf(world.root)
-  world.sends = []
-  world.reply = await answerRequest(request, world.workspaces ?? workspaceOf(world.worktree), agentsOf(world))
-}
 
 const validRequest = { workspaceId: 'w1', requestId: 'dev-a-1', answer: 'Use option B' }
 
@@ -312,7 +242,8 @@ Then(
 )
 
 Then('the reply is {string}', function (this: AnswerDeliveryWorld, kind: string): void {
-  assert.deepEqual(this.reply, { kind })
+  // `delivered` says a send was handed to the host: it must match the sends the recorder saw.
+  assert.deepEqual(this.reply, { kind, delivered: this.sends.length > 0 })
 })
 
 Then('the reply is refused with {string}', function (this: AnswerDeliveryWorld, reason: string): void {

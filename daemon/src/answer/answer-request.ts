@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { wakeOf } from '@agent-flow/core/agent-state'
-import type { Wake } from '@agent-flow/core/agent-state'
+import type { Wake, WakeRecipient } from '@agent-flow/core/agent-state'
 import { validateResponses } from '@agent-flow/core/contracts'
 import { z } from 'zod'
 import { agentOnWorktree } from '../snapshot/agent-status'
@@ -12,16 +12,21 @@ import { realPathOf, worktreeRootOf } from '../snapshot/worktree-root'
 import { appendResponse } from './append-response'
 import type { AppendIo } from './append-response'
 
-// The agents the daemon lists to find the recipient, and the one send it makes to it.
+// The agents the daemon lists to find the recipient, the host's own read of that agent just before the send,
+// and the one send it makes to it.
 export type AnswerAgents = AgentSource & {
-  ref(agentId: string): { send(text: string, options: Wake['options']): Promise<unknown> }
+  ref(agentId: string): {
+    refresh(): Promise<{ readonly agent?: WakeRecipient | null } | null>
+    send(text: string, options: Wake['options']): Promise<unknown>
+  }
 }
 
 type Refusal = 'unknown-worktree' | 'invalid-answer' | 'cannot-write'
 
 // A refusal carries a reason only, never a path or an error text (snapshot-rpc.md).
+// `delivered` says a send was handed to the host, not that the agent got it.
 export type AnswerReply =
-  | { readonly kind: 'answered' }
+  | { readonly kind: 'answered'; readonly delivered: boolean }
   | { readonly kind: 'refused'; readonly reason: Refusal }
 
 export type AnswerRequestDeps = {
@@ -62,19 +67,38 @@ const recipientOf = async (
   return agent
 }
 
-// Runs once the answer is saved. A wake that cannot be built or sent leaves the answer in responses.jsonl
-// for the agent to read on its next wake or poll (docs/technical/paseo/messaging.md, "Consequences").
-const wakeAgent = async (agents: AnswerAgents, io: ReadIo, realWorktree: string, requestId: string): Promise<void> => {
+// The host's own read of the agent, taken just before the send: the list does not carry its permissions.
+// A host that fails the read, or finds no agent, leaves no reading to judge.
+const freshReadOf = async (agents: AnswerAgents, agentId: string): Promise<WakeRecipient | undefined> => {
+  let read: Awaited<ReturnType<ReturnType<AnswerAgents['ref']>['refresh']>> | undefined
+  try {
+    read = await agents.ref(agentId).refresh()
+  } catch {}
+  // The reading counts only when it is of the agent the list named: another agent's state must not clear this one.
+  return read?.agent?.id === agentId ? read.agent : undefined
+}
+
+// Started and never awaited: a send the host does not settle must not hold the reply (the awaited send
+// times out at about 60 s). A send that fails, throws or is rejected is dropped: the answer stays saved.
+const sendWake = async (agents: AnswerAgents, agentId: string, { text, options }: Wake): Promise<void> => {
+  try {
+    await agents.ref(agentId).send(text, options)
+  } catch {}
+}
+
+// Runs once the answer is saved; true when a send was handed to the host. A wake that cannot be built or
+// sent leaves the answer in responses.jsonl for the agent to read on its next wake or poll
+// (docs/technical/paseo/messaging.md, "Consequences").
+const wakeAgent = async (agents: AnswerAgents, io: ReadIo, realWorktree: string, requestId: string): Promise<boolean> => {
   const agent = await recipientOf(agents, io, realWorktree)
   // The host value is untrusted: only a non-empty text id reaches agents.ref.
-  if (agent === undefined || typeof agent.id !== 'string' || agent.id === '') return
+  if (agent === undefined || typeof agent.id !== 'string' || agent.id === '') return false
   const requests = readAgentFlowFile(io, realWorktree, 'requests.jsonl')
-  const wake = typeof requests === 'string' ? wakeOf(requests, requestId, agent) : null
-  if (wake === null) return
-  const { text, options } = wake
-  try {
-    await agents.ref(agent.id).send(text, options)
-  } catch {}
+  const fresh = await freshReadOf(agents, agent.id)
+  const wake = typeof requests === 'string' && fresh !== undefined ? wakeOf(requests, requestId, fresh) : null
+  if (wake === null) return false
+  void sendWake(agents, agent.id, wake)
+  return true
 }
 
 export const createAnswerRequest =
@@ -93,6 +117,5 @@ export const createAnswerRequest =
     const directory = join(realWorktree, '.agent-flow')
     if (!appendResponse(io, directory, join(directory, 'responses.jsonl'), line)) return refused('cannot-write')
     // The wake goes only after the answer is saved.
-    await wakeAgent(agents, io, realWorktree, requestId)
-    return { kind: 'answered' }
+    return { kind: 'answered', delivered: await wakeAgent(agents, io, realWorktree, requestId) }
   }
