@@ -254,3 +254,21 @@ the day; none is filed as an issue.
   as literal characters in `answer-request.test.ts` (rows near lines 467-468)
   cannot be rewritten as ` ` / ` ` escapes by a lane (QA F2, minor,
   left as is). Fix: write such rows as escapes the first time.
+
+## 2026-12-09 — gate violation from a refactor after broken `team-impact --file` runs (observed on T4 of #179, #196)
+
+On the T4 daemon-half lane the gate reported `VIOLATIONS: 1` (`tdd-log: green
+after production edits made without a red run`) and `team-close` printed
+`VERDICT: skipped`. The cause: after a green run the lane ran
+`team-impact --file` on two test files; the tool exits 2 ("loop run not
+supported yet for this file"), the hook records those runs as `broken`, and the
+next production edit, a behaviour-neutral refactor that removed one equivalent
+Stryker survivor, then reads as a production edit made after a non-pass run.
+QA judged it a false positive; the user waived it and the commit notes it. The
+violation cannot be removed from the append-only log. Fix: record a tool exit 2
+("not supported") as `unsupported`, not `broken`, so it does not become the last
+run state; let a refactor-on-green name its check. Also seen: the lane's
+`.jsonl.report.txt` can be stale (written before the last fix round), the
+cucumber reds of S14 and S15 are not in the log (same family as the earlier
+cucumber entry), and a `new-file-on-green` deny fires on a scratch probe outside
+the repo.

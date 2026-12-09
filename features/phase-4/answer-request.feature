@@ -36,6 +36,35 @@ Feature: Answer a request: the answer is saved at once, and the wake never holds
       | only spaces                              |
       | 65537 characters                         |
 
+  @scenario:S14
+  Scenario: An answer to an already answered request is refused, nothing is written and no wake is sent
+    Given a worktree whose responses.jsonl already has 2 lines, one of them the answer to "dev-a-1"
+    And the worktree has the request "dev-a-1" in requests.jsonl
+    And the host has an idle agent "agent-1" on that worktree
+    When the panel sends the answer "Use option C" for "dev-a-1"
+    Then the reply is refused with "already-answered"
+    And nothing under the worktree or beside it has changed
+    And no send is recorded
+
+  @scenario:S15
+  Scenario: Two answers sent at the same moment save one and wake once
+    Given a worktree whose responses.jsonl already has 2 lines
+    And the worktree has the request "dev-a-1" in requests.jsonl
+    And the host has an idle agent "agent-1" on that worktree
+    When the panel sends the answer "Use option B" for "dev-a-1" twice at the same moment
+    Then one reply is "answered" and the other is refused with "already-answered"
+    And responses.jsonl holds exactly one line with the id "dev-a-1"
+    And exactly one send is recorded, to "agent-1"
+
+  @scenario:S16
+  Scenario: A line that fails the contract is not an answer
+    Given a worktree whose responses.jsonl holds a line for "dev-a-1" that fails the contract
+    And the worktree has the request "dev-a-1" in requests.jsonl
+    And the host has no agent on that worktree
+    When the panel sends the answer "Use option B" for "dev-a-1"
+    Then responses.jsonl holds one new line with the id "dev-a-1", the clock time and the answer "Use option B"
+    And the reply is "answered"
+
   @scenario:S19
   Scenario: A wake the host never settles does not hold the reply
     Given a worktree whose responses.jsonl already has 2 lines

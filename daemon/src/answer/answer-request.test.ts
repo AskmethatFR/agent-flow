@@ -512,6 +512,49 @@ describe('answerRequest', () => {
     expect(reply).toEqual({ kind: 'answered', delivered: false })
   })
 
+  it('refuses already-answered, writes nothing and sends nothing, when a valid line already answers the id', async () => {
+    writeFileSync(join(root, '.agent-flow', 'requests.jsonl'), `${requestLine}\n`)
+    const earlier = '{"id":"dev-a-1","at":"2026-12-08T09:30:00.000Z","answer":"Use option A"}\n'
+    writeFileSync(responses, earlier)
+    const sends: Sent[] = []
+
+    const reply = await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends))
+
+    expect(reply).toStrictEqual({ kind: 'refused', reason: 'already-answered' })
+    expect(readFileSync(responses, 'utf8')).toBe(earlier)
+    expect(sends).toStrictEqual([])
+  })
+
+  it.each([
+    ['only another id', '{"id":"dev-b-1","at":"2026-12-08T09:30:00.000Z","answer":"Keep it"}\n'],
+    ['the id on a line that fails the contract', '{"id":"dev-a-1","at":"2026-12-08T09:30:00.000Z","answer":""}\n'],
+  ])('saves the answer when responses.jsonl holds %s', async (_name, earlier) => {
+    writeFileSync(responses, earlier)
+
+    expect(await answerRequest(valid, workspaceOf(root), noAgents)).toStrictEqual({ kind: 'answered', delivered: false })
+    expect(readFileSync(responses, 'utf8')).toBe(
+      `${earlier}{"id":"dev-a-1","at":"2026-12-08T10:00:00.000Z","answer":"Use option B"}\n`,
+    )
+  })
+
+  // An unreadable file is never taken as "not answered yet", even when the writer could still open it.
+  it('refuses with cannot-write and writes nothing when responses.jsonl cannot be read', async () => {
+    writeFileSync(responses, '')
+    const readOnly = (flags: unknown): boolean => ((flags as number) & (fs.constants.O_WRONLY | fs.constants.O_RDWR)) === 0
+    const unreadable = {
+      ...fs,
+      openSync: ((path: string, flags: unknown, mode?: number) => {
+        if (path === responses && readOnly(flags)) throw Object.assign(new Error('denied'), { code: 'EACCES' })
+        return fs.openSync(path, flags as number, mode)
+      }) as typeof fs.openSync,
+    }
+
+    const reply = await createAnswerRequest({ io: unreadable, now: () => answeredAt })(valid, workspaceOf(root), noAgents)
+
+    expect(reply).toStrictEqual({ kind: 'refused', reason: 'cannot-write' })
+    expect(readFileSync(responses, 'utf8')).toBe('')
+  })
+
   it('refuses with cannot-write, naming no path, when the folder is missing', async () => {
     rmSync(join(root, '.agent-flow'), { recursive: true })
 

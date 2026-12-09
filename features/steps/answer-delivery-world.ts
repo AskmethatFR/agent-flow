@@ -34,6 +34,7 @@ export type AnswerDeliveryWorld = {
   neverSettles: boolean
   listing: Error | undefined
   reply: AnswerReply
+  replies: AnswerReply[]
 }
 
 export const answeredAt = new Date('2026-12-08T10:00:00.000Z')
@@ -85,11 +86,14 @@ const agentsOf = (world: AnswerDeliveryWorld): AnswerAgents => ({
   }),
 })
 
-export const answerWith = async (world: AnswerDeliveryWorld, request: unknown): Promise<void> => {
+// Several requests are sent at the same moment: every call starts before any of them settles.
+export const answerWith = async (world: AnswerDeliveryWorld, ...requests: unknown[]): Promise<void> => {
   // Checked here, not in the fake's list: the daemon swallows a failed listing, so a missing Given would pass unseen.
   assert.ok(world.hostAgents !== undefined, 'a scenario must say which agents the host has')
   const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
   world.before = snapshotOf(world.root)
   world.sends = []
-  world.reply = await answerRequest(request, world.workspaces ?? workspaceOf(world.worktree), agentsOf(world))
+  const workspaces = world.workspaces ?? workspaceOf(world.worktree)
+  world.replies = await Promise.all(requests.map((request) => answerRequest(request, workspaces, agentsOf(world))))
+  world.reply = world.replies[0] as AnswerReply
 }

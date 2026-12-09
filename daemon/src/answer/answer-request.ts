@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { wakeOf } from '@agent-flow/core/agent-state'
 import type { Wake, WakeRecipient } from '@agent-flow/core/agent-state'
-import { validateResponses } from '@agent-flow/core/contracts'
+import { isResponseIdTaken, validateResponses } from '@agent-flow/core/contracts'
 import { z } from 'zod'
 import { agentOnWorktree } from '../snapshot/agent-status'
 import type { AgentEntry, AgentSource } from '../snapshot/agent-status'
@@ -21,7 +21,7 @@ export type AnswerAgents = AgentSource & {
   }
 }
 
-type Refusal = 'unknown-worktree' | 'invalid-answer' | 'cannot-write'
+type Refusal = 'unknown-worktree' | 'invalid-answer' | 'cannot-write' | 'already-answered'
 
 // A refusal carries a reason only, never a path or an error text (snapshot-rpc.md).
 // `delivered` says a send was handed to the host, not that the agent got it.
@@ -119,6 +119,12 @@ export const createAnswerRequest =
     if (worktreeRoot === null) return refused('unknown-worktree')
     const realWorktree = realPathOf(io, worktreeRoot)
     if (realWorktree === null) return refused('unknown-worktree')
+    // From this read to the append nothing awaits: two answers sent at the same moment cannot both pass the check.
+    // A missing file answers nothing yet; one that cannot be read is never taken as unanswered.
+    const responses = readAgentFlowFile(io, realWorktree, 'responses.jsonl')
+    if (typeof responses === 'string') {
+      if (isResponseIdTaken(responses, requestId)) return refused('already-answered')
+    } else if (responses.unavailable !== 'missing') return refused('cannot-write')
     const directory = join(realWorktree, '.agent-flow')
     if (!appendResponse(io, directory, join(directory, 'responses.jsonl'), line)) return refused('cannot-write')
     // The wake goes only after the answer is saved.

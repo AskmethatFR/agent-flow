@@ -1,6 +1,8 @@
 import { Given, Then, When } from '@cucumber/cucumber'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { answerWith, answeredAt, idleRead, responsesPath } from './answer-delivery-world'
 import type { AnswerDeliveryWorld, OwnRead } from './answer-delivery-world'
 
@@ -8,6 +10,61 @@ import type { AnswerDeliveryWorld, OwnRead } from './answer-delivery-world'
 const hostAgentOf = (world: AnswerDeliveryWorld, id: string, own?: OwnRead): void => {
   world.hostAgents = [{ id, worktreeRoot: world.worktree, updatedAt: '2026-12-08T08:00:00Z', ...(own && { own }) }]
 }
+
+// A fresh worktree whose responses.jsonl holds two lines: a valid answer to another request, then `second`.
+// Two lines, as #177's "already has 2 lines", so its shared Then counts the earlier lines the same way.
+const worktreeWithResponses = (world: AnswerDeliveryWorld, second: Record<string, unknown>): void => {
+  world.root = realpathSync(mkdtempSync(join(tmpdir(), 'answer-request-')))
+  world.worktree = join(world.root, 'watched')
+  mkdirSync(join(world.worktree, '.agent-flow'), { recursive: true })
+  const first = { id: 'dev-a-0', at: '2026-12-08T09:00:00.000Z', answer: 'Use the orders table' }
+  world.responsesBefore = `${JSON.stringify(first)}\n${JSON.stringify(second)}\n`
+  writeFileSync(responsesPath(world), world.responsesBefore)
+}
+
+Given(
+  'a worktree whose responses.jsonl already has 2 lines, one of them the answer to {string}',
+  function (this: AnswerDeliveryWorld, id: string): void {
+    worktreeWithResponses(this, { id, at: '2026-12-08T09:30:00.000Z', answer: 'Use option A' })
+  },
+)
+
+// An empty answer fails the frozen responses contract.
+Given(
+  'a worktree whose responses.jsonl holds a line for {string} that fails the contract',
+  function (this: AnswerDeliveryWorld, id: string): void {
+    worktreeWithResponses(this, { id, at: '2026-12-08T09:30:00.000Z', answer: '' })
+  },
+)
+
+When(
+  'the panel sends the answer {string} for {string} twice at the same moment',
+  async function (this: AnswerDeliveryWorld, answer: string, requestId: string): Promise<void> {
+    this.answered = { id: requestId, answer }
+    const request = { workspaceId: 'w1', requestId, answer }
+    await answerWith(this, request, request)
+  },
+)
+
+Then(
+  'one reply is {string} and the other is refused with {string}',
+  function (this: AnswerDeliveryWorld, kind: string, reason: string): void {
+    assert.equal(this.replies.length, 2)
+    assert.deepEqual(
+      this.replies.filter((reply) => reply.kind === kind),
+      [{ kind, delivered: this.sends.length > 0 }],
+    )
+    assert.deepEqual(
+      this.replies.filter((reply) => reply.kind === 'refused'),
+      [{ kind: 'refused', reason }],
+    )
+  },
+)
+
+Then('responses.jsonl holds exactly one line with the id {string}', function (this: AnswerDeliveryWorld, id: string): void {
+  const lines = readFileSync(responsesPath(this), 'utf8').split('\n').filter((line) => line !== '')
+  assert.equal(lines.filter((line) => (JSON.parse(line) as { id: unknown }).id === id).length, 1)
+})
 
 Given('the host never settles the send', function (this: AnswerDeliveryWorld): void {
   this.neverSettles = true
