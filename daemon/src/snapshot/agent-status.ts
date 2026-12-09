@@ -35,7 +35,8 @@ const firstAgentOnWorktree = (
   io: ReadIo,
   realWorktree: string,
 ): AgentEntry['agent'] | undefined => {
-  for (const entry of entries) {
+  // The host may return more than the page asked for: each entry is a synchronous path read no timeout can cut.
+  for (const entry of entries.slice(0, AGENT_PAGE_LIMIT)) {
     const root = worktreeRootOf(entry)
     if (root !== null && realPathOf(io, root) === realWorktree) return entry.agent
   }

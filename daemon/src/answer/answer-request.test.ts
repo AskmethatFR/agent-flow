@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
 import type { WorkspaceSource } from '../snapshot'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { vi } from 'vitest'
 import { createAnswerRequest } from './answer-request'
 import type { AnswerAgents } from './answer-request'
 
@@ -359,6 +360,158 @@ describe('answerRequest', () => {
       expect(reply).toStrictEqual({ kind: 'answered', delivered: false })
       expect(sends).toStrictEqual([])
       expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
+
+    // The two host reads the reply waits on are bounded: past the bound a read counts as failed, and its late
+    // outcome is dropped. The send is not one of them: it is never awaited.
+    describe('bounds each host read the reply waits on', () => {
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      })
+
+      afterEach(() => {
+        vi.useRealTimers()
+      })
+
+      const listed = () => ({
+        entries: [{ agent: { id: 'agent-1', status: 'idle' }, project: { checkout: { worktreeRoot: root } } }],
+      })
+
+      // The agents whose `read` is the given promise, and what that read returns when it settles.
+      const hostReads = {
+        'the agent listing': {
+          agents: (sends: Sent[], read: () => Promise<unknown>): AnswerAgents => ({
+            ...recordingAgents(root, 'agent-1', sends),
+            list: read as AnswerAgents['list'],
+          }),
+          value: listed,
+        },
+        'its own read of the agent': {
+          agents: (sends: Sent[], read: () => Promise<unknown>): AnswerAgents =>
+            recordingAgents(root, 'agent-1', sends, undefined, read as () => Read),
+          value: () => idleRead,
+        },
+      }
+
+      it.each([
+        ['the agent listing', 'result'],
+        ['the agent listing', 'rejection'],
+        ['its own read of the agent', 'result'],
+        ['its own read of the agent', 'rejection'],
+      ] as const)('replies answered and not delivered once %s passes the bound, and its late %s sends nothing', async (name, late) => {
+        const sends: Sent[] = []
+        const settle: { resolve: (value: unknown) => void; reject: (error: unknown) => void } = {
+          resolve: () => {},
+          reject: () => {},
+        }
+        const held = new Promise<unknown>((resolve, reject) => Object.assign(settle, { resolve, reject }))
+        const unhandled: unknown[] = []
+        const onUnhandled = (reason: unknown): void => void unhandled.push(reason)
+        process.on('unhandledRejection', onUnhandled)
+        let reply: unknown
+        const bounded = createAnswerRequest({ io: fs, now: () => answeredAt, hostReadTimeoutMs: 50 })
+
+        void bounded(valid, workspaceOf(root), hostReads[name].agents(sends, () => held)).then((settled) => {
+          reply = settled
+        })
+        await vi.advanceTimersByTimeAsync(50)
+        const replyAtBound = reply
+        if (late === 'result') settle.resolve(hostReads[name].value())
+        else settle.reject(new Error('sentinel-late-3f8a'))
+        await new Promise((resolve) => setImmediate(resolve))
+        process.off('unhandledRejection', onUnhandled)
+
+        expect(replyAtBound).toStrictEqual({ kind: 'answered', delivered: false })
+        expect(reply).toStrictEqual({ kind: 'answered', delivered: false })
+        expect(sends).toStrictEqual([])
+        expect(unhandled).toStrictEqual([])
+        expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+      })
+
+      // The default bound is 10 s: a read that settles just inside it is waited for, one just past it is not.
+      it.each([
+        ['the agent listing', 9_999, { kind: 'answered', delivered: true }, 1],
+        ['the agent listing', 10_001, { kind: 'answered', delivered: false }, 0],
+        ['its own read of the agent', 9_999, { kind: 'answered', delivered: true }, 1],
+        ['its own read of the agent', 10_001, { kind: 'answered', delivered: false }, 0],
+      ] as const)('under the default bound, when %s settles after %i ms, replies %o', async (name, after, expected, sent) => {
+        const sends: Sent[] = []
+        const slow = () => new Promise<unknown>((resolve) => setTimeout(() => resolve(hostReads[name].value()), after))
+        let reply: unknown
+
+        void answerRequest(valid, workspaceOf(root), hostReads[name].agents(sends, slow)).then((settled) => {
+          reply = settled
+        })
+        await vi.advanceTimersByTimeAsync(10_001)
+
+        expect(reply).toStrictEqual(expected)
+        expect(sends).toHaveLength(sent)
+      })
+
+      it('leaves no timer behind when both host reads settle in time', async () => {
+        const sends: Sent[] = []
+
+        const reply = await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends))
+
+        expect(reply).toStrictEqual({ kind: 'answered', delivered: true })
+        expect(vi.getTimerCount()).toBe(0)
+      })
+
+      // The workspace lookup runs before the answer is saved: past the bound it is an unknown worktree.
+      const lookupOf = (read: () => Promise<unknown>): WorkspaceSource => ({
+        ref: () => ({ refresh: read as ReturnType<WorkspaceSource['ref']>['refresh'] }),
+      })
+      const workspaceRead = () => ({ project: { checkout: { worktreeRoot: root } } })
+
+      it.each(['result', 'rejection'] as const)(
+        'refuses unknown-worktree, writes nothing and sends nothing once the workspace lookup passes the bound, and its late %s changes nothing',
+        async (late) => {
+          const sends: Sent[] = []
+          const settle: { resolve: (value: unknown) => void; reject: (error: unknown) => void } = {
+            resolve: () => {},
+            reject: () => {},
+          }
+          const held = new Promise<unknown>((resolve, reject) => Object.assign(settle, { resolve, reject }))
+          const unhandled: unknown[] = []
+          const onUnhandled = (reason: unknown): void => void unhandled.push(reason)
+          process.on('unhandledRejection', onUnhandled)
+          let reply: unknown
+          const bounded = createAnswerRequest({ io: fs, now: () => answeredAt, hostReadTimeoutMs: 50 })
+
+          void bounded(valid, lookupOf(() => held), recordingAgents(root, 'agent-1', sends)).then((settled) => {
+            reply = settled
+          })
+          await vi.advanceTimersByTimeAsync(50)
+          const replyAtBound = reply
+          if (late === 'result') settle.resolve(workspaceRead())
+          else settle.reject(new Error('sentinel-late-lookup-2e7c'))
+          await new Promise((resolve) => setImmediate(resolve))
+          process.off('unhandledRejection', onUnhandled)
+
+          expect(replyAtBound).toStrictEqual({ kind: 'refused', reason: 'unknown-worktree' })
+          expect(reply).toStrictEqual({ kind: 'refused', reason: 'unknown-worktree' })
+          expect(sends).toStrictEqual([])
+          expect(unhandled).toStrictEqual([])
+          expect(existsSync(responses)).toBe(false)
+        },
+      )
+
+      it.each([
+        [9_999, { kind: 'answered', delivered: true }, true],
+        [10_001, { kind: 'refused', reason: 'unknown-worktree' }, false],
+      ] as const)('under the default bound, when the workspace lookup settles after %i ms, replies %o', async (after, expected, saved) => {
+        const sends: Sent[] = []
+        const slow = () => new Promise<unknown>((resolve) => setTimeout(() => resolve(workspaceRead()), after))
+        let reply: unknown
+
+        void answerRequest(valid, lookupOf(slow), recordingAgents(root, 'agent-1', sends)).then((settled) => {
+          reply = settled
+        })
+        await vi.advanceTimersByTimeAsync(10_001)
+
+        expect(reply).toStrictEqual(expected)
+        expect(existsSync(responses)).toBe(saved)
+      })
     })
   })
 

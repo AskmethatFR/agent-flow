@@ -70,6 +70,18 @@ Given('the host never settles the send', function (this: AnswerDeliveryWorld): v
   this.neverSettles = true
 })
 
+Given('the host never settles the agent listing', function (this: AnswerDeliveryWorld): void {
+  this.neverSettlesRead = 'listing'
+})
+
+Given('the host never settles its own read of the agent', function (this: AnswerDeliveryWorld): void {
+  this.neverSettlesRead = 'own read'
+})
+
+Given('the host never settles the workspace lookup', function (this: AnswerDeliveryWorld): void {
+  this.workspaces = { ref: () => ({ refresh: () => new Promise<never>(() => {}) }) }
+})
+
 Given('the host has an archived agent {string} on that worktree', function (this: AnswerDeliveryWorld, id: string): void {
   hostAgentOf(this, id, { ...idleRead(id), archivedAt: '2026-12-08T07:00:00.000Z' })
 })

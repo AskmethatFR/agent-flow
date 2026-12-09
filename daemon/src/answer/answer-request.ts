@@ -32,7 +32,11 @@ export type AnswerReply =
 export type AnswerRequestDeps = {
   readonly io: ReadIo & AppendIo
   readonly now: () => Date
+  readonly hostReadTimeoutMs?: number
 }
+
+// The bound on each host read the reply waits on, well under the host's own timeout of about 60 s.
+const defaultHostReadTimeoutMs = 10_000
 
 // The answer cap keeps one answer from filling responses.jsonl to its bound; both caps hold before the line is built.
 // The cap counts characters (UTF-16 units), not bytes. The answer is one line with a visible character: a line
@@ -48,36 +52,51 @@ const input = z.strictObject({
 
 const refused = (reason: Refusal): AnswerReply => ({ kind: 'refused', reason })
 
-// The two host lookups below keep an empty catch: the house `catch { return undefined }` would be an
+// A host read the reply waits on gives nothing once `timeoutMs` passes: it counts as failed. The race keeps a handler
+// on the abandoned read, so its late rejection is never unhandled, and its late result reaches nothing.
+const withinBound = <T>(read: Promise<T>, timeoutMs: number): Promise<T | undefined> => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), timeoutMs)
+  })
+  return Promise.race([read, late]).finally(() => clearTimeout(timer))
+}
+
+// The host calls below keep an empty catch: the house `catch { return undefined }` would be an
 // equivalent mutant at the daemon's 100% mutation bar.
-// A host that fails the lookup is as unknown as one that has no such workspace: no reading.
-const readingOf = async (workspaces: WorkspaceSource, workspaceId: string): Promise<WorkspaceReading | null | undefined> => {
+// A host that fails the lookup, or does not answer it in time, is as unknown as one that has no such workspace: no reading.
+const readingOf = async (
+  workspaces: WorkspaceSource,
+  workspaceId: string,
+  timeoutMs: number,
+): Promise<WorkspaceReading | null | undefined> => {
   let reading: WorkspaceReading | null | undefined
   try {
-    reading = await workspaces.ref(workspaceId).refresh()
+    reading = await withinBound(workspaces.ref(workspaceId).refresh(), timeoutMs)
   } catch {}
   return reading
 }
 
-// A host that fails to list its agents has no recipient: the answer stays saved, no wake.
+// A host that fails to list its agents, or does not list them in time, has no recipient: the answer stays saved, no wake.
 const recipientOf = async (
   agents: AnswerAgents,
   io: ReadIo,
   realWorktree: string,
+  timeoutMs: number,
 ): Promise<AgentEntry['agent'] | undefined> => {
   let agent: AgentEntry['agent'] | undefined
   try {
-    agent = await agentOnWorktree(agents, io, realWorktree)
+    agent = await withinBound(agentOnWorktree(agents, io, realWorktree), timeoutMs)
   } catch {}
   return agent
 }
 
 // The host's own read of the agent, taken just before the send: the list does not carry its permissions.
-// A host that fails the read, or finds no agent, leaves no reading to judge.
-const freshReadOf = async (agents: AnswerAgents, agentId: string): Promise<WakeRecipient | undefined> => {
+// A host that fails the read, does not read in time, or finds no agent, leaves no reading to judge.
+const freshReadOf = async (agents: AnswerAgents, agentId: string, timeoutMs: number): Promise<WakeRecipient | undefined> => {
   let read: Awaited<ReturnType<ReturnType<AnswerAgents['ref']>['refresh']>> | undefined
   try {
-    read = await agents.ref(agentId).refresh()
+    read = await withinBound(agents.ref(agentId).refresh(), timeoutMs)
   } catch {}
   // The reading counts only when it is of the agent the list named: another agent's state must not clear this one.
   return read?.agent?.id === agentId ? read.agent : undefined
@@ -94,12 +113,18 @@ const sendWake = async (agents: AnswerAgents, agentId: string, { text, options }
 // Runs once the answer is saved; true when a send was handed to the host. A wake that cannot be built or
 // sent leaves the answer in responses.jsonl for the agent to read on its next wake or poll
 // (docs/technical/paseo/messaging.md, "Consequences").
-const wakeAgent = async (agents: AnswerAgents, io: ReadIo, realWorktree: string, requestId: string): Promise<boolean> => {
-  const agent = await recipientOf(agents, io, realWorktree)
+const wakeAgent = async (
+  agents: AnswerAgents,
+  io: ReadIo,
+  realWorktree: string,
+  requestId: string,
+  timeoutMs: number,
+): Promise<boolean> => {
+  const agent = await recipientOf(agents, io, realWorktree, timeoutMs)
   // The host value is untrusted: only a non-empty text id reaches agents.ref.
   if (agent === undefined || typeof agent.id !== 'string' || agent.id === '') return false
   const requests = readAgentFlowFile(io, realWorktree, 'requests.jsonl')
-  const fresh = await freshReadOf(agents, agent.id)
+  const fresh = await freshReadOf(agents, agent.id, timeoutMs)
   const wake = typeof requests === 'string' && fresh !== undefined ? wakeOf(requests, requestId, fresh) : null
   if (wake === null) return false
   void sendWake(agents, agent.id, wake)
@@ -107,7 +132,7 @@ const wakeAgent = async (agents: AnswerAgents, io: ReadIo, realWorktree: string,
 }
 
 export const createAnswerRequest =
-  ({ io, now }: AnswerRequestDeps) =>
+  ({ io, now, hostReadTimeoutMs = defaultHostReadTimeoutMs }: AnswerRequestDeps) =>
   async (request: unknown, workspaces: WorkspaceSource, agents: AnswerAgents): Promise<AnswerReply> => {
     const parsed = input.safeParse(request)
     if (!parsed.success) return refused('invalid-answer')
@@ -115,7 +140,7 @@ export const createAnswerRequest =
     // The frozen schema is checked before the workspace is looked up or any path is resolved.
     const line = JSON.stringify({ id: requestId, at: now().toISOString(), answer })
     if (!validateResponses(line).accepted) return refused('invalid-answer')
-    const worktreeRoot = worktreeRootOf(await readingOf(workspaces, workspaceId))
+    const worktreeRoot = worktreeRootOf(await readingOf(workspaces, workspaceId, hostReadTimeoutMs))
     if (worktreeRoot === null) return refused('unknown-worktree')
     const realWorktree = realPathOf(io, worktreeRoot)
     if (realWorktree === null) return refused('unknown-worktree')
@@ -128,5 +153,5 @@ export const createAnswerRequest =
     const directory = join(realWorktree, '.agent-flow')
     if (!appendResponse(io, directory, join(directory, 'responses.jsonl'), line)) return refused('cannot-write')
     // The wake goes only after the answer is saved.
-    return { kind: 'answered', delivered: await wakeAgent(agents, io, realWorktree, requestId) }
+    return { kind: 'answered', delivered: await wakeAgent(agents, io, realWorktree, requestId, hostReadTimeoutMs) }
   }

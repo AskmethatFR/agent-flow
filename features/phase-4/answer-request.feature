@@ -126,3 +126,30 @@ Feature: Answer a request: the answer is saved at once, and the wake never holds
       | value   |
       | missing |
       | null    |
+
+  @scenario:S25
+  Scenario Outline: A host read that never settles does not hold the reply
+    Given a worktree whose responses.jsonl already has 2 lines
+    And the worktree has the request "dev-a-1" in requests.jsonl
+    And the host has an idle agent "agent-1" on that worktree
+    And the host never settles <read>
+    When the panel sends the answer "Use option B" for "dev-a-1"
+    Then responses.jsonl holds one new line with the id "dev-a-1", the clock time and the answer "Use option B"
+    And the reply is "answered" and not delivered
+    And no send is recorded
+
+    Examples:
+      | read                           |
+      | the agent listing              |
+      | its own read of the agent      |
+
+  @scenario:S26
+  Scenario: A workspace lookup that never settles is refused and nothing is written
+    Given a worktree whose responses.jsonl already has 2 lines
+    And the worktree has the request "dev-a-1" in requests.jsonl
+    And the host has an idle agent "agent-1" on that worktree
+    And the host never settles the workspace lookup
+    When the panel sends the answer "Use option B" for "dev-a-1"
+    Then the reply is refused with "unknown-worktree"
+    And nothing under the worktree or beside it has changed
+    And no send is recorded

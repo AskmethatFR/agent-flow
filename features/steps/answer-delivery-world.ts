@@ -32,6 +32,8 @@ export type AnswerDeliveryWorld = {
   answered: { id: string; answer: string }
   rejection: (Error & { code?: string }) | undefined
   neverSettles: boolean
+  // The host read the reply would wait on that the host never settles: its agent listing, or its own read of the agent.
+  neverSettlesRead: 'listing' | 'own read' | undefined
   listing: Error | undefined
   reply: AnswerReply
   replies: AnswerReply[]
@@ -64,6 +66,7 @@ const listedBy = (hostAgents: HostAgent[], options: Parameters<AnswerAgents['lis
 
 // The host's own read of one agent, as the fake returns it.
 const readOf = async (world: AnswerDeliveryWorld, agentId: string): ReturnType<ReturnType<AnswerAgents['ref']>['refresh']> => {
+  if (world.neverSettlesRead === 'own read') return new Promise<never>(() => {})
   const own = world.hostAgents.find(({ id }) => id === agentId)?.own ?? idleRead(agentId)
   if (own === 'fails') throw new Error('host read failed: sentinel-read-5b7d')
   return own === 'finds nothing' ? null : { agent: own }
@@ -72,6 +75,7 @@ const readOf = async (world: AnswerDeliveryWorld, agentId: string): ReturnType<R
 // The recorder: every `ref(id).send(...)` lands in `sends`, with responses.jsonl as it was at that moment.
 const agentsOf = (world: AnswerDeliveryWorld): AnswerAgents => ({
   list: async (options) => {
+    if (world.neverSettlesRead === 'listing') return new Promise<never>(() => {})
     if (world.listing !== undefined) throw world.listing
     return { entries: listedBy(world.hostAgents, options) }
   },
@@ -90,7 +94,8 @@ const agentsOf = (world: AnswerDeliveryWorld): AnswerAgents => ({
 export const answerWith = async (world: AnswerDeliveryWorld, ...requests: unknown[]): Promise<void> => {
   // Checked here, not in the fake's list: the daemon swallows a failed listing, so a missing Given would pass unseen.
   assert.ok(world.hostAgents !== undefined, 'a scenario must say which agents the host has')
-  const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
+  // A short bound on the host reads, so a scenario whose host never settles one does not wait the default.
+  const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt, hostReadTimeoutMs: 50 })
   world.before = snapshotOf(world.root)
   world.sends = []
   const workspaces = world.workspaces ?? workspaceOf(world.worktree)
