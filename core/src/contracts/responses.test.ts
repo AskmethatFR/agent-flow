@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import responsesSchema from '../../schemas/responses.schema.json' with { type: 'json' }
-import { validateResponses } from './index'
+import { isResponseIdTaken, validateResponses } from './index'
 import { responsesContract } from './responses'
 
 const validResponse = {
@@ -142,5 +142,27 @@ describe('validateResponses', () => {
       field: null,
       message: 'too many errors, only the first 100 are shown',
     })
+  })
+})
+
+describe('isResponseIdTaken', () => {
+  it('takes an id that a schema-valid line of the file already holds', () => {
+    const text = fileText(lineText(responseWith({ id: 'a' })), lineText(responseWith({ id: 'b' })), '')
+    expect(isResponseIdTaken(text, 'b')).toBe(true)
+  })
+
+  it.each([
+    ['an empty file', ''],
+    ['a file of other ids', fileText(lineText(responseWith({ id: 'a' })), lineText(responseWith({ id: 'B' })))],
+    ['an id held only by a schema-invalid line', fileText(lineText(responseWith({ id: 'b', answer: '' })))],
+    ['an id held only by a line that is not JSON', '{"id":"b"'],
+    ['a file of exactly 1048576 characters of other ids', lineText(responseWith({ id: 'a' })).padEnd(1_048_576)],
+  ])('leaves the id free in %s', (_, text) => {
+    expect(isResponseIdTaken(text, 'b')).toBe(false)
+  })
+
+  it('takes every id in a text over 1048576 characters, which it cannot read', () => {
+    const text = lineText(responseWith({ id: 'a' })) + ' '.repeat(1_048_577)
+    expect(isResponseIdTaken(text, 'b')).toBe(true)
   })
 })

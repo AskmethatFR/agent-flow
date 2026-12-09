@@ -176,3 +176,99 @@ doc-only fix. The user ruled to accept this on S6 of #175. Separately,
 StrykerJS (`npm run mutation`) by hand. Fix: have the run hook recognise
 `cucumber-js` (and `npm run bdd`) as a test run, let a doc-only fix name its
 check, and teach `team-impact` / `team-mutate` the vitest and Stryker setup.
+
+## 2026-12-08 — the daemon's response writer duplicates the capture append chain (observed on #177, #179)
+
+`daemon/src/answer/append-response.ts` copies about 40 lines of `capture/shared`'s
+confined append, because the daemon may not import capture
+(`answer-delivery.md:34`, `:54`), and both copies are held to the 100% mutation
+bar. Fix: move the confined append into one host-neutral package that both may
+import (not `core`, which takes no Node API), then delete the daemon copy.
+
+## 2026-12-09 — TDD log and gate gaps seen on T5 of #179 (#197)
+
+Observed on the T5 lane of story #179 (daemon wake safety). The user ruled each
+point below on the day; none is filed as an issue.
+
+- **`loosen-red` freeze has no sanctioned waiver path.** A behaviour change
+  decided by the user (fail closed on a missing or null `pendingPermissions`)
+  turned four old `wake.test.ts` tests red; the guard then refused every edit of
+  an existing test line in every file (9 refusals, `SHORTCUTS_REFUSED: loosen-red
+  x9`) and the lane ended `blocked`. The user's waiver in a message did not
+  change the guard's state; only `tdd-mode off` did, and the waiver itself is
+  not recorded in the log. Fix: a recorded, scoped waiver (file, test names,
+  reason) the guard honours without turning the whole guard off.
+- **F2, edit outside the waiver.** The "does not retry after..." test in
+  `daemon/src/answer/answer-request.test.ts` got `refresh: async () => idleRead`,
+  because `AnswerAgents.ref()` gained `refresh()` and the test builds its own
+  `ref`. Mechanical, assertions unchanged; accepted by the user.
+- **F3 and F6, tests edited after the red run.** Two unit tests ("never settles"
+  and "sends to the agent the list names") were edited after their red run and
+  the production edit with no run between (log lines 51-53), and the log records
+  one more edit naming the same three tests after the second red run (line 88).
+  The final text of each still discriminates; the log cannot say which lines
+  changed. Accepted by the user; no clean red-first record.
+- **The TDD hook records neither cucumber nor direct vitest runs in some
+  forms,** so BDD red evidence is the lane's word and scenarios show no
+  red-first record (hand mutations went through vitest). Same family as the
+  #175 entry above.
+- **`team-impact` is unsupported for this TypeScript repo** (exit 4, `no test
+  selected`), so `LAST_IMPACTED_RUN` is `nothing` and lanes run vitest and
+  StrykerJS by hand.
+- **Host Node 25 vs cucumber Node 24.** The unscoped `npx vitest run` is red under
+  the host's Node 25 (five cucumber-runner tests need Node 22, 24 or 26+) and
+  green under Node 24; the gate's unpaired red came from that. Pin the repo's
+  Node (see the earlier entry).
+- **`cucumber.js` writes no report file,** so QA cannot read a Gherkin report
+  from the worktree; the tower runs `--format summary:<path>` by hand, and that
+  format prints totals only, not scenario names.
+- **Lane worktrees start without `node_modules`;** a symlink breaks workspace
+  resolution, so each lane runs `npm ci` itself.
+- **`team-close` reports `GAMING: incomplete (0, 6 not scanned)`:** the six paths
+  are `node_modules/@agent-flow/*` directory symlinks, none in the diff. Fix:
+  have the scan skip symlinked workspace links.
+
+## 2026-12-09 — lane and guard friction seen on T3 daemon half of #179 (#195)
+
+Observed on the T3 daemon half (malformed answers). The user ruled each point on
+the day; none is filed as an issue.
+
+- **A hand-applied deletion is absent from the TDD log.** The user's decision
+  (LF and CR refused anywhere) made the test `keeps a multi-line answer on one
+  line` obsolete. The guard refuses deleting a test (`fewer-tests`) even when it
+  is obsolete, and the `tdd-mode off` switch did not reach the lane worktree
+  (nor the lane's earlier replacements). The user made the deletion by hand and
+  the orchestrator copied that one hunk into the lane worktree with `git apply`,
+  so the lane's log and the diff differ by that 5-line deletion. Fix: a recorded
+  deletion waiver (test name, reason) the guard honours, logged with the edit.
+- **`tdd-mode` is keyed per worktree path,** and lane worktrees are created
+  under the main checkout's `.claude/worktrees/`; the switch set for the story
+  tree or an earlier lane does not cover a new lane. Same family as the `loosen-red`
+  entry above.
+- **A `dev-mid` lane cannot take over another lane's worktree.** The agent type
+  always starts in its own isolated worktree and its writes are limited to it,
+  so an unreachable lane's uncommitted work cannot be continued in place; a lane
+  that ends with no change has its worktree removed. Fix: let the orchestrator
+  start a lane in a named existing worktree, or hand over a patch.
+- **The Edit tool cannot match invisible characters.** U+2028 and U+2029 written
+  as literal characters in `answer-request.test.ts` (rows near lines 467-468)
+  cannot be rewritten as ` ` / ` ` escapes by a lane (QA F2, minor,
+  left as is). Fix: write such rows as escapes the first time.
+
+## 2026-12-09 — gate violation from a refactor after broken `team-impact --file` runs (observed on T4 of #179, #196)
+
+On the T4 daemon-half lane the gate reported `VIOLATIONS: 1` (`tdd-log: green
+after production edits made without a red run`) and `team-close` printed
+`VERDICT: skipped`. The cause: after a green run the lane ran
+`team-impact --file` on two test files; the tool exits 2 ("loop run not
+supported yet for this file"), the hook records those runs as `broken`, and the
+next production edit, a behaviour-neutral refactor that removed one equivalent
+Stryker survivor, then reads as a production edit made after a non-pass run.
+QA judged it a false positive; the user waived it and the commit notes it. The
+violation cannot be removed from the append-only log. Fix: record a tool exit 2
+("not supported") as `unsupported`, not `broken`, so it does not become the last
+run state; let a refactor-on-green name its check. Also seen: the lane's
+`.jsonl.report.txt` can be stale (written before the last fix round), the
+cucumber reds of S14 and S15 are not in the log (same family as the earlier
+cucumber entry), and a `new-file-on-green` deny fires on a scratch probe outside
+the repo.

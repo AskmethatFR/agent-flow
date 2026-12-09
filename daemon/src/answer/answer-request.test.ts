@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
 import type { WorkspaceSource } from '../snapshot'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { vi } from 'vitest'
 import { createAnswerRequest } from './answer-request'
 import type { AnswerAgents } from './answer-request'
 
@@ -17,20 +18,27 @@ const noAgents: AnswerAgents = {
   },
 }
 
+type Read = ReturnType<ReturnType<AnswerAgents['ref']>['refresh']>
+
 type Sent = { agentId: string; text: string; options: unknown; responses: string }
 
+// The host's own read of an agent just before the send: an idle agent with an empty permission list.
+const idleRead = { agent: { id: 'agent-1', status: 'idle', pendingPermissions: [] } }
+
 // An agent on `worktreeRoot`; every send is recorded with responses.jsonl as it is when the send runs.
+// The list names the agent only: `read` is what the host's own read of it returns just before the send.
 const recordingAgents = (
   worktreeRoot: string,
   agentId: string | undefined,
   sends: Sent[],
   send: () => Promise<void> = async () => {},
-  held: Record<string, unknown> = {},
+  read: () => Read = async () => idleRead,
 ): AnswerAgents => ({
   list: async () => ({
-    entries: [{ agent: { id: agentId, status: 'idle', ...held }, project: { checkout: { worktreeRoot } } }],
+    entries: [{ agent: { id: agentId, status: 'idle' }, project: { checkout: { worktreeRoot } } }],
   }),
   ref: (id) => ({
+    refresh: read,
     send: async (text, options) => {
       sends.push({ agentId: id, text, options, responses: readFileSync(join(worktreeRoot, '.agent-flow', 'responses.jsonl'), 'utf8') })
       await send()
@@ -69,7 +77,7 @@ afterEach(() => {
 
 describe('answerRequest', () => {
   it('appends the answer at the clock time and replies answered', async () => {
-    expect(await answerRequest(valid, workspaceOf(root), noAgents)).toEqual({ kind: 'answered' })
+    expect(await answerRequest(valid, workspaceOf(root), noAgents)).toEqual({ kind: 'answered', delivered: false })
     expect(readFileSync(responses, 'utf8')).toBe(
       '{"id":"dev-a-1","at":"2026-12-08T10:00:00.000Z","answer":"Use option B"}\n',
     )
@@ -80,16 +88,11 @@ describe('answerRequest', () => {
     const link = join(links, 'worktree')
     symlinkSync(root, link)
     try {
-      expect(await answerRequest(valid, workspaceOf(link), noAgents)).toEqual({ kind: 'answered' })
+      expect(await answerRequest(valid, workspaceOf(link), noAgents)).toEqual({ kind: 'answered', delivered: false })
       expect(existsSync(responses)).toBe(true)
     } finally {
       rmSync(links, { recursive: true, force: true })
     }
-  })
-
-  it('keeps a multi-line answer on one line', async () => {
-    await answerRequest({ ...valid, answer: 'one\ntwo' }, workspaceOf(root), noAgents)
-    expect(readFileSync(responses, 'utf8').split('\n')).toHaveLength(2)
   })
 
   describe('wakes the agent on the worktree', () => {
@@ -104,7 +107,7 @@ describe('answerRequest', () => {
 
       const reply = await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends))
 
-      expect(reply).toEqual({ kind: 'answered' })
+      expect(reply).toEqual({ kind: 'answered', delivered: true })
       expect(sends).toEqual([
         {
           agentId: 'agent-1',
@@ -117,13 +120,12 @@ describe('answerRequest', () => {
 
     it.each([
       ['a pending permission', { pendingPermissions: [{ id: 'permission-1' }] }],
-      ['the attention reason permission', { attentionReason: 'permission' }],
-    ])('sends nothing to an agent the host lists with %s, and the answer stays saved', async (_name, held) => {
+      ['the attention reason permission', { pendingPermissions: [], attentionReason: 'permission' }],
+    ])('sends nothing to an agent whose own read has %s, and the answer stays saved', async (_name, held) => {
       const sends: Sent[] = []
+      const agents = recordingAgents(root, 'agent-1', sends, undefined, async () => ({ agent: { ...idleRead.agent, ...held } }))
 
-      expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends, undefined, held))).toEqual({
-        kind: 'answered',
-      })
+      expect(await answerRequest(valid, workspaceOf(root), agents)).toEqual({ kind: 'answered', delivered: false })
       expect(sends).toEqual([])
       expect(readFileSync(responses, 'utf8')).toBe(answerLine)
     })
@@ -132,6 +134,7 @@ describe('answerRequest', () => {
       const sends: Sent[] = []
       expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, undefined, sends))).toEqual({
         kind: 'answered',
+        delivered: false,
       })
       expect(sends).toEqual([])
     })
@@ -143,10 +146,9 @@ describe('answerRequest', () => {
       ['a numeric id', 7],
     ])('sends nothing to an agent the host lists with %s, and the answer stays saved', async (_name, id) => {
       const sends: Sent[] = []
+      const agents = recordingAgents(root, id as unknown as string, sends)
 
-      expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends, undefined, { id }))).toEqual({
-        kind: 'answered',
-      })
+      expect(await answerRequest(valid, workspaceOf(root), agents)).toEqual({ kind: 'answered', delivered: false })
       expect(sends).toEqual([])
       expect(readFileSync(responses, 'utf8')).toBe(answerLine)
     })
@@ -157,6 +159,7 @@ describe('answerRequest', () => {
 
       expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends))).toEqual({
         kind: 'answered',
+        delivered: false,
       })
       expect(sends).toEqual([])
       expect(readFileSync(responses, 'utf8')).toBe(answerLine)
@@ -173,6 +176,7 @@ describe('answerRequest', () => {
       try {
         expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends))).toEqual({
           kind: 'answered',
+          delivered: false,
         })
         expect(sends).toEqual([])
         expect(readFileSync(responses, 'utf8')).toBe(answerLine)
@@ -187,6 +191,7 @@ describe('answerRequest', () => {
 
       expect(await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends))).toEqual({
         kind: 'answered',
+        delivered: false,
       })
       expect(sends).toEqual([])
       expect(readFileSync(responses, 'utf8')).toBe(answerLine)
@@ -196,7 +201,7 @@ describe('answerRequest', () => {
       const sends: Sent[] = []
       const rejectingSend = recordingAgents(root, 'agent-1', sends, () => Promise.reject(new Error('rejected')))
 
-      expect(await answerRequest(valid, workspaceOf(root), rejectingSend)).toEqual({ kind: 'answered' })
+      expect(await answerRequest(valid, workspaceOf(root), rejectingSend)).toEqual({ kind: 'answered', delivered: true })
       expect(sends).toHaveLength(1)
     })
 
@@ -218,6 +223,7 @@ describe('answerRequest', () => {
       const agents: AnswerAgents = {
         ...recordingAgents(root, 'agent-1', sends),
         ref: (id) => ({
+          refresh: async () => idleRead,
           send: (sentText, options) => {
             sends.push({ agentId: id, text: sentText, options, responses: readFileSync(responses, 'utf8') })
             return fail()
@@ -227,7 +233,7 @@ describe('answerRequest', () => {
 
       const reply = await answerRequest(valid, workspaceOf(root), agents)
 
-      expect(reply).toStrictEqual({ kind: 'answered' })
+      expect(reply).toStrictEqual({ kind: 'answered', delivered: true })
       expect(JSON.stringify(reply)).not.toContain(text)
       expect(sends).toStrictEqual([
         {
@@ -243,7 +249,7 @@ describe('answerRequest', () => {
     it('replies answered, the answer saved, when the host fails to list its agents', async () => {
       const failing: AnswerAgents = { ...noAgents, list: () => Promise.reject(new Error('host down')) }
 
-      expect(await answerRequest(valid, workspaceOf(root), failing)).toEqual({ kind: 'answered' })
+      expect(await answerRequest(valid, workspaceOf(root), failing)).toEqual({ kind: 'answered', delivered: false })
       expect(readFileSync(responses, 'utf8')).toBe(answerLine)
     })
 
@@ -260,9 +266,252 @@ describe('answerRequest', () => {
 
       const reply = await answerRequest(valid, workspaceOf(root), failing)
 
-      expect(reply).toStrictEqual({ kind: 'answered' })
+      expect(reply).toStrictEqual({ kind: 'answered', delivered: false })
       expect(sends).toStrictEqual([])
       expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
+
+    it.each([
+      ['a null id', null],
+      ['an empty id', ''],
+      ['a numeric id', 7],
+    ])('never calls agents.ref for an agent the host lists with %s, and the answer stays saved', async (_name, id) => {
+      const sends: Sent[] = []
+      const refs: unknown[] = []
+      const agents = recordingAgents(root, id as unknown as string, sends)
+
+      const reply = await answerRequest(valid, workspaceOf(root), {
+        ...agents,
+        ref: (refId) => {
+          refs.push(refId)
+          return agents.ref(refId)
+        },
+      })
+
+      expect(reply).toStrictEqual({ kind: 'answered', delivered: false })
+      expect(refs).toStrictEqual([])
+      expect(sends).toStrictEqual([])
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
+
+    it('sends nothing when the host read is of another agent than the one the list named', async () => {
+      const sends: Sent[] = []
+      const other = async () => ({ agent: { ...idleRead.agent, id: 'agent-2' } })
+      const agents = recordingAgents(root, 'agent-1', sends, undefined, other)
+
+      expect(await answerRequest(valid, workspaceOf(root), agents)).toStrictEqual({ kind: 'answered', delivered: false })
+      expect(sends).toStrictEqual([])
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
+
+    it('replies answered and delivered while the host never settles the send', async () => {
+      const sends: Sent[] = []
+      const never = recordingAgents(root, 'agent-1', sends, () => new Promise<void>(() => {}))
+
+      expect(await answerRequest(valid, workspaceOf(root), never)).toStrictEqual({ kind: 'answered', delivered: true })
+      expect(sends.map(({ agentId }) => agentId)).toStrictEqual(['agent-1'])
+    })
+
+    it('sends to the agent the list names, judging the host read of that same agent', async () => {
+      const sends: Sent[] = []
+      const refs: string[] = []
+      const agents = recordingAgents(root, 'agent-1', sends)
+
+      const reply = await answerRequest(valid, workspaceOf(root), {
+        ...agents,
+        ref: (id) => {
+          refs.push(id)
+          return agents.ref(id)
+        },
+      })
+
+      expect(reply).toStrictEqual({ kind: 'answered', delivered: true })
+      expect(refs).toStrictEqual(['agent-1', 'agent-1'])
+      expect(sends.map(({ agentId }) => agentId)).toStrictEqual(['agent-1'])
+    })
+
+    it.each([
+      ['an archivedAt instant', { archivedAt: '2026-12-08T08:00:00.000Z' }],
+      ['the status closed', { status: 'closed' }],
+      ['no permission list', { pendingPermissions: undefined }],
+      ['a null permission list', { pendingPermissions: null }],
+    ])('sends nothing to an agent whose own read has %s, and the answer stays saved', async (_name, held) => {
+      const sends: Sent[] = []
+      const agents = recordingAgents(root, 'agent-1', sends, undefined, async () => ({ agent: { ...idleRead.agent, ...held } }))
+
+      expect(await answerRequest(valid, workspaceOf(root), agents)).toStrictEqual({ kind: 'answered', delivered: false })
+      expect(sends).toStrictEqual([])
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
+
+    it.each([
+      ['a read that fails with a host error', () => Promise.reject(new Error('sentinel-read-1c9e'))],
+      ['a read that throws at once', () => {
+        throw new Error('sentinel-read-sync-6d2b')
+      }],
+      ['a read that finds no agent', async () => null],
+      ['a read with no agent in it', async () => ({ agent: null })],
+    ])('sends nothing when the host has %s, and the answer stays saved', async (_name, read) => {
+      const sends: Sent[] = []
+      const agents = recordingAgents(root, 'agent-1', sends, undefined, read)
+
+      const reply = await answerRequest(valid, workspaceOf(root), agents)
+
+      expect(reply).toStrictEqual({ kind: 'answered', delivered: false })
+      expect(sends).toStrictEqual([])
+      expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+    })
+
+    // The two host reads the reply waits on are bounded: past the bound a read counts as failed, and its late
+    // outcome is dropped. The send is not one of them: it is never awaited.
+    describe('bounds each host read the reply waits on', () => {
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      })
+
+      afterEach(() => {
+        vi.useRealTimers()
+      })
+
+      const listed = () => ({
+        entries: [{ agent: { id: 'agent-1', status: 'idle' }, project: { checkout: { worktreeRoot: root } } }],
+      })
+
+      // The agents whose `read` is the given promise, and what that read returns when it settles.
+      const hostReads = {
+        'the agent listing': {
+          agents: (sends: Sent[], read: () => Promise<unknown>): AnswerAgents => ({
+            ...recordingAgents(root, 'agent-1', sends),
+            list: read as AnswerAgents['list'],
+          }),
+          value: listed,
+        },
+        'its own read of the agent': {
+          agents: (sends: Sent[], read: () => Promise<unknown>): AnswerAgents =>
+            recordingAgents(root, 'agent-1', sends, undefined, read as () => Read),
+          value: () => idleRead,
+        },
+      }
+
+      it.each([
+        ['the agent listing', 'result'],
+        ['the agent listing', 'rejection'],
+        ['its own read of the agent', 'result'],
+        ['its own read of the agent', 'rejection'],
+      ] as const)('replies answered and not delivered once %s passes the bound, and its late %s sends nothing', async (name, late) => {
+        const sends: Sent[] = []
+        const settle: { resolve: (value: unknown) => void; reject: (error: unknown) => void } = {
+          resolve: () => {},
+          reject: () => {},
+        }
+        const held = new Promise<unknown>((resolve, reject) => Object.assign(settle, { resolve, reject }))
+        const unhandled: unknown[] = []
+        const onUnhandled = (reason: unknown): void => void unhandled.push(reason)
+        process.on('unhandledRejection', onUnhandled)
+        let reply: unknown
+        const bounded = createAnswerRequest({ io: fs, now: () => answeredAt, hostReadTimeoutMs: 50 })
+
+        void bounded(valid, workspaceOf(root), hostReads[name].agents(sends, () => held)).then((settled) => {
+          reply = settled
+        })
+        await vi.advanceTimersByTimeAsync(50)
+        const replyAtBound = reply
+        if (late === 'result') settle.resolve(hostReads[name].value())
+        else settle.reject(new Error('sentinel-late-3f8a'))
+        await new Promise((resolve) => setImmediate(resolve))
+        process.off('unhandledRejection', onUnhandled)
+
+        expect(replyAtBound).toStrictEqual({ kind: 'answered', delivered: false })
+        expect(reply).toStrictEqual({ kind: 'answered', delivered: false })
+        expect(sends).toStrictEqual([])
+        expect(unhandled).toStrictEqual([])
+        expect(readFileSync(responses, 'utf8')).toBe(answerLine)
+      })
+
+      // The default bound is 10 s: a read that settles just inside it is waited for, one just past it is not.
+      it.each([
+        ['the agent listing', 9_999, { kind: 'answered', delivered: true }, 1],
+        ['the agent listing', 10_001, { kind: 'answered', delivered: false }, 0],
+        ['its own read of the agent', 9_999, { kind: 'answered', delivered: true }, 1],
+        ['its own read of the agent', 10_001, { kind: 'answered', delivered: false }, 0],
+      ] as const)('under the default bound, when %s settles after %i ms, replies %o', async (name, after, expected, sent) => {
+        const sends: Sent[] = []
+        const slow = () => new Promise<unknown>((resolve) => setTimeout(() => resolve(hostReads[name].value()), after))
+        let reply: unknown
+
+        void answerRequest(valid, workspaceOf(root), hostReads[name].agents(sends, slow)).then((settled) => {
+          reply = settled
+        })
+        await vi.advanceTimersByTimeAsync(10_001)
+
+        expect(reply).toStrictEqual(expected)
+        expect(sends).toHaveLength(sent)
+      })
+
+      it('leaves no timer behind when both host reads settle in time', async () => {
+        const sends: Sent[] = []
+
+        const reply = await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends))
+
+        expect(reply).toStrictEqual({ kind: 'answered', delivered: true })
+        expect(vi.getTimerCount()).toBe(0)
+      })
+
+      // The workspace lookup runs before the answer is saved: past the bound it is an unknown worktree.
+      const lookupOf = (read: () => Promise<unknown>): WorkspaceSource => ({
+        ref: () => ({ refresh: read as ReturnType<WorkspaceSource['ref']>['refresh'] }),
+      })
+      const workspaceRead = () => ({ project: { checkout: { worktreeRoot: root } } })
+
+      it.each(['result', 'rejection'] as const)(
+        'refuses unknown-worktree, writes nothing and sends nothing once the workspace lookup passes the bound, and its late %s changes nothing',
+        async (late) => {
+          const sends: Sent[] = []
+          const settle: { resolve: (value: unknown) => void; reject: (error: unknown) => void } = {
+            resolve: () => {},
+            reject: () => {},
+          }
+          const held = new Promise<unknown>((resolve, reject) => Object.assign(settle, { resolve, reject }))
+          const unhandled: unknown[] = []
+          const onUnhandled = (reason: unknown): void => void unhandled.push(reason)
+          process.on('unhandledRejection', onUnhandled)
+          let reply: unknown
+          const bounded = createAnswerRequest({ io: fs, now: () => answeredAt, hostReadTimeoutMs: 50 })
+
+          void bounded(valid, lookupOf(() => held), recordingAgents(root, 'agent-1', sends)).then((settled) => {
+            reply = settled
+          })
+          await vi.advanceTimersByTimeAsync(50)
+          const replyAtBound = reply
+          if (late === 'result') settle.resolve(workspaceRead())
+          else settle.reject(new Error('sentinel-late-lookup-2e7c'))
+          await new Promise((resolve) => setImmediate(resolve))
+          process.off('unhandledRejection', onUnhandled)
+
+          expect(replyAtBound).toStrictEqual({ kind: 'refused', reason: 'unknown-worktree' })
+          expect(reply).toStrictEqual({ kind: 'refused', reason: 'unknown-worktree' })
+          expect(sends).toStrictEqual([])
+          expect(unhandled).toStrictEqual([])
+          expect(existsSync(responses)).toBe(false)
+        },
+      )
+
+      it.each([
+        [9_999, { kind: 'answered', delivered: true }, true],
+        [10_001, { kind: 'refused', reason: 'unknown-worktree' }, false],
+      ] as const)('under the default bound, when the workspace lookup settles after %i ms, replies %o', async (after, expected, saved) => {
+        const sends: Sent[] = []
+        const slow = () => new Promise<unknown>((resolve) => setTimeout(() => resolve(workspaceRead()), after))
+        let reply: unknown
+
+        void answerRequest(valid, lookupOf(slow), recordingAgents(root, 'agent-1', sends)).then((settled) => {
+          reply = settled
+        })
+        await vi.advanceTimersByTimeAsync(10_001)
+
+        expect(reply).toStrictEqual(expected)
+        expect(existsSync(responses)).toBe(saved)
+      })
     })
   })
 
@@ -311,6 +560,11 @@ describe('answerRequest', () => {
     ['an id of 65 characters', { ...valid, requestId: 'a'.repeat(65) }],
     ['an extra key', { ...valid, extra: 1 }],
     ['a non-string answer', { ...valid, answer: 4 }],
+    ['a line feed inside the answer', { ...valid, answer: 'one\ntwo' }],
+    ['a carriage return inside the answer', { ...valid, answer: 'one\rtwo' }],
+    ['a line feed at the end of the answer', { ...valid, answer: 'Use option B\n' }],
+    ['only spaces', { ...valid, answer: '   ' }],
+    ['only a tab', { ...valid, answer: '\t' }],
   ])('touches no io and no workspace lookup for %s', async (_name, request) => {
     const touched: string[] = []
     const traced = Object.fromEntries(
@@ -343,7 +597,35 @@ describe('answerRequest', () => {
   it('accepts an answer of exactly 64 KiB', async () => {
     const answer = 'x'.repeat(64 * 1024)
 
-    expect(await answerRequest({ ...valid, answer }, workspaceOf(root), noAgents)).toEqual({ kind: 'answered' })
+    expect(await answerRequest({ ...valid, answer }, workspaceOf(root), noAgents)).toEqual({
+      kind: 'answered',
+      delivered: false,
+    })
+    expect(readFileSync(responses, 'utf8')).toBe(`${JSON.stringify({ id: 'dev-a-1', at: answeredAt.toISOString(), answer })}\n`)
+  })
+
+  it('accepts an answer of exactly 64 KiB characters of two bytes each', async () => {
+    const answer = 'é'.repeat(64 * 1024)
+
+    expect(await answerRequest({ ...valid, answer }, workspaceOf(root), noAgents)).toEqual({
+      kind: 'answered',
+      delivered: false,
+    })
+    expect(readFileSync(responses, 'utf8')).toBe(`${JSON.stringify({ id: 'dev-a-1', at: answeredAt.toISOString(), answer })}\n`)
+  })
+
+  // Only a line feed, a carriage return or an answer without a visible character is refused: the rest is kept as sent.
+  it.each([
+    ['a tab inside the answer', 'one\ttwo'],
+    ['a line separator inside the answer', 'one\u2028two'],
+    ['a paragraph separator inside the answer', 'one\u2029two'],
+    ['spaces around the answer', '  Use option B  '],
+    ['a tab around the answer', '\tUse option B\t'],
+  ])('saves %s exactly as sent', async (_name, answer) => {
+    expect(await answerRequest({ ...valid, answer }, workspaceOf(root), noAgents)).toEqual({
+      kind: 'answered',
+      delivered: false,
+    })
     expect(readFileSync(responses, 'utf8')).toBe(`${JSON.stringify({ id: 'dev-a-1', at: answeredAt.toISOString(), answer })}\n`)
   })
 
@@ -380,7 +662,50 @@ describe('answerRequest', () => {
 
   it('accepts a workspace id of exactly 256 characters', async () => {
     const reply = await answerRequest({ ...valid, workspaceId: 'w'.repeat(256) }, workspaceOf(root), noAgents)
-    expect(reply).toEqual({ kind: 'answered' })
+    expect(reply).toEqual({ kind: 'answered', delivered: false })
+  })
+
+  it('refuses already-answered, writes nothing and sends nothing, when a valid line already answers the id', async () => {
+    writeFileSync(join(root, '.agent-flow', 'requests.jsonl'), `${requestLine}\n`)
+    const earlier = '{"id":"dev-a-1","at":"2026-12-08T09:30:00.000Z","answer":"Use option A"}\n'
+    writeFileSync(responses, earlier)
+    const sends: Sent[] = []
+
+    const reply = await answerRequest(valid, workspaceOf(root), recordingAgents(root, 'agent-1', sends))
+
+    expect(reply).toStrictEqual({ kind: 'refused', reason: 'already-answered' })
+    expect(readFileSync(responses, 'utf8')).toBe(earlier)
+    expect(sends).toStrictEqual([])
+  })
+
+  it.each([
+    ['only another id', '{"id":"dev-b-1","at":"2026-12-08T09:30:00.000Z","answer":"Keep it"}\n'],
+    ['the id on a line that fails the contract', '{"id":"dev-a-1","at":"2026-12-08T09:30:00.000Z","answer":""}\n'],
+  ])('saves the answer when responses.jsonl holds %s', async (_name, earlier) => {
+    writeFileSync(responses, earlier)
+
+    expect(await answerRequest(valid, workspaceOf(root), noAgents)).toStrictEqual({ kind: 'answered', delivered: false })
+    expect(readFileSync(responses, 'utf8')).toBe(
+      `${earlier}{"id":"dev-a-1","at":"2026-12-08T10:00:00.000Z","answer":"Use option B"}\n`,
+    )
+  })
+
+  // An unreadable file is never taken as "not answered yet", even when the writer could still open it.
+  it('refuses with cannot-write and writes nothing when responses.jsonl cannot be read', async () => {
+    writeFileSync(responses, '')
+    const readOnly = (flags: unknown): boolean => ((flags as number) & (fs.constants.O_WRONLY | fs.constants.O_RDWR)) === 0
+    const unreadable = {
+      ...fs,
+      openSync: ((path: string, flags: unknown, mode?: number) => {
+        if (path === responses && readOnly(flags)) throw Object.assign(new Error('denied'), { code: 'EACCES' })
+        return fs.openSync(path, flags as number, mode)
+      }) as typeof fs.openSync,
+    }
+
+    const reply = await createAnswerRequest({ io: unreadable, now: () => answeredAt })(valid, workspaceOf(root), noAgents)
+
+    expect(reply).toStrictEqual({ kind: 'refused', reason: 'cannot-write' })
+    expect(readFileSync(responses, 'utf8')).toBe('')
   })
 
   it('refuses with cannot-write, naming no path, when the folder is missing', async () => {
