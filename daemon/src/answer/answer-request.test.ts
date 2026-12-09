@@ -464,8 +464,8 @@ describe('answerRequest', () => {
   // Only a line feed, a carriage return or an answer without a visible character is refused: the rest is kept as sent.
   it.each([
     ['a tab inside the answer', 'one\ttwo'],
-    ['a line separator inside the answer', 'one two'],
-    ['a paragraph separator inside the answer', 'one two'],
+    ['a line separator inside the answer', 'one\u2028two'],
+    ['a paragraph separator inside the answer', 'one\u2029two'],
     ['spaces around the answer', '  Use option B  '],
     ['a tab around the answer', '\tUse option B\t'],
   ])('saves %s exactly as sent', async (_name, answer) => {
