@@ -227,3 +227,30 @@ point below on the day; none is filed as an issue.
 - **`team-close` reports `GAMING: incomplete (0, 6 not scanned)`:** the six paths
   are `node_modules/@agent-flow/*` directory symlinks, none in the diff. Fix:
   have the scan skip symlinked workspace links.
+
+## 2026-12-09 — lane and guard friction seen on T3 daemon half of #179 (#195)
+
+Observed on the T3 daemon half (malformed answers). The user ruled each point on
+the day; none is filed as an issue.
+
+- **A hand-applied deletion is absent from the TDD log.** The user's decision
+  (LF and CR refused anywhere) made the test `keeps a multi-line answer on one
+  line` obsolete. The guard refuses deleting a test (`fewer-tests`) even when it
+  is obsolete, and the `tdd-mode off` switch did not reach the lane worktree
+  (nor the lane's earlier replacements). The user made the deletion by hand and
+  the orchestrator copied that one hunk into the lane worktree with `git apply`,
+  so the lane's log and the diff differ by that 5-line deletion. Fix: a recorded
+  deletion waiver (test name, reason) the guard honours, logged with the edit.
+- **`tdd-mode` is keyed per worktree path,** and lane worktrees are created
+  under the main checkout's `.claude/worktrees/`; the switch set for the story
+  tree or an earlier lane does not cover a new lane. Same family as the `loosen-red`
+  entry above.
+- **A `dev-mid` lane cannot take over another lane's worktree.** The agent type
+  always starts in its own isolated worktree and its writes are limited to it,
+  so an unreachable lane's uncommitted work cannot be continued in place; a lane
+  that ends with no change has its worktree removed. Fix: let the orchestrator
+  start a lane in a named existing worktree, or hand over a patch.
+- **The Edit tool cannot match invisible characters.** U+2028 and U+2029 written
+  as literal characters in `answer-request.test.ts` (rows near lines 467-468)
+  cannot be rewritten as ` ` / ` ` escapes by a lane (QA F2, minor,
+  left as is). Fix: write such rows as escapes the first time.

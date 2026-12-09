@@ -1,6 +1,7 @@
 import { Given, Then, When } from '@cucumber/cucumber'
 import assert from 'node:assert/strict'
-import { answerWith, idleRead } from './answer-delivery-world'
+import { readFileSync } from 'node:fs'
+import { answerWith, answeredAt, idleRead, responsesPath } from './answer-delivery-world'
 import type { AnswerDeliveryWorld, OwnRead } from './answer-delivery-world'
 
 // Steps of answer-request.feature; the fakes and the shared steps (worktree, request, clock line, sends) are #177's.
@@ -58,6 +59,43 @@ When(
   async function (this: AnswerDeliveryWorld, answer: string, requestId: string): Promise<void> {
     this.answered = { id: requestId, answer }
     await answerWith(this, { workspaceId: 'w1', requestId, answer })
+  },
+)
+
+When(
+  'the panel sends an answer of {int} characters {string} for {string}',
+  async function (this: AnswerDeliveryWorld, length: number, character: string, requestId: string): Promise<void> {
+    const answer = character.repeat(length)
+    this.answered = { id: requestId, answer }
+    await answerWith(this, { workspaceId: 'w1', requestId, answer })
+  },
+)
+
+const validRequest = { workspaceId: 'w1', requestId: 'dev-a-1', answer: 'Use option B' }
+
+// The refusals the daemon owns beyond the shape checks of answer-delivery S4: the rest of the line, and the cap by characters.
+const malformedAnswers: Record<string, string> = {
+  'a line feed inside the answer': 'one\ntwo',
+  'a carriage return inside the answer': 'one\rtwo',
+  'a line feed at the end of the answer': 'Use option B\n',
+  'only spaces': '   ',
+  '65537 characters': 'x'.repeat(64 * 1024 + 1),
+}
+
+When(
+  'the panel sends the malformed answer {string}',
+  async function (this: AnswerDeliveryWorld, malformed: string): Promise<void> {
+    const answer = malformedAnswers[malformed]
+    assert.ok(answer !== undefined, `unknown malformed answer: ${malformed}`)
+    await answerWith(this, { ...validRequest, answer })
+  },
+)
+
+Then(
+  'responses.jsonl holds one new line with the id {string}, the clock time and that answer',
+  function (this: AnswerDeliveryWorld, id: string): void {
+    const line = JSON.stringify({ id, at: answeredAt.toISOString(), answer: this.answered.answer })
+    assert.equal(readFileSync(responsesPath(this), 'utf8'), `${this.responsesBefore ?? ''}${line}\n`)
   },
 )
 

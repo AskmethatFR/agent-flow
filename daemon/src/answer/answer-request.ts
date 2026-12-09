@@ -35,10 +35,15 @@ export type AnswerRequestDeps = {
 }
 
 // The answer cap keeps one answer from filling responses.jsonl to its bound; both caps hold before the line is built.
+// The cap counts characters (UTF-16 units), not bytes. The answer is one line with a visible character: a line
+// feed or carriage return anywhere is refused, and an answer that is blank is refused; a valid one is never trimmed.
 const input = z.strictObject({
   workspaceId: z.string().min(1).max(256),
   requestId: z.string().max(64),
-  answer: z.string().max(64 * 1024),
+  answer: z
+    .string()
+    .max(64 * 1024)
+    .refine((answer) => !/[\r\n]/.test(answer) && /\S/.test(answer)),
 })
 
 const refused = (reason: Refusal): AnswerReply => ({ kind: 'refused', reason })

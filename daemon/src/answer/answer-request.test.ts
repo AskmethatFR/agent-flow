@@ -94,11 +94,6 @@ describe('answerRequest', () => {
     }
   })
 
-  it('keeps a multi-line answer on one line', async () => {
-    await answerRequest({ ...valid, answer: 'one\ntwo' }, workspaceOf(root), noAgents)
-    expect(readFileSync(responses, 'utf8').split('\n')).toHaveLength(2)
-  })
-
   describe('wakes the agent on the worktree', () => {
     const answerLine = '{"id":"dev-a-1","at":"2026-12-08T10:00:00.000Z","answer":"Use option B"}\n'
 
@@ -412,6 +407,11 @@ describe('answerRequest', () => {
     ['an id of 65 characters', { ...valid, requestId: 'a'.repeat(65) }],
     ['an extra key', { ...valid, extra: 1 }],
     ['a non-string answer', { ...valid, answer: 4 }],
+    ['a line feed inside the answer', { ...valid, answer: 'one\ntwo' }],
+    ['a carriage return inside the answer', { ...valid, answer: 'one\rtwo' }],
+    ['a line feed at the end of the answer', { ...valid, answer: 'Use option B\n' }],
+    ['only spaces', { ...valid, answer: '   ' }],
+    ['only a tab', { ...valid, answer: '\t' }],
   ])('touches no io and no workspace lookup for %s', async (_name, request) => {
     const touched: string[] = []
     const traced = Object.fromEntries(
@@ -444,6 +444,31 @@ describe('answerRequest', () => {
   it('accepts an answer of exactly 64 KiB', async () => {
     const answer = 'x'.repeat(64 * 1024)
 
+    expect(await answerRequest({ ...valid, answer }, workspaceOf(root), noAgents)).toEqual({
+      kind: 'answered',
+      delivered: false,
+    })
+    expect(readFileSync(responses, 'utf8')).toBe(`${JSON.stringify({ id: 'dev-a-1', at: answeredAt.toISOString(), answer })}\n`)
+  })
+
+  it('accepts an answer of exactly 64 KiB characters of two bytes each', async () => {
+    const answer = 'é'.repeat(64 * 1024)
+
+    expect(await answerRequest({ ...valid, answer }, workspaceOf(root), noAgents)).toEqual({
+      kind: 'answered',
+      delivered: false,
+    })
+    expect(readFileSync(responses, 'utf8')).toBe(`${JSON.stringify({ id: 'dev-a-1', at: answeredAt.toISOString(), answer })}\n`)
+  })
+
+  // Only a line feed, a carriage return or an answer without a visible character is refused: the rest is kept as sent.
+  it.each([
+    ['a tab inside the answer', 'one\ttwo'],
+    ['a line separator inside the answer', 'one two'],
+    ['a paragraph separator inside the answer', 'one two'],
+    ['spaces around the answer', '  Use option B  '],
+    ['a tab around the answer', '\tUse option B\t'],
+  ])('saves %s exactly as sent', async (_name, answer) => {
     expect(await answerRequest({ ...valid, answer }, workspaceOf(root), noAgents)).toEqual({
       kind: 'answered',
       delivered: false,

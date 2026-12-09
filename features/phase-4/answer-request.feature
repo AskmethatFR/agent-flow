@@ -4,6 +4,38 @@
 Feature: Answer a request: the answer is saved at once, and the wake never holds the reply
   The daemon starts the wake without waiting for the host to settle it, and reads the chosen agent itself just before the send. An agent that is archived, closed, waiting on a permission or cannot be read is not woken, and the reply says whether a send was handed to the host.
 
+  @scenario:S9
+  Scenario Outline: An answer of exactly 64 KiB characters is saved whatever its bytes
+    Given a worktree whose responses.jsonl already has 2 lines
+    And the worktree has the request "dev-a-1" in requests.jsonl
+    And the host has no agent on that worktree
+    When the panel sends an answer of 65536 characters "<character>" for "dev-a-1"
+    Then responses.jsonl holds one new line with the id "dev-a-1", the clock time and that answer
+    And the reply is "answered"
+
+    Examples:
+      | character |
+      | a         |
+      | é         |
+
+  @scenario:S10
+  Scenario Outline: A malformed answer is refused, nothing is written and no wake is sent
+    Given a worktree whose responses.jsonl already has 2 lines
+    And the worktree has the request "dev-a-1" in requests.jsonl
+    And the host has an idle agent "agent-1" on that worktree
+    When the panel sends the malformed answer "<malformed>"
+    Then the reply is refused with "invalid-answer"
+    And nothing under the worktree or beside it has changed
+    And no send is recorded
+
+    Examples:
+      | malformed                                |
+      | a line feed inside the answer            |
+      | a carriage return inside the answer      |
+      | a line feed at the end of the answer     |
+      | only spaces                              |
+      | 65537 characters                         |
+
   @scenario:S19
   Scenario: A wake the host never settles does not hold the reply
     Given a worktree whose responses.jsonl already has 2 lines
