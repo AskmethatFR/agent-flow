@@ -101,10 +101,11 @@ This record is an ADR: it is structural (it shapes stories 1 and 2 and #24), cos
 
 - [ ] Glob dialect for the `**` entries (minimatch-style versus gitignore-style) is for #24.
 - [ ] The `plan.md` answer line for Q5 is written by #37, not by this record.
-- [ ] Behavior when an issue has no `## Touches` section (empty scope versus refusal) is for story 1.
-- [ ] A `## Touches` entry that is not backticked (live case: #18 lists "- plugin manifest") is refused at `refine-ticket` or flagged, never dropped silently: story 1 chooses.
+- [x] Behavior when an issue has no `## Touches` section: refused (Q7, `docs/technical/design/drift-detection.md`): `touchesOf` returns "has no Touches section" (`core/src/drift/touches.ts:18`) and `agent-flow-scope` writes nothing (`scope-writer` S3, #222).
+- [x] A `## Touches` entry that is not backticked (live case: #18 lists "- plugin manifest") is refused: `touchesOf` returns "has a Touches entry that is not a backticked path" (`core/src/drift/touches.ts:24`) and nothing is written (`scope-writer` S2, #222).
+- [ ] An empty `## Touches` section (the heading with no entry) writes `paths: []` today; it is to be refused later.
 - [ ] Where the tamper reference lives (a digest or write record the host keeps outside the worktree; capture output under `.agent-flow/` alone does not qualify, `ev:108`) is for stories 1 and 2.
 - [ ] How the answer provenance is proven (a record the host keeps outside the worktree when its human-answer path writes `responses.jsonl`) is for stories 1 and 2; #24 leaves room for it.
-- [ ] How the invoker evidence is produced (which record, kept by the host outside the worktree, shows that the `refine-ticket` role invoked the writer) is for story 1.
+- [x] How the invoker evidence is produced (which record, kept by the host outside the worktree, shows that the `refine-ticket` role invoked the writer) is for story 1: the Claude Code hook marks the invoker it observed, and each writer run records it in `scope-runs.jsonl` in host state (#224, [[scope-runs]]).
 - [ ] What marks the start of implementation for the widening rule (for example the first implementing-role spawn the host observes) is for stories 1 and 2; the marker is host-observed, never read from an agent-writable `.agent-flow/` file.
 - [ ] How a widening rewrite is approved: per exact path through the existing `out_of_scope` request (no #24 change) or through a new request type (#24 must make room); the request types today (`plan:117`) have no widening-approval type.

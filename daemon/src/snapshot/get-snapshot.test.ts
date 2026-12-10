@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { digestOf } from '@agent-flow/core/drift'
 import { createGetSnapshot } from './get-snapshot'
 import type { AgentEntry, AgentListOptions, AgentSource } from './agent-status'
 import type { WorkspaceReading, WorkspaceSource } from './get-snapshot'
@@ -409,6 +410,18 @@ describe('getSnapshot', () => {
     })
   })
 
+  // drift-approval S1-S3: the answer record of the home clears a drift item, responses.jsonl does not.
+  it('lists no drift item the answer record of the home holds, and one only responses.jsonl answers', async () => {
+    const proposed = (id: string) => ({ id, title: `Step ${id}`, role: 'dev-a', status: 'todo', origin: 'proposed', startedAt: null, endedAt: null })
+    const worktree = worktreeWith('a', JSON.stringify({ issue: '#1', title: 'Plan #1', steps: [proposed('s2'), proposed('s3')] }))
+    const answer = (step: string) => `${JSON.stringify({ id: `drift:added_step:${digestOf(step)}`, at: '2026-11-01T09:40:00Z', answer: 'Approve' })}\n`
+    writeFileSync(join(worktree, '.agent-flow', 'responses.jsonl'), answer('s3'))
+    mkdirSync(join(recordPathOf(worktree), '..'), { recursive: true })
+    writeFileSync(join(recordPathOf(worktree), '..', 'answers.jsonl'), answer('s2'))
+    const reply = await getSnapshot({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }))
+    expect(reply.kind === 'snapshot' && reply.snapshot.queue.map(({ step }) => step)).toEqual(['s3'])
+  })
+
   describe('agent state', () => {
     const agentAt = (
       worktreeRoot: string | null | undefined,
@@ -672,6 +685,48 @@ describe('getSnapshot', () => {
       const snapshot = await snapshotOf(worktree, agentsOf([running]))
       expect(snapshot.currentAgent).toEqual({ role: 'dev-a', state: 'running' })
       expect(snapshot.errors.map(({ file }) => file)).toEqual(['ci-status'])
+    })
+  })
+
+  describe('standard steps', () => {
+    const configHome = (): string => join(root, 'config')
+    const planWithProposed = JSON.stringify({
+      issue: '#40',
+      title: 'Plan #40',
+      steps: ['Implementation', 'Documentation capture', 'Refactor the logger'].map((title, index) => ({
+        id: `s${index + 1}`,
+        title,
+        role: 'dev-a',
+        status: index === 0 ? 'in_progress' : 'todo',
+        origin: index === 0 ? 'planned' : 'proposed',
+        startedAt: index === 0 ? '2026-11-01T09:00:00.000Z' : null,
+        endedAt: null,
+      })),
+    })
+
+    beforeEach(() => {
+      mkdirSync(join(configHome(), 'agent-flow'), { recursive: true })
+      writeFileSync(join(configHome(), 'agent-flow', 'standard-steps.json'), '{"titles":["Documentation capture"]}')
+    })
+
+    it("lists no proposed step whose title the operator's standard steps file under XDG_CONFIG_HOME holds", async () => {
+      const worktree = worktreeWith('a', planWithProposed)
+      const withEnv = createGetSnapshot({ io, now: () => now, ciStatus, home: homeOf(), env: { XDG_CONFIG_HOME: configHome() } })
+      const reply = await withEnv({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }), noAgents)
+      expect(reply.kind === 'snapshot' && reply.snapshot.queue.map(({ step }) => step)).toEqual(['s3'])
+    })
+
+    it('reads no standard step title from a config folder inside the snapshotted worktree, and says so', async () => {
+      const worktree = worktreeWith('a', planWithProposed)
+      const inside = join(worktree, '.config')
+      mkdirSync(join(inside, 'agent-flow'), { recursive: true })
+      writeFileSync(join(inside, 'agent-flow', 'standard-steps.json'), '{"titles":["Documentation capture"]}')
+      const withEnv = createGetSnapshot({ io, now: () => now, ciStatus, home: homeOf(), env: { XDG_CONFIG_HOME: inside } })
+      const reply = await withEnv({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }), noAgents)
+      expect(reply.kind === 'snapshot' && reply.snapshot.queue.map(({ step }) => step)).toEqual(['s2', 's3'])
+      expect(reply.kind === 'snapshot' && reply.snapshot.errors).toEqual([
+        { file: 'standard-steps.json', location: null, field: null, message: 'cannot be read' },
+      ])
     })
   })
 

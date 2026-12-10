@@ -3,7 +3,7 @@ id: "feature-catalog"
 type: "functional"
 owner: "pm"
 status: "current"
-updated: "2026-11-11"
+updated: "2026-12-10"
 links:
   - "glossary"
   - "real-issue-run"
@@ -12,6 +12,7 @@ links:
   - "request-capture"
   - "answer-delivery"
   - "answer-request"
+  - "drift-items"
 answers:
   - "Which roles log decisions, in which runtimes, and what does each logged line carry?"
   - "Which data contracts under .agent-flow/ are frozen and validated?"
@@ -40,6 +41,8 @@ answers:
   - "Where is a human answer saved, and what is the waiting agent sent?"
   - "How does a human answer a request from the panel, and what does the panel say once it is sent?"
   - "What does the panel's To decide section show for each pending request, and when does it read Nothing to decide?"
+  - "When is a proposed step listed to decide, and what does its item offer?"
+  - "Which steps does the plan rail mark Proposed?"
 decided_in:
   - "#21"
   - "#41"
@@ -58,6 +61,9 @@ decided_in:
   - "#176"
   - "#175"
   - "#177"
+  - "#216"
+  - "#217"
+  - "#218"
 ---
 
 # Feature catalog
@@ -316,6 +322,54 @@ the snapshot carries; it sorts and computes nothing.
 | requests.jsonl refused whole (too large, a link, unreadable) | The section reads "Requests cannot be read" instead of "Nothing to decide."; a flag of the snapshot says so, the panel does not guess from the error rows. | An unreadable queue never looks like an empty one. |
 
 Acceptance: `to-decide-queue` S1-S9 (`features/phase-4/to-decide-queue.feature`).
+
+### Capability: a proposed step is listed to decide
+
+A step the agent adds after the plan started is a [[glossary]] drift item: core
+lists it in the To decide queue on every poll, and nothing is written to
+`requests.jsonl`.
+
+| Situation | Behaviour | Outcome |
+|---|---|---|
+| A step proposed after the plan started | Listed after the pending requests as "Detected: <step title>", type `added_step`, its step id, with the options Approve and Reject and no Blocking marker. | The reviewer decides on a step the plan did not hold. |
+| Every step seeded with the plan | Nothing listed. | A normal run gives no drift item. |
+| More requests and items than the queue carries | The queue keeps 50; the rest count in "Requests not shown: N". | The bound holds whatever the plan size. |
+| A proposed step whose id is over 1024 bytes or not well-formed Unicode | Not listed; one error on `plan.json` names its index. | The drift stays visible as an error. |
+| A request in `requests.jsonl` whose id starts with `drift:` | Listed nowhere; one error names its line, never its id. | An agent request cannot take a drift item's id or its answer. |
+| `requests.jsonl` cannot be read while drift items are listed | "Requests cannot be read" shows above the items. | A drift item never hides that the requests were refused. |
+| A done step restarted into its rework step ("Add the parser (rework 1)") | Nothing listed; the plan shows both steps. | A rework is part of the plan, not drift. |
+| A proposed step whose title is in the operator's standard steps file (`~/.config/agent-flow/standard-steps.json`, `{"titles": [...]}`) | Nothing listed for it. | The team's standard process steps count as planned. |
+| No standard steps file | Every proposed step is listed, no error. | A missing file hides nothing. |
+| The standard steps file cannot be read, is over 1 MiB, or is not `{"titles": [strings]}` | Every proposed step is listed; one error on `standard-steps.json`. | A broken file never hides a step. |
+| A step whose origin is `proposed`, on the plan rail (#218) | Its row carries the mark "Proposed", next to "Current" when it is the current step; a planned step carries no mark. | The reviewer sees on the plan itself which steps the agent added. |
+| An answer sent from the panel to a drift item (S1) | The line goes to `responses.jsonl`, then to the daemon's [[glossary]] answer record, outside the worktree; the next poll no longer lists the item. | The agent reads the answer; the item is settled by the reviewer only. |
+| A line with a drift item's id written by hand to `responses.jsonl` (S2) | The item stays listed. | An agent cannot approve its own drift. |
+| A drift item answered by hand, then answered from the panel (S3) | The panel's answer is taken ("answered") and recorded; the item leaves the queue. | A stray line never blocks the reviewer. |
+| A drift item the answer record already holds | A second answer is refused "This request has already been answered."; nothing is written. | One answer settles an item. |
+| A drift answer over 1024 characters, or one naming no item the worktree lists now | Refused `invalid-answer`; nothing is written. | The answer record stays small and holds only listed items. |
+| The answer record cannot be read or is over 1 MiB | Every drift item stays listed; one error on `answer-record`. | An item is never cleared without a readable record. |
+
+Acceptance: `proposed-step-drift` S1-S5 (`features/phase-5/proposed-step-drift.feature`) and
+`drift-approval` S1-S4 (`features/phase-5/drift-approval.feature`);
+the technical decisions are in [[drift-items]] and [[drift-approval]].
+
+### Capability: the scope writer writes scope.json from the bound issue
+
+`agent-flow-scope` reads the "## Touches" section of the issue the worktree is
+bound to ([[glossary]] issue binding) and writes `scope.json`.
+
+| Situation | Behaviour | Outcome |
+|---|---|---|
+| A worktree bound to an issue whose Touches lists backticked paths (S1) | `scope.json` holds those paths; the writer replies "written". | The run's expected boundary is recorded from the issue. |
+| A Touches entry that is absolute, climbs out with `..`, is empty, is a bare `**`, or is not a backticked path (S2) | Refused; `scope.json` is not written. | A bad entry never widens or hides the scope. |
+| An issue with no Touches section (S3) | Refused; `scope.json` is not written. | A run without a declared boundary is visible. |
+| A worktree with no issue binding (S4) | Refused on `issue-binding`; `scope.json` is not written. | The issue never comes from an argument an agent could pass. |
+| A pm session or the main session runs the writer in Claude Code (S5, S8, S10) | The hook allows it and marks the invoker; the run is recorded outside the worktree with the invoker, the recorded base, the target ref (`origin/<PR base>`), the time and the scope text. | Who set the scope, and from which commit, is on record where no agent writes. |
+| A second run on a worktree that moved on (S9) | A second run is recorded; the recorded base stays the first run's commit. | A rebase or a later commit never moves the ancestry anchor. |
+| A plan seed of another issue on a bound worktree | Refused "bound to another issue", exit 3; nothing is written. | The plan and the scope always name the same issue. |
+
+Acceptance: `scope-writer` S1-S10 (`features/phase-5/scope-writer.feature`).
+The technical decisions are in [[scope-origin]] and [[scope-runs]].
 
 ### Capability: the step detail lists the decisions of the selected step
 

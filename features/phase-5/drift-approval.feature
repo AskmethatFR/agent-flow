@@ -1,6 +1,6 @@
 # context: Phase 5 drift detection, a drift item is settled only by an answer the daemon recorded
 # origin: epic #6
-@feature:drift-approval @wip
+@feature:drift-approval
 Feature: A drift item is cleared only by an answer sent from the panel
   An answer counts for a drift item only when the daemon's host record, kept outside the worktree, holds it. A line written by hand in responses.jsonl clears nothing. The reserved id prefix "drift:" is refused in requests.jsonl, so an agent request cannot launder an approval.
 

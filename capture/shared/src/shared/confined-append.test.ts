@@ -51,6 +51,12 @@ describe('appendLine', () => {
     expect(readFileSync(path, 'utf8')).toBe('one\n')
   })
 
+  // #224 S-F3: a file in host state is created readable by its owner only.
+  it('creates an absent file with the mode it is given', () => {
+    expect(appendLine(realIo, directory, path, 'one', refuse, { mode: 0o600 })).toEqual({ accepted: true })
+    expect(statSync(path).mode & 0o777).toBe(0o600)
+  })
+
   it('appends after the existing lines', () => {
     writeFileSync(path, 'one\n')
     expect(appendLine(realIo, directory, path, 'two', refuse)).toEqual({ accepted: true })
@@ -89,10 +95,10 @@ describe('appendLine', () => {
       writeFileSync(path, 'one\ntwo')
       const seen: string[] = []
 
-      const result = appendLine(realIo, directory, path, 'three', refuse, (existing) => {
+      const result = appendLine(realIo, directory, path, 'three', refuse, { admit: (existing) => {
         seen.push(existing)
         return taken
-      })
+      } })
 
       expect(result).toEqual(taken)
       expect(seen).toEqual(['one\ntwo'])
@@ -102,7 +108,7 @@ describe('appendLine', () => {
     it('appends the line when admit accepts', () => {
       writeFileSync(path, 'one\n')
 
-      expect(appendLine(realIo, directory, path, 'two', refuse, () => ({ accepted: true }))).toEqual({
+      expect(appendLine(realIo, directory, path, 'two', refuse, { admit: () => ({ accepted: true }) })).toEqual({
         accepted: true,
       })
       expect(readFileSync(path, 'utf8')).toBe('one\ntwo\n')
@@ -111,10 +117,10 @@ describe('appendLine', () => {
     it('gives admit an empty text on an absent file', () => {
       const seen: string[] = []
 
-      appendLine(realIo, directory, path, 'one', refuse, (existing) => {
+      appendLine(realIo, directory, path, 'one', refuse, { admit: (existing) => {
         seen.push(existing)
         return { accepted: true }
-      })
+      } })
 
       expect(seen).toEqual([''])
     })
@@ -131,10 +137,10 @@ describe('appendLine', () => {
       }
       const seen: string[] = []
 
-      appendLine(oneByteReads, directory, path, 'three', refuse, (existing) => {
+      appendLine(oneByteReads, directory, path, 'three', refuse, { admit: (existing) => {
         seen.push(existing)
         return taken
-      })
+      } })
 
       expect(seen).toEqual(['one\ntwo\n'])
     })
@@ -144,10 +150,10 @@ describe('appendLine', () => {
       const endOfFile: AppendIo = { ...realIo, readSync: (() => 0) as unknown as typeof readSync }
       const seen: string[] = []
 
-      appendLine(endOfFile, directory, path, 'two', refuse, (existing) => {
+      appendLine(endOfFile, directory, path, 'two', refuse, { admit: (existing) => {
         seen.push(existing)
         return taken
-      })
+      } })
 
       expect(seen).toEqual([''])
     })
@@ -158,10 +164,10 @@ describe('appendLine', () => {
       symlinkSync(outside, path)
       const seen: string[] = []
 
-      appendLine(realIo, directory, path, 'one', refuse, (existing) => {
+      appendLine(realIo, directory, path, 'one', refuse, { admit: (existing) => {
         seen.push(existing)
         return { accepted: true }
-      })
+      } })
 
       expect(seen).toEqual([])
     })

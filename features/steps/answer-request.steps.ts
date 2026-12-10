@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { answerWith, answeredAt, idleRead, responsesPath } from './answer-delivery-world'
 import type { AnswerDeliveryWorld, OwnRead } from './answer-delivery-world'
+import { itemIdOf, openedPanel } from '../support/panel-host.ts'
 import { queueTexts, raise, requestLabel, requestOf } from './to-decide-queue.steps.ts'
 import type { QueueWorld } from './to-decide-queue.steps.ts'
 
@@ -37,10 +38,12 @@ Given('the daemon does not answer the panel', function (this: QueueWorld): void 
   this.answerUnreachable = true
 })
 
-When('I send the answer {string} to {string}', async function (this: QueueWorld, answer: string, id: string): Promise<void> {
-  await this.panel.changeText(`answer-${id}`, answer)
-  await this.panel.pressId(`send-${id}`)
-  this.texts = this.panel.texts()
+When('I send the answer {string} to {string}', async function (this: QueueWorld, answer: string, named: string): Promise<void> {
+  const id = itemIdOf(this, named)
+  const panel = await openedPanel(this)
+  await panel.changeText(`answer-${id}`, answer)
+  await panel.pressId(`send-${id}`)
+  this.texts = panel.texts()
 })
 
 // S17: the first send, its reply still pending or already answered, then the same send once more.

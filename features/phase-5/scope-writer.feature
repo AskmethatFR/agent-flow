@@ -1,6 +1,6 @@
 # context: Phase 5 drift detection, the scope writer records the boundary outside the worktree
 # origin: epic #6
-@feature:scope-writer @wip
+@feature:scope-writer
 Feature: The scope writer writes scope.json from the issue's Touches and records each run
   The confined writer agent-flow-scope reads the bound issue's "## Touches" section, writes scope.json, and records each run in host state, outside the worktree: when, the invoking role as the host saw it (the agent type in the hook payload, never an agent-supplied name), the recorded base commit (the ancestry anchor), the target ref and the scope text. Only a host-observed pm role or the main session may run it.
 
@@ -9,7 +9,7 @@ Feature: The scope writer writes scope.json from the issue's Touches and records
     Given a worktree bound to issue 42 whose body has the "## Touches" entries "`core/src/drift/**`" and "`features/phase-5/drift-approval.feature`"
     When the pm role runs agent-flow-scope on the worktree
     Then .agent-flow/scope.json holds the entries "core/src/drift/**" and "features/phase-5/drift-approval.feature"
-    And the reply is "written"
+    And the writer replies "written"
 
   @scenario:S2
   Scenario Outline: A refused entry stops the write

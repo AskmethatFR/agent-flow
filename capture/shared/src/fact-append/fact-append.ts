@@ -36,7 +36,7 @@ const hostPrefix = 'agentic-team:'
 // Ruling G2 (docs/technical/decisions/verified-facts.md S13): a bare role id, or one with the
 // agentic-team: prefix, is host-observed; any other prefix is not. A run with no host role is
 // still asked of factStepOf with null, never '' (a role-less step has the role '', S12 (a)).
-const hostRoleOf = (agentType: unknown): string | undefined => {
+export const hostRoleOf = (agentType: unknown): string | undefined => {
   if (typeof agentType !== 'string') return undefined
   const name = agentType.startsWith(hostPrefix) ? agentType.slice(hostPrefix.length) : agentType
   return ROLE_IDS.find((role) => role === name)

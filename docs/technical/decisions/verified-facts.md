@@ -56,7 +56,7 @@ Corrected here, not edited there (closed records and plan):
 - `ci-pull-request-posture.md` cites stale `ci.yml` lines; checked against `.github/workflows/ci.yml` at the base commit, the full list is: `:27` `ci.yml:1-26` is now `:1-29`; `:36` `:5-6` is now `:8-9` and `:17-19` is now `:20-22`; `:37` `:17` and `:20` are now `:20` and `:23`; `:38` `:24` is now `:27`; `:39` `:23` is now `:26`; `:40` `:25-26` is now `:28-29`; `:41` `:13` is now `:16`; `:42` `:8-15` is now `:11-18`; `:43` `:22` is now `:25`. The cites of `ci.yml:1` and `ci.yml:3` still hold.
 - `loop-threshold.md:25` cites `plan:209` for Q6; it is now `docs/plan.md:224`. `loop-threshold.md:35` and `:51` cite `ev:107` for "do not persist tool output"; it is now `docs/technical/capture/events.md:119`.
 - `events.md:73` names `shared/recorder.mjs` as the shared writer; that file is the spike `spikes/capture/shared/recorder.mjs`, the production writers live in `capture/shared/src`.
-- `agent-flow-plan` takes the bare issue number: `'#108'` is refused ("must be a number of 1 to 10 digits without leading zero"), `108` is accepted and written as `#108` (`run.txt`).
+- `agent-flow-plan` takes the bare issue number: `'#108'` is refused ("must be a number of 1 to 10 digits without leading zero") (limit 9 since #222), `108` is accepted and written as `#108` (`run.txt`).
 - `cucumber-js` loads the step files of its working directory, so it must run from the project root (`run.txt`, R2).
 - AC7 of #108 says "Architect lane"; the Tech Spec lane is read-only, so the Developer ran the spike and the Architect owns this node afterwards (project-docs, Ownership).
 

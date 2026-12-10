@@ -49,6 +49,22 @@ describe('wakeOf', () => {
     expect(wakeOf(`${requestLine(id)}\n`, id, idle)?.options.messageId).toBe(id)
   })
 
+  // Q4: a drift: id belongs to a computed drift item; an answer to its Detected row must not wake the agent
+  // through a request line that took the same id.
+  it.each([['drift:added_step:0123456789abcdef0123456789abcdef'], ['drift:']])(
+    'gives no wake for the id %s, which takes the reserved drift: prefix, on a valid request line',
+    (id) => {
+      const requests = `${requestLine(id)}\n`
+      expect(validateRequests(requests).accepted).toBe(true)
+
+      expect(wakeOf(requests, id, idle)).toBeNull()
+    },
+  )
+
+  it.each([['drift'], ['Drift:a'], ['a-drift:b']])('wakes for the id %s, which does not start with drift:', (id) => {
+    expect(wakeOf(`${requestLine(id)}\n`, id, idle)?.options.messageId).toBe(id)
+  })
+
   const requests = `${requestLine('dev-a-1')}\n`
 
   it.each([

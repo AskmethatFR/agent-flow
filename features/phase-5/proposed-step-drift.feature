@@ -1,6 +1,6 @@
 # context: Phase 5 drift detection, a proposed step is listed for a human decision
 # origin: epic #6
-@feature:proposed-step-drift @wip
+@feature:proposed-step-drift
 Feature: A step the agent adds after the plan started is listed to decide
   The core computes a drift item for each proposed step on every snapshot build and never writes it to requests.jsonl. The item is of type added_step, shown as Detected, with the options Approve and Reject. A planned step, the rework of a done step and a step of the team's standard process (a host-owned list of titles) are no drift.
 

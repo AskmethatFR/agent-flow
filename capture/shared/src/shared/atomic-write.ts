@@ -1,8 +1,9 @@
 import { constants, realpathSync } from 'node:fs'
 import type * as NodeFs from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import type { ValidationResult } from '@agent-flow/core/contracts'
 import { attempt, codeOf, refusalFor } from './confinement'
+import type { Refuse } from './confinement'
 
 export type AtomicWriteIo = Pick<
   typeof NodeFs,
@@ -13,20 +14,22 @@ export type ReplaceIo = AtomicWriteIo & Pick<typeof NodeFs, 'renameSync'>
 
 export type CreateIo = AtomicWriteIo & Pick<typeof NodeFs, 'linkSync'>
 
-type Publish = (temporary: string) => ValidationResult
+type Publish = (temporary: string, refuse: Refuse) => ValidationResult
 
 export const alreadyExists = 'already exists'
 
-const refuse = refusalFor('plan.json')
-
+// The refusal and the temporary file are named after the target: plan.json, scope.json or issue-binding.
 const writeAtomically = (
   io: AtomicWriteIo,
   directory: string,
+  target: string,
   text: string,
   mode: number,
   publish: Publish,
 ): ValidationResult => {
-  const temporary = join(directory, `.plan.json.${io.temporaryName()}.tmp`)
+  const name = basename(target)
+  const refuse = refusalFor(name)
+  const temporary = join(directory, `.${name}.${io.temporaryName()}.tmp`)
   let fd: number | undefined
   let created = false
   const failed = (): ValidationResult => {
@@ -45,7 +48,7 @@ const writeAtomically = (
     fd = undefined
     io.closeSync(closing)
     if (realpathSync(directory) !== directory) return failed()
-    return publish(temporary)
+    return publish(temporary, refuse)
   } catch {
     return failed()
   }
@@ -54,13 +57,13 @@ const writeAtomically = (
 export const createAtomically = (
   io: CreateIo,
   directory: string,
-  planPath: string,
+  target: string,
   text: string,
   mode: number,
 ): ValidationResult =>
-  writeAtomically(io, directory, text, mode, (temporary) => {
+  writeAtomically(io, directory, target, text, mode, (temporary, refuse) => {
     try {
-      io.linkSync(temporary, planPath)
+      io.linkSync(temporary, target)
     } catch (error) {
       if (codeOf(error) !== 'EEXIST') throw error
       attempt(() => io.unlinkSync(temporary))
@@ -73,11 +76,11 @@ export const createAtomically = (
 export const replaceAtomically = (
   io: ReplaceIo,
   directory: string,
-  planPath: string,
+  target: string,
   text: string,
   mode: number,
 ): ValidationResult =>
-  writeAtomically(io, directory, text, mode, (temporary) => {
-    io.renameSync(temporary, planPath)
+  writeAtomically(io, directory, target, text, mode, (temporary) => {
+    io.renameSync(temporary, target)
     return { accepted: true }
   })

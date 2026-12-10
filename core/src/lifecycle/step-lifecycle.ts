@@ -31,7 +31,8 @@ type Transition = {
 
 const file = 'plan.json'
 const notInstant = 'must be an ISO-8601 UTC instant'
-const issuePattern = /^[1-9][0-9]{0,9}$/
+// 9 digits at most, the scope contract's own `issue` limit (scope.schema.json), so agent-flow-scope can read every bound issue.
+const issuePattern = /^[1-9][0-9]{0,8}$/
 const issueRef = (issue: string): string => `#${issue}`
 const roleOfItem = new RegExp(`^(${ROLE_IDS.join('|')}): (.+)$`)
 
@@ -80,29 +81,34 @@ const finishing: Transition = {
 
 const reworkPattern = /^\.rework-([1-9][0-9]{0,8})$/
 
-const reworkNumber = (parentId: string, candidate: Step): number => {
+const reworkNumber = (parentId: string, candidate: Pick<Step, 'id'>): number => {
   if (!candidate.id.startsWith(parentId)) return 0
   const digits = reworkPattern.exec(candidate.id.slice(parentId.length))?.[1]
   return digits === undefined ? 0 : Number(digits)
 }
 
-const isReworkInProgress = (parent: Step, candidate: Step): boolean => {
+const reworkTitle = (title: string, number: number): string => `${title} (rework ${number})`
+
+// The number of the rework this lifecycle made of parent, read from candidate's id and title; 0 when
+// candidate is not one (an id that is not a rework gives 0 whatever the title). The drift detector uses
+// it too (core/src/drift/proposed-steps.ts).
+export const reworkNumberOf = (parent: Pick<Step, 'id' | 'title'>, candidate: Pick<Step, 'id' | 'title'>): number => {
   const number = reworkNumber(parent.id, candidate)
-  return (
-    candidate.status === 'in_progress' &&
-    number > 0 &&
-    candidate.role === parent.role &&
-    candidate.origin === 'proposed' &&
-    candidate.title === `${parent.title} (rework ${number})`
-  )
+  return candidate.title === reworkTitle(parent.title, number) ? number : 0
 }
+
+const isReworkInProgress = (parent: Step, candidate: Step): boolean =>
+  candidate.status === 'in_progress' &&
+  reworkNumberOf(parent, candidate) > 0 &&
+  candidate.role === parent.role &&
+  candidate.origin === 'proposed'
 
 const reworkInProgressIndex = (steps: readonly Step[], parent: Step): number =>
   steps.findIndex((candidate) => isReworkInProgress(parent, candidate))
 
 const reworkOf = (parent: Step, number: number, at: string): Step => ({
   id: `${parent.id}.rework-${number}`,
-  title: `${parent.title} (rework ${number})`,
+  title: reworkTitle(parent.title, number),
   role: parent.role,
   status: 'in_progress',
   origin: 'proposed',
@@ -174,7 +180,7 @@ function reworkTarget(located: Located): Located {
 
 export function createPlan(issue: string, title: string): StepLifecycleResult {
   if (typeof issue !== 'string' || !issuePattern.test(issue)) {
-    return refused(null, 'issue', 'must be a number of 1 to 10 digits without leading zero')
+    return refused(null, 'issue', 'must be a number of 1 to 9 digits without leading zero')
   }
   if (typeof title !== 'string' || title.trim() === '') {
     return refused(null, 'title', 'must not be blank')

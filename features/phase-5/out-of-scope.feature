@@ -9,7 +9,8 @@ Feature: A file changed outside the scope is listed to decide
     Given a recorded scope with the entry "core/src/drift/**" and the recorded base "a1b2c3d"
     And the file "daemon/src/main.ts" is tracked and modified since the recorded base
     When the panel polls the snapshot
-    Then the To decide queue lists one out_of_scope item for "daemon/src/main.ts" with origin "Detected" and no step, shown as "Issue-level"
+    Then the daemon diffs from the merge-base of HEAD and the recorded target ref
+    And the To decide queue lists one out_of_scope item for "daemon/src/main.ts" with origin "Detected" and no step, shown as "Issue-level"
     And the item offers the options "Approve" and "Reject"
 
   @scenario:S2

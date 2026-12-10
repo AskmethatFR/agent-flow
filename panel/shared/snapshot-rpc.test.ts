@@ -42,6 +42,7 @@ const snapshot: Snapshot = {
       options: ['orders', 'invoices'],
       blocking: true,
       waitingTime: { milliseconds: 2_280_000, label: '38 min' },
+      origin: 'request',
     },
     {
       id: 'r-2',
@@ -52,6 +53,7 @@ const snapshot: Snapshot = {
       options: [],
       blocking: false,
       waitingTime: null,
+      origin: 'detected',
     },
   ],
   omittedRequests: 3,
@@ -80,6 +82,14 @@ describe('getSnapshotRpc', () => {
     })
     const refused = { kind: 'refused', reason: 'unknown-worktree' }
     expect(getSnapshotRpc.output.parse(refused)).toEqual(refused)
+  })
+
+  it.each([
+    ['a missing origin', undefined],
+    ['an unknown origin', 'agent'],
+  ])('rejects a queued item with %s', (_, origin) => {
+    const bad = { ...snapshot, queue: [{ ...snapshot.queue[0], origin }] }
+    expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: bad }).success).toBe(false)
   })
 
   it('keeps the decisions of a step intact and rejects a bad confidence', () => {
