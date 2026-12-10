@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
-import { readAgentFlowFile, readHostRecord, readStandardSteps } from './read-agent-flow-file'
+import { readAgentFlowFile, readAnswerRecord, readHostRecord, readStandardSteps } from './read-agent-flow-file'
 import type { ReadIo } from './read-agent-flow-file'
 
 const cap = 4 * MAX_TEXT_LENGTH
@@ -469,6 +469,34 @@ describe('readAgentFlowFile', () => {
       mkdirSync(stateFolderOf(home(), worktree), { recursive: true })
       symlinkSync(join(root, 'forged.jsonl'), join(stateFolderOf(home(), worktree), 'verified-facts.jsonl'))
       expect(readHostRecord(realIo, home(), worktree)).toEqual({ unavailable: 'unreadable' })
+    })
+
+    // drift-approval.md: the answer record sits beside the capture record, in the same host state folder.
+    it("returns the text of the worktree's answer record, not its capture record nor another worktree's", () => {
+      const worktree = worktreeNamed('a')
+      withRecord(worktree, 'capture line\n')
+      writeFileSync(join(stateFolderOf(home(), worktree), 'answers.jsonl'), 'answer of a\n')
+      const other = worktreeNamed('b')
+      withRecord(other, 'capture line\n')
+      writeFileSync(join(stateFolderOf(home(), other), 'answers.jsonl'), 'answer of b\n')
+      expect(readAnswerRecord(realIo, home(), worktree)).toBe('answer of a\n')
+    })
+
+    // An agent writes anywhere in its worktree: a host state folder there is not the host's (drift-approval.md).
+    it('refuses both records as unreadable when the host state folder lies inside the real worktree', () => {
+      const worktree = worktreeNamed('a')
+      const inside = join(worktree, 'home')
+      withRecord(worktree, 'capture line\n', inside)
+      writeFileSync(join(stateFolderOf(inside, worktree), 'answers.jsonl'), 'answer line\n')
+      expect(readHostRecord(realIo, inside, worktree)).toEqual({ unavailable: 'unreadable' })
+      expect(readAnswerRecord(realIo, inside, worktree)).toEqual({ unavailable: 'unreadable' })
+    })
+
+    it("reads the record of a home beside the worktree whose path only starts with the worktree's", () => {
+      const worktree = worktreeNamed('a')
+      const beside = join(root, 'a-home')
+      withRecord(worktree, 'capture line\n', beside)
+      expect(readHostRecord(realIo, beside, worktree)).toBe('capture line\n')
     })
 
     it('reads a record of MAX_TEXT_LENGTH bytes whole and refuses one byte more as too-large', () => {

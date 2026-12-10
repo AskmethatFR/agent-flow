@@ -1,12 +1,15 @@
+import type * as NodeFs from 'node:fs'
 import { join } from 'node:path'
 import { wakeOf } from '@agent-flow/core/agent-state'
 import type { Wake, WakeRecipient } from '@agent-flow/core/agent-state'
-import { isResponseIdTaken, validateResponses } from '@agent-flow/core/contracts'
+import { MAX_TEXT_LENGTH, isResponseIdTaken, validateResponses } from '@agent-flow/core/contracts'
+import { DRIFT_ID_PREFIX } from '@agent-flow/core/drift'
+import type { AgentFlowFile } from '@agent-flow/core/snapshot'
 import { z } from 'zod'
 import { agentOnWorktree } from '../snapshot/agent-status'
 import type { AgentEntry, AgentSource } from '../snapshot/agent-status'
 import type { WorkspaceReading, WorkspaceSource } from '../snapshot/get-snapshot'
-import { readAgentFlowFile } from '../snapshot/read-agent-flow-file'
+import { hostStateFolderOf, readAgentFlowFile, readAnswerRecordIn } from '../snapshot/read-agent-flow-file'
 import type { ReadIo } from '../snapshot/read-agent-flow-file'
 import { realPathOf, worktreeRootOf } from '../snapshot/worktree-root'
 import { appendResponse } from './append-response'
@@ -29,9 +32,13 @@ export type AnswerReply =
   | { readonly kind: 'answered'; readonly delivered: boolean }
   | { readonly kind: 'refused'; readonly reason: Refusal }
 
+type AnswerIo = ReadIo & AppendIo & Pick<typeof NodeFs, 'mkdirSync'>
+
 export type AnswerRequestDeps = {
-  readonly io: ReadIo & AppendIo
+  readonly io: AnswerIo
   readonly now: () => Date
+  // The home whose host state keeps the answer record; without it no drift item can be answered.
+  readonly home?: string
   readonly hostReadTimeoutMs?: number
 }
 
@@ -131,8 +138,38 @@ const wakeAgent = async (
   return true
 }
 
+// The answer record (drift-approval.md): the daemon's own copy of each drift answer line, in the worktree's host state
+// folder. Null when there is none to write to: no home, a home that does not resolve or puts the folder inside the
+// worktree, or a folder of the chain that cannot be made. Each folder is made 0700 one at a time, and must then be a
+// real directory, not a link, so no folder is ever made through a link (capture/shared/src/shared/host-state.ts).
+const recordFolderOf = (io: AnswerIo, home: string | undefined, realWorktree: string): string | null => {
+  if (home === undefined) return null
+  const state = hostStateFolderOf(io, home, realWorktree)
+  if ('unavailable' in state) return null
+  for (const folder of state.chain) {
+    try {
+      io.mkdirSync(folder, { mode: 0o700 })
+    } catch {}
+    if (!isRealFolder(io, folder)) return null
+  }
+  return state.folder
+}
+
+// A folder that could not be made, or is a link or a file, is no folder to go down into.
+const isRealFolder = (io: AnswerIo, folder: string): boolean => {
+  let real = false
+  try {
+    real = io.lstatSync(folder).isDirectory()
+  } catch {}
+  return real
+}
+
+// The append adds at most a separator and a line feed to the line; a record that cannot take them refuses it whole.
+const recordTakes = (record: AgentFlowFile, line: string): boolean =>
+  typeof record !== 'string' || Buffer.byteLength(record) + Buffer.byteLength(line) + 2 <= MAX_TEXT_LENGTH
+
 export const createAnswerRequest =
-  ({ io, now, hostReadTimeoutMs = defaultHostReadTimeoutMs }: AnswerRequestDeps) =>
+  ({ io, now, home, hostReadTimeoutMs = defaultHostReadTimeoutMs }: AnswerRequestDeps) =>
   async (request: unknown, workspaces: WorkspaceSource, agents: AnswerAgents): Promise<AnswerReply> => {
     const parsed = input.safeParse(request)
     if (!parsed.success) return refused('invalid-answer')
@@ -146,12 +183,24 @@ export const createAnswerRequest =
     if (realWorktree === null) return refused('unknown-worktree')
     // From this read to the append nothing awaits: two answers sent at the same moment cannot both pass the check.
     // A missing file answers nothing yet; one that cannot be read is never taken as unanswered.
-    const responses = readAgentFlowFile(io, realWorktree, 'responses.jsonl')
-    if (typeof responses === 'string') {
-      if (isResponseIdTaken(responses, requestId)) return refused('already-answered')
-    } else if (responses.unavailable !== 'missing') return refused('cannot-write')
+    // A drift item is answered once the daemon's answer record holds its id: a line of responses.jsonl, which an
+    // agent can write, neither answers it nor blocks its answer (drift-approval.md). Every refusal of the record comes
+    // before the worktree write; from this read to the record's append nothing awaits either.
+    const drift = requestId.startsWith(DRIFT_ID_PREFIX)
+    const recordFolder = drift ? recordFolderOf(io, home, realWorktree) : null
+    if (drift && recordFolder === null) return refused('cannot-write')
+    const answers =
+      recordFolder === null ? readAgentFlowFile(io, realWorktree, 'responses.jsonl') : readAnswerRecordIn(io, recordFolder)
+    if (typeof answers === 'string') {
+      if (isResponseIdTaken(answers, requestId)) return refused('already-answered')
+    } else if (answers.unavailable !== 'missing') return refused('cannot-write')
+    if (recordFolder !== null && !recordTakes(answers, line)) return refused('cannot-write')
     const directory = join(realWorktree, '.agent-flow')
     if (!appendResponse(io, directory, join(directory, 'responses.jsonl'), line)) return refused('cannot-write')
+    // The worktree line first, then the record (drift-approval.md, "Write order").
+    if (recordFolder !== null && !appendResponse(io, recordFolder, join(recordFolder, 'answers.jsonl'), line)) {
+      return refused('cannot-write')
+    }
     // The wake goes only after the answer is saved.
     return { kind: 'answered', delivered: await wakeAgent(agents, io, realWorktree, requestId, hostReadTimeoutMs) }
   }

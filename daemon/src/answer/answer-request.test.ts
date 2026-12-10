@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join, sep } from 'node:path'
 import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
 import type { WorkspaceSource } from '../snapshot'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -716,4 +717,175 @@ describe('answerRequest', () => {
     expect(reply).toEqual({ kind: 'refused', reason: 'cannot-write' })
     expect(JSON.stringify(reply)).not.toContain(root)
   })
+})
+
+// drift-approval.md: a drift item is answered once the daemon's answer record, outside the worktree, holds its id.
+describe('answerRequest for a drift item', () => {
+  const driftId = `drift:added_step:${'a'.repeat(32)}`
+  const drift = { workspaceId: 'w1', requestId: driftId, answer: 'Approve' }
+  const lineOf = (answer: string): string => `${JSON.stringify({ id: driftId, at: answeredAt.toISOString(), answer })}\n`
+  const segments = ['.local', 'state', 'agent-flow', 'worktrees']
+
+  // The home of the daemon: a folder of its own, never the real home nor inside the worktree.
+  let home: string
+  const stateFolder = (): string =>
+    join(home, ...segments, createHash('sha256').update(root).digest('hex'))
+  const recordPath = (): string => join(stateFolder(), 'answers.jsonl')
+  type Deps = { home?: string; io?: typeof fs }
+  const answerWith = (request: unknown, deps: Deps = { home }) =>
+    createAnswerRequest({ io: fs, now: () => answeredAt, ...deps })(request, workspaceOf(root), noAgents)
+
+  beforeEach(() => {
+    home = realpathSync(mkdtempSync(join(tmpdir(), 'answer-home-')))
+  })
+
+  afterEach(() => {
+    rmSync(home, { recursive: true, force: true })
+  })
+
+  it('appends the answer to responses.jsonl, then to the answer record in a host state folder it creates 0700', async () => {
+    expect(await answerWith(drift)).toStrictEqual({ kind: 'answered', delivered: false })
+    expect(readFileSync(responses, 'utf8')).toBe(lineOf('Approve'))
+    expect(existsSync(recordPath()) && readFileSync(recordPath(), 'utf8')).toBe(lineOf('Approve'))
+    const created = [...segments, basename(stateFolder())].map((_, index, all) => join(home, ...all.slice(0, index + 1)))
+    expect(created.map((folder) => statSync(folder).mode & 0o777)).toStrictEqual(created.map(() => 0o700))
+  })
+
+  it('records the answer when responses.jsonl already holds a line with its id', async () => {
+    writeFileSync(responses, lineOf('Approve'))
+    expect(await answerWith({ ...drift, answer: 'Reject' })).toStrictEqual({ kind: 'answered', delivered: false })
+    expect(readFileSync(responses, 'utf8')).toBe(`${lineOf('Approve')}${lineOf('Reject')}`)
+    expect(existsSync(recordPath()) && readFileSync(recordPath(), 'utf8')).toBe(lineOf('Reject'))
+  })
+
+  it('refuses already-answered and writes nothing when the answer record holds the id', async () => {
+    mkdirSync(stateFolder(), { recursive: true })
+    writeFileSync(recordPath(), lineOf('Approve'))
+    expect(await answerWith({ ...drift, answer: 'Reject' })).toStrictEqual({ kind: 'refused', reason: 'already-answered' })
+    expect(existsSync(responses)).toBe(false)
+    expect(readFileSync(recordPath(), 'utf8')).toBe(lineOf('Approve'))
+  })
+
+  it('takes one of two answers sent at the same moment and refuses the other already-answered', async () => {
+    const replies = await Promise.all([answerWith(drift), answerWith({ ...drift, answer: 'Reject' })])
+    expect(replies).toStrictEqual([
+      { kind: 'answered', delivered: false },
+      { kind: 'refused', reason: 'already-answered' },
+    ])
+    expect(readFileSync(recordPath(), 'utf8')).toBe(lineOf('Approve'))
+  })
+
+  // The record's bound of a separator and a line feed is the record's only: responses.jsonl keeps the append's own bound.
+  it('fills responses.jsonl with the answer to a request up to its last byte', async () => {
+    const requestLine = `${JSON.stringify({ id: 'dev-a-1', at: answeredAt.toISOString(), answer: 'Use option B' })}\n`
+    writeFileSync(responses, Buffer.alloc(MAX_TEXT_LENGTH - Buffer.byteLength(requestLine), 0x0a))
+    expect(await answerWith(valid)).toStrictEqual({ kind: 'answered', delivered: false })
+    expect(statSync(responses).size).toBe(MAX_TEXT_LENGTH)
+  })
+
+  it('writes no answer record for the answer to a request', async () => {
+    expect(await answerWith(valid)).toStrictEqual({ kind: 'answered', delivered: false })
+    expect(existsSync(join(home, '.local'))).toBe(false)
+  })
+
+  // The bytes of the answer line without its line feed.
+  const lineBytes = (): number => Buffer.byteLength(lineOf('Approve')) - 1
+
+  // A record of `size` bytes, all line feeds: the record ends with one, so the append adds the line and its line feed.
+  const recordOfSize = (size: number): void => {
+    mkdirSync(stateFolder(), { recursive: true })
+    writeFileSync(recordPath(), Buffer.alloc(size, 0x0a))
+  }
+
+  it('records the answer when the record takes it within the bound of the line, a separator and a line feed', async () => {
+    recordOfSize(MAX_TEXT_LENGTH - lineBytes() - 2)
+    expect(await answerWith(drift)).toStrictEqual({ kind: 'answered', delivered: false })
+    expect(statSync(recordPath()).size).toBe(MAX_TEXT_LENGTH - 1)
+  })
+
+  const unwritable: Record<string, () => Deps> = {
+    'no home is given': () => ({}),
+    'the home is relative': () => ({ home: 'home' }),
+    'the home is inside the worktree': () => {
+      mkdirSync(join(root, 'home'))
+      return { home: join(root, 'home') }
+    },
+    'the home does not exist': () => ({ home: join(home, 'absent') }),
+    'the answer record cannot take the line, a separator and a line feed': () => {
+      recordOfSize(MAX_TEXT_LENGTH - lineBytes() - 1)
+      return { home }
+    },
+    '.local is a link to a folder elsewhere': () => {
+      mkdirSync(join(home, 'elsewhere'))
+      symlinkSync(join(home, 'elsewhere'), join(home, '.local'))
+      return { home }
+    },
+    'a folder of the chain cannot be created': () => ({
+      home,
+      io: {
+        ...fs,
+        mkdirSync: ((path: fs.PathLike, options?: fs.MakeDirectoryOptions) => {
+          if (String(path).endsWith(`${sep}state`)) throw Object.assign(new Error('denied'), { code: 'EACCES' })
+          return fs.mkdirSync(path, options)
+        }) as typeof fs.mkdirSync,
+      },
+    }),
+    'the answer record is a link': () => {
+      mkdirSync(stateFolder(), { recursive: true })
+      writeFileSync(join(home, 'elsewhere.jsonl'), '')
+      symlinkSync(join(home, 'elsewhere.jsonl'), recordPath())
+      return { home }
+    },
+    'the answer record is a folder': () => {
+      mkdirSync(recordPath(), { recursive: true })
+      return { home }
+    },
+  }
+
+  it.each(Object.keys(unwritable))('refuses cannot-write and writes nothing when %s', async (state) => {
+    const deps = (unwritable[state] as () => Deps)()
+    // The record as the row left it: empty for a linked record's target, none for the rows with no file.
+    const target = (): string =>
+      existsSync(recordPath()) && statSync(recordPath()).isFile() ? readFileSync(recordPath(), 'utf8') : ''
+    const before = target()
+    expect(await answerWith(drift, deps)).toStrictEqual({ kind: 'refused', reason: 'cannot-write' })
+    expect(existsSync(responses)).toBe(false)
+    // No folder is made through a link, nor inside the worktree.
+    expect(existsSync(join(home, 'elsewhere', 'state'))).toBe(false)
+    expect(existsSync(join(root, 'home', '.local'))).toBe(false)
+    expect(target()).toBe(before)
+  })
+
+  // The worktree line is written first; only an I/O error on the record's own write is left after it. The item
+  // then stays listed, for a retry.
+  const unrecordable: Record<string, () => Deps> = {
+    'the write of the answer record fails': () => {
+      let recordFd: number | undefined
+      return {
+        home,
+        io: {
+          ...fs,
+          openSync: ((path: fs.PathLike, ...rest: unknown[]) => {
+            const fd = (fs.openSync as (p: fs.PathLike, ...r: unknown[]) => number)(path, ...rest)
+            if (String(path).endsWith('answers.jsonl')) recordFd = fd
+            return fd
+          }) as typeof fs.openSync,
+          writeSync: ((fd: number, ...rest: unknown[]) => {
+            if (fd === recordFd) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+            return (fs.writeSync as (f: number, ...r: unknown[]) => number)(fd, ...rest)
+          }) as typeof fs.writeSync,
+        },
+      }
+    },
+  }
+
+  it.each(Object.keys(unrecordable))(
+    'refuses cannot-write when %s, the line written to responses.jsonl left in place',
+    async (state) => {
+      const deps = (unrecordable[state] as () => Deps)()
+      expect(await answerWith(drift, deps)).toStrictEqual({ kind: 'refused', reason: 'cannot-write' })
+      expect(readFileSync(responses, 'utf8')).toBe(lineOf('Approve'))
+      expect(existsSync(join(home, 'absent'))).toBe(false)
+    },
+  )
 })
