@@ -31,9 +31,10 @@ const registeredHandler = (): Handler => {
     handle: (contract: unknown, handler: Handler) => registered.push({ contract, handler }),
   } as unknown as PluginServerContext
   contribute(server)
-  expect(registered).toHaveLength(1)
-  expect(registered[0]?.contract).toBe(getSnapshotRpc)
-  return registered[0]!.handler
+  // The full list of registered RPCs is pinned in answer.test.ts.
+  const snapshot = registered.filter(({ contract }) => contract === getSnapshotRpc)
+  expect(snapshot).toHaveLength(1)
+  return snapshot[0]!.handler
 }
 
 const worktreeWithPlan = (status: 'todo' | 'in_progress' = 'todo'): string => {

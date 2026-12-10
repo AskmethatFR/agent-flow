@@ -11,6 +11,7 @@ links:
   - "queue-core"
   - "request-capture"
   - "answer-delivery"
+  - "answer-request"
 answers:
   - "Which roles log decisions, in which runtimes, and what does each logged line carry?"
   - "Which data contracts under .agent-flow/ are frozen and validated?"
@@ -37,6 +38,7 @@ answers:
   - "How does a role raise a blocking request, what is refused, and what does the role do after the command succeeds?"
   - "Which requests are in the To decide queue, in which order, and what happens when requests.jsonl or responses.jsonl is missing or unusable?"
   - "Where is a human answer saved, and what is the waiting agent sent?"
+  - "How does a human answer a request from the panel, and what does the panel say once it is sent?"
   - "What does the panel's To decide section show for each pending request, and when does it read Nothing to decide?"
 decided_in:
   - "#21"
@@ -275,6 +277,24 @@ then sends the idle agent on that worktree one fixed message that holds no answe
 
 Acceptance: `answer-delivery` S1-S12 (`features/phase-4/answer-delivery.feature`);
 the technical decision is in [[answer-delivery]].
+
+### Capability: answer a request from the panel
+
+Each request of the To decide queue has an answer field and a Send button. The
+answer is sent exactly as typed; the daemon saves it, then wakes the idle agent.
+
+| Situation | Behaviour | Outcome |
+|---|---|---|
+| An answer sent and a wake handed to the host | "Answer sent." shows under the request. | The answer is in `responses.jsonl` exactly as typed, padding, quotes and non-ASCII kept. |
+| An answer saved with no wake (no agent, or one that cannot be woken) | "Answer saved. The agent was not woken." shows under the request, never "Answer sent." | The agent reads the answer on its next wake or poll. |
+| A request with offered options | Each option shows under the request; a tap fills the answer field, and a typed answer replaces it. | The option is sent exactly as offered; a request without options offers the field only. |
+| A refused answer, or a server that does not answer | One fixed message shows under the request: "The answer must be one line of text, at most 65536 characters.", "Agent Flow cannot read this workspace.", "The answer could not be saved. Try again later.", "This request has already been answered." or "The Agent Flow server did not answer. Try again." | The answer stays in its field and Send can be pressed again. |
+| Send pressed again while the first send waits, or once it is answered | Nothing is sent. | The daemon receives one answer. |
+| A typed answer when the panel polls, even after a poll that failed | The field keeps the typed text. | Nothing typed is lost. |
+| A request that leaves the queue after its answer | "Last answer to: <request text>" and the reply message show after the rows. | The reply stays until the next Send or a workspace change. |
+
+Acceptance: `answer-request` S1-S8, S11-S13, S17, S18, S23, S27-S29 (`features/phase-4/answer-request.feature`);
+the technical decision is in [[answer-request]].
 
 ### Capability: the To decide queue in the panel
 

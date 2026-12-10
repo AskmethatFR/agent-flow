@@ -5,6 +5,7 @@ import { mock } from 'node:test'
 import { After } from '@cucumber/cucumber'
 import type { PluginServerContext } from '@getpaseo/plugin/server'
 import contribute from '../../panel/index.server.ts'
+import { answerRequestRpc } from '../../panel/shared/answer-rpc.ts'
 import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc.ts'
 import { renderPanel } from '../../panel/client/testing/render-panel.tsx'
 import type { RenderedPanel } from '../../panel/client/testing/render-panel.tsx'
@@ -20,6 +21,14 @@ export type PanelWorld = {
   now?: Date
   agentStatus?: string
   snapshotReply?: unknown
+  // What the daemon received from the panel's answer calls, and what it replies (answered and delivered by default).
+  answers?: unknown[]
+  answerReply?: unknown
+  answerUnreachable?: boolean
+  // The daemon records the answer and never replies, so the panel's send stays pending.
+  answerPending?: boolean
+  // The snapshot call fails as an unreachable server would.
+  snapshotUnreachable?: boolean
 }
 
 const workspaceId = 'w1'
@@ -83,11 +92,19 @@ export const writeResponses = (world: PanelWorld, lines: readonly Record<string,
   writeFileSync(join(world.root, '.agent-flow', 'responses.jsonl'), lines.map((line) => JSON.stringify(line)).join('\n'))
 }
 
+// The daemon double behind the panel's answer calls: it records each call and gives the scenario's reply.
+const answerDaemon = (world: PanelWorld): Handler => async (input) => {
+  world.answers = [...(world.answers ?? []), input]
+  if (world.answerPending) return new Promise(() => {})
+  if (world.answerUnreachable) throw new Error('the daemon did not answer')
+  return world.answerReply ?? { kind: 'answered', delivered: true }
+}
+
 const hostInvoke = (world: PanelWorld) => {
-  let handler: Handler | undefined
+  const handlers = new Map<string, Handler>()
   const server = {
-    handle: (_contract: unknown, registered: Handler) => {
-      handler = registered
+    handle: (contract: { name: string }, registered: Handler) => {
+      handlers.set(contract.name, registered)
     },
   } as unknown as PluginServerContext
   contribute(server)
@@ -102,7 +119,11 @@ const hostInvoke = (world: PanelWorld) => {
           : [{ agent: { status: world.agentStatus }, project: { checkout: { worktreeRoot: world.root } } }],
     }),
   }
-  return async (_method: string, input: unknown) => handler!(input, { paseo: { workspaces, agents } })
+  handlers.set(answerRequestRpc.name, answerDaemon(world))
+  return async (method: string, input: unknown) => {
+    if (method === getSnapshotRpc.name && world.snapshotUnreachable) throw new Error('the server did not answer')
+    return handlers.get(method)!(input, { paseo: { workspaces, agents } })
+  }
 }
 
 type Invoke = (method: string, input: unknown) => Promise<unknown>

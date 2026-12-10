@@ -1,10 +1,185 @@
 import { Given, Then, When } from '@cucumber/cucumber'
 import assert from 'node:assert/strict'
+import { mock } from 'node:test'
+import { act } from 'react-test-renderer'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { answerWith, answeredAt, idleRead, responsesPath } from './answer-delivery-world'
 import type { AnswerDeliveryWorld, OwnRead } from './answer-delivery-world'
+import { queueTexts, raise, requestLabel, requestOf } from './to-decide-queue.steps.ts'
+import type { QueueWorld } from './to-decide-queue.steps.ts'
+
+// The panel steps (S1, S23): the panel opened on a worktree, the daemon answering the panel at the RPC boundary.
+Given(
+  'a pending request {string} on {string} with text {string} and no options',
+  function (this: QueueWorld, id: string, step: string, text: string): void {
+    raise(this, requestOf(id, 'question', step, text, '2026-11-02T10:00:00Z'))
+  },
+)
+
+Given(
+  'a pending request {string} on {string} with the options {string} and {string}',
+  function (this: QueueWorld, id: string, step: string, first: string, second: string): void {
+    raise(this, { ...requestOf(id, 'question', step, `Request ${id}`, '2026-11-02T10:00:00Z'), options: [first, second] })
+  },
+)
+
+Given('the daemon replies answered and not delivered', function (this: QueueWorld): void {
+  this.answerReply = { kind: 'answered', delivered: false }
+})
+
+Given('the daemon refuses the answer with {string}', function (this: QueueWorld, reason: string): void {
+  this.answerReply = { kind: 'refused', reason }
+})
+
+Given('the daemon does not answer the panel', function (this: QueueWorld): void {
+  this.answerUnreachable = true
+})
+
+When('I send the answer {string} to {string}', async function (this: QueueWorld, answer: string, id: string): Promise<void> {
+  await this.panel.changeText(`answer-${id}`, answer)
+  await this.panel.pressId(`send-${id}`)
+  this.texts = this.panel.texts()
+})
+
+// S17: the first send, its reply still pending or already answered, then the same send once more.
+Given(
+  'I have sent the answer {string} to {string} and the daemon has not replied yet',
+  async function (this: QueueWorld, answer: string, id: string): Promise<void> {
+    this.answerPending = true
+    await this.panel.changeText(`answer-${id}`, answer)
+    await this.panel.pressId(`send-${id}`)
+  },
+)
+
+Given(
+  'I have sent the answer {string} to {string} and the daemon has replied answered',
+  async function (this: QueueWorld, answer: string, id: string): Promise<void> {
+    this.answerReply = { kind: 'answered', delivered: true }
+    await this.panel.changeText(`answer-${id}`, answer)
+    await this.panel.pressId(`send-${id}`)
+  },
+)
+
+When('I send the answer {string} to {string} again', async function (this: QueueWorld, answer: string, id: string): Promise<void> {
+  await this.panel.changeText(`answer-${id}`, answer)
+  await this.panel.pressId(`send-${id}`)
+  this.texts = this.panel.texts()
+})
+
+Then('the daemon has received one answer for {string}', function (this: QueueWorld, id: string): void {
+  assert.deepEqual(
+    (this.answers ?? []).map((received) => (received as { requestId: string }).requestId),
+    [id],
+  )
+})
+
+When('I send the option {string} to {string}',async function (this: QueueWorld, option: string, id: string): Promise<void> {
+  await this.panel.press(option)
+  await this.panel.pressId(`send-${id}`)
+  this.texts = this.panel.texts()
+})
+
+Given('I have chosen the option {string} of {string}', async function (this: QueueWorld, option: string, _id: string): Promise<void> {
+  await this.panel.press(option)
+})
+
+Given('I have typed {string} in the answer of {string}', async function (this: QueueWorld, text: string, id: string): Promise<void> {
+  await this.panel.changeText(`answer-${id}`, text)
+})
+
+When('the panel polls', async function (this: QueueWorld): Promise<void> {
+  await act(async () => {
+    mock.timers.tick(2_000)
+  })
+  this.texts = this.panel.texts()
+})
+
+// "No other answer" is the same deepEqual as the plain step: this.answers holds every answer the daemon received.
+Then(
+  'the daemon receives the answer {string} for {string} and no other answer',
+  function (this: QueueWorld, answer: string, id: string): void {
+    assert.deepEqual(this.answers, [{ workspaceId: 'w1', requestId: id, answer }])
+  },
+)
+
+// S27: one snapshot call fails, then the next one succeeds.
+When('one poll gets no answer from the server and the next poll does', async function (this: QueueWorld): Promise<void> {
+  this.snapshotUnreachable = true
+  await act(async () => {
+    mock.timers.tick(2_000)
+  })
+  this.snapshotUnreachable = false
+  await act(async () => {
+    mock.timers.tick(2_000)
+  })
+  this.texts = this.panel.texts()
+})
+
+Given('the daemon replies answered and delivered', function (this: QueueWorld): void {
+  this.answerReply = { kind: 'answered', delivered: true }
+})
+
+Given('I have sent the answer {string} to {string}', async function (this: QueueWorld, answer: string, id: string): Promise<void> {
+  await this.panel.changeText(`answer-${id}`, answer)
+  await this.panel.pressId(`send-${id}`)
+})
+
+Then(
+  'the To decide section ends with {string} then {string}',
+  function (this: QueueWorld, first: string, second: string): void {
+    assert.deepEqual(queueTexts(this).slice(-2), [first, second], JSON.stringify(this.texts))
+  },
+)
+
+Then('the answer field of {string} still shows {string}', function (this: QueueWorld, id: string, text: string): void {
+  assert.equal(this.panel.valueOf(`answer-${id}`), text)
+})
+
+Then(
+  'the daemon receives the answer {string} for {string}',
+  function (this: QueueWorld, answer: string, id: string): void {
+    assert.deepEqual(this.answers, [{ workspaceId: 'w1', requestId: id, answer }])
+  },
+)
+
+// The rows of one request: from its "Request: " row to the next request's, or to the end of the queue.
+const rowsOf = (world: QueueWorld, id: string): string[] => {
+  const request = world.requests?.find((line) => typeof line !== 'string' && line.id === id)
+  assert.ok(request !== undefined && typeof request !== 'string', `no request ${id} was raised`)
+  const rows = queueTexts(world)
+  const start = rows.indexOf(`${requestLabel}${String(request.text)}`)
+  assert.ok(start >= 0, `no row for ${id} in ${JSON.stringify(world.texts)}`)
+  const next = rows.findIndex((row, index) => index > start && row.startsWith(requestLabel))
+  return rows.slice(start, next < 0 ? undefined : next)
+}
+
+// What a request offers is what follows its Blocking marker (raised blocking) up to the Send button.
+const offeredBy = (world: QueueWorld, id: string): string[] => {
+  const rows = rowsOf(world, id)
+  return rows.slice(rows.indexOf('Blocking') + 1, rows.indexOf('Send'))
+}
+
+Then(
+  'the request {string} offers the options {string} and {string}',
+  function (this: QueueWorld, id: string, first: string, second: string): void {
+    assert.deepEqual(offeredBy(this, id), [first, second], JSON.stringify(this.texts))
+  },
+)
+
+Then('the request {string} offers no option and an answer field', function (this: QueueWorld, id: string): void {
+  assert.deepEqual(offeredBy(this, id), [], JSON.stringify(this.texts))
+  assert.equal(this.panel.valueOf(`answer-${id}`), '')
+})
+
+Then('the panel shows {string} under {string}', function (this: QueueWorld, message: string, id: string): void {
+  assert.ok(rowsOf(this, id).includes(message), JSON.stringify(this.texts))
+})
+
+Then('the panel does not show {string}', function (this: QueueWorld, message: string): void {
+  assert.ok(!this.texts.includes(message), JSON.stringify(this.texts))
+})
 
 // Steps of answer-request.feature; the fakes and the shared steps (worktree, request, clock line, sends) are #177's.
 const hostAgentOf = (world: AnswerDeliveryWorld, id: string, own?: OwnRead): void => {

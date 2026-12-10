@@ -844,6 +844,7 @@ describe('AgentFlowPanel to decide queue', () => {
       'Step: s4',
       '38 min',
       'Blocking',
+      'Send',
       '#42',
       'Add login',
       'No steps yet.',
@@ -867,7 +868,7 @@ describe('AgentFlowPanel to decide queue', () => {
   it('shows no waiting line for a request with no waiting time', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [queued('r-1', 'No instant')] }))
 
-    expect(panel.texts()).toEqual(['To decide', 'Request: No instant', 'Type: question', 'Step: s4', 'Blocking', '#42', 'Add login', 'No steps yet.'])
+    expect(panel.texts()).toEqual(['To decide', 'Request: No instant', 'Type: question', 'Step: s4', 'Blocking', 'Send', '#42', 'Add login', 'No steps yet.'])
     await panel.unmount()
   })
 
@@ -928,6 +929,7 @@ describe('AgentFlowPanel to decide queue', () => {
       'Step: s4',
       '38 min',
       'Blocking',
+      'Send',
       'Requests not shown: 3',
       '#42',
       'Add login',
@@ -949,9 +951,11 @@ describe('AgentFlowPanel to decide queue', () => {
       'Step: s4',
       '38 min',
       'Blocking',
+      'Send',
       'Request: FYI only',
       'Type: question',
       'Step: s4',
+      'Send',
     ])
     expect(panel.styleOf('Blocking')).toEqual({ color: '#08f' })
     expect(panel.styleOf('Request: Approve the rollout?')).toEqual({ color: '#fff' })
@@ -978,6 +982,7 @@ describe('AgentFlowPanel to decide queue', () => {
       'Step: s4',
       '38 min',
       'Blocking',
+      'Send',
       'No steps yet.',
       'Snapshot errors',
       'plan.json · malformed',
@@ -1064,6 +1069,363 @@ describe('AgentFlowPanel current agent', () => {
       expect(invoke).toHaveBeenCalledTimes(2)
       expect(panel.texts()).toContain('stopped')
       expect(panel.texts()).not.toContain('running')
+      await panel.unmount()
+    })
+  })
+})
+
+describe('AgentFlowPanel answer form', () => {
+  const queue = [queued('r-1', 'Which database?'), queued('r-2', 'Which port?')]
+
+  // The host serves the snapshot and answers each answer call with `reply`, recording every call.
+  const hostAnswering = (reply: unknown, served: () => unknown[] = () => queue) => {
+    const calls: { method: string; input: unknown }[] = []
+    const invoke = async (method: string, input: unknown) => {
+      calls.push({ method, input })
+      return method === 'get-snapshot' ? snapshotReply({ steps: [], queue: served() }) : reply
+    }
+    return { calls, invoke }
+  }
+
+  const sendAnswer = async (panel: Awaited<ReturnType<typeof renderPanel>>, requestId: string, answer: string) => {
+    await panel.changeText(`answer-${requestId}`, answer)
+    await panel.pressId(`send-${requestId}`)
+  }
+
+  // The rows of one request, from its own row to the next request's.
+  const rowsOf = (texts: string[], text: string): string[] => {
+    const start = texts.indexOf(`Request: ${text}`)
+    const next = texts.findIndex((row, index) => index > start && row.startsWith('Request: '))
+    return texts.slice(start, next < 0 ? texts.indexOf('#42') : next)
+  }
+
+  it('sends the typed answer exactly, for its own request, in the panel workspace', async () => {
+    const { calls, invoke } = hostAnswering({ kind: 'answered', delivered: true })
+    const panel = await renderPanel(invoke, { workspaceId: 'w7' })
+
+    await sendAnswer(panel, 'r-2', '  Use 5432  ')
+
+    expect(calls.filter(({ method }) => method === 'answer-request')).toEqual([
+      { method: 'answer-request', input: { workspaceId: 'w7', requestId: 'r-2', answer: '  Use 5432  ' } },
+    ])
+    await panel.unmount()
+  })
+
+  it.each([
+    [true, 'Answer sent.', 'Answer saved. The agent was not woken.'],
+    [false, 'Answer saved. The agent was not woken.', 'Answer sent.'],
+  ])('on an answered reply delivered %s, shows "%s" under that request only, and not "%s"', async (delivered, shown, absent) => {
+    const panel = await renderPanel(hostAnswering({ kind: 'answered', delivered }).invoke)
+
+    await sendAnswer(panel, 'r-2', 'Use 5432')
+
+    const texts = panel.texts()
+    expect(rowsOf(texts, 'Which port?')).toContain(shown)
+    expect(texts.filter((text) => text === shown)).toHaveLength(1)
+    expect(texts).not.toContain(absent)
+    expect(panel.styleOf(shown)).toEqual({ color: '#fff' })
+    await panel.unmount()
+  })
+
+  it('says neither message on a refused reply', async () => {
+    const panel = await renderPanel(hostAnswering({ kind: 'refused', reason: 'invalid-answer' }).invoke)
+
+    await sendAnswer(panel, 'r-1', 'Use Postgres')
+
+    expect(panel.texts()).not.toContain('Answer sent.')
+    expect(panel.texts()).not.toContain('Answer saved. The agent was not woken.')
+    await panel.unmount()
+  })
+
+  it('removes the last message while the next send waits for its reply', async () => {
+    let answerCalls = 0
+    const invoke = async (method: string) => {
+      if (method === 'get-snapshot') return snapshotReply({ steps: [], queue })
+      answerCalls += 1
+      return answerCalls === 1 ? { kind: 'refused', reason: 'cannot-write' } : new Promise<never>(() => {})
+    }
+    const panel = await renderPanel(invoke)
+    await sendAnswer(panel, 'r-1', 'Use Postgres')
+    expect(panel.texts()).toContain('The answer could not be saved. Try again later.')
+
+    await panel.pressId('send-r-1')
+
+    expect(panel.texts()).not.toContain('The answer could not be saved. Try again later.')
+    await panel.unmount()
+  })
+
+  it.each([
+    ['still pending', new Promise<never>(() => {})],
+    ['answered', { kind: 'answered', delivered: true }],
+  ])('does not call the daemon again when Send is pressed while the first send is %s', async (_state, reply) => {
+    const { calls, invoke } = hostAnswering(reply)
+    const panel = await renderPanel(invoke)
+    await sendAnswer(panel, 'r-1', 'Use Postgres')
+
+    await panel.pressId('send-r-1')
+
+    expect(calls.filter(({ method }) => method === 'answer-request')).toHaveLength(1)
+    await panel.unmount()
+  })
+
+  it('calls the daemon once for two presses on Send in the same tick', async () => {
+    const { calls, invoke } = hostAnswering(new Promise<never>(() => {}))
+    const panel = await renderPanel(invoke)
+    await panel.changeText('answer-r-1', 'Use Postgres')
+
+    await panel.pressIdTwice('send-r-1')
+
+    expect(calls.filter(({ method }) => method === 'answer-request')).toHaveLength(1)
+    await panel.unmount()
+  })
+
+  it.each([
+    ['Which database?', 'Answer to Which database?'],
+    ['‮evil\u0007', 'Answer to evil'],
+  ])('names the field of the request %j "%s" and gives Send the button role', async (text, label) => {
+    const panel = await renderPanel(hostAnswering({ kind: 'answered', delivered: true }, () => [queued('r-1', text)]).invoke)
+
+    expect(panel.propsOf('answer-r-1').accessibilityLabel).toBe(label)
+    expect(panel.propsOf('send-r-1').accessibilityRole).toBe('button')
+    await panel.unmount()
+  })
+
+  it('forgets the drafts, the replies and the sends when the workspace changes', async () => {
+    const { calls, invoke } = hostAnswering({ kind: 'answered', delivered: true })
+    const panel = await renderPanel(invoke, { workspaceId: 'w1' })
+    await panel.changeText('answer-r-2', 'Use 5432')
+    await sendAnswer(panel, 'r-1', 'Use Postgres')
+
+    await panel.update('w2')
+
+    expect(panel.valueOf('answer-r-1')).toBe('')
+    expect(panel.valueOf('answer-r-2')).toBe('')
+    expect(panel.texts()).not.toContain('Answer sent.')
+    await sendAnswer(panel, 'r-1', 'Use Postgres')
+    expect(calls.filter(({ method }) => method === 'answer-request')).toHaveLength(2)
+    await panel.unmount()
+  })
+
+  it('says the request was already answered on an already-answered refusal', async () => {
+    const panel = await renderPanel(hostAnswering({ kind: 'refused', reason: 'already-answered' }).invoke)
+
+    await sendAnswer(panel, 'r-1', 'Use Postgres')
+
+    expect(rowsOf(panel.texts(), 'Which database?')).toContain('This request has already been answered.')
+    await panel.unmount()
+  })
+
+  describe('with options', () => {
+    const withOptions = { ...queued('r-1', 'Which database?'), options: ['Option A', 'Option B'] }
+    const answers = (calls: { method: string; input: unknown }[]) =>
+      calls.filter(({ method }) => method === 'answer-request').map(({ input }) => (input as { answer: string }).answer)
+
+    it('offers each option of its request and none to a request without options', async () => {
+      const panel = await renderPanel(hostAnswering({ kind: 'answered', delivered: true }, () => [withOptions, queued('r-2', 'Which port?')]).invoke)
+
+      const texts = panel.texts()
+      expect(rowsOf(texts, 'Which database?')).toEqual(expect.arrayContaining(['Option A', 'Option B']))
+      expect(rowsOf(texts, 'Which port?')).not.toContain('Option A')
+      await panel.unmount()
+    })
+
+    it('fills the answer field when an option is chosen, and sends it exactly as offered', async () => {
+      const { calls, invoke } = hostAnswering({ kind: 'answered', delivered: true }, () => [withOptions])
+      const panel = await renderPanel(invoke)
+
+      await panel.press('Option B')
+      expect(panel.valueOf('answer-r-1')).toBe('Option B')
+      await panel.pressId('send-r-1')
+
+      expect(answers(calls)).toEqual(['Option B'])
+      await panel.unmount()
+    })
+
+    it('shows an option without its control and bidi characters but sends the raw option', async () => {
+      const hostile = '‮evil\u0007'
+      const { calls, invoke } = hostAnswering({ kind: 'answered', delivered: true }, () => [{ ...withOptions, options: [hostile] }])
+      const panel = await renderPanel(invoke)
+
+      expect(rowsOf(panel.texts(), 'Which database?')).toContain('evil')
+      expect(panel.texts()).not.toContain(hostile)
+      await panel.press('evil')
+      await panel.pressId('send-r-1')
+
+      expect(answers(calls)).toEqual([hostile])
+      await panel.unmount()
+    })
+
+    it('sends only the typed answer when it replaces a chosen option', async () => {
+      const { calls, invoke } = hostAnswering({ kind: 'answered', delivered: true }, () => [withOptions])
+      const panel = await renderPanel(invoke)
+
+      await panel.press('Option A')
+      await panel.changeText('answer-r-1', 'Use Postgres')
+      await panel.pressId('send-r-1')
+
+      expect(answers(calls)).toEqual(['Use Postgres'])
+      await panel.unmount()
+    })
+  })
+
+  describe('across polls', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('keeps a typed draft with its own request when the queue order changes between polls', async () => {
+      let flipped = false
+      const panel = await renderPanel(hostAnswering({ kind: 'answered', delivered: true }, () => (flipped ? [...queue].reverse() : queue)).invoke)
+      await panel.changeText('answer-r-1', 'Use Postgres')
+
+      flipped = true
+      await settle(2_000)
+
+      expect(panel.valueOf('answer-r-1')).toBe('Use Postgres')
+      expect(panel.valueOf('answer-r-2')).toBe('')
+      await panel.unmount()
+    })
+
+    // The host serves the queue, or fails the snapshot call with `outage` while `down` is set; answer calls go to `answer`.
+    const hostWithOutage = (outage: () => unknown, answer: () => unknown = () => ({ kind: 'answered', delivered: true })) => {
+      const state = { down: false, answerCalls: 0 }
+      const invoke = async (method: string) => {
+        if (method === 'answer-request') {
+          state.answerCalls += 1
+          return answer()
+        }
+        return state.down ? outage() : snapshotReply({ steps: [], queue })
+      }
+      return { state, invoke }
+    }
+
+    it.each([
+      ['gets no answer', () => Promise.reject(new Error('down'))],
+      ['is refused', () => ({ kind: 'refused', reason: 'unknown-worktree' })],
+    ])('keeps a typed draft through a poll that %s', async (_outcome, outage) => {
+      const { state, invoke } = hostWithOutage(outage)
+      const panel = await renderPanel(invoke)
+      await panel.changeText('answer-r-1', 'Use Postgres')
+
+      state.down = true
+      await settle(2_000)
+      expect(panel.texts()).toHaveLength(1)
+      state.down = false
+      await settle(2_000)
+
+      expect(panel.valueOf('answer-r-1')).toBe('Use Postgres')
+      await panel.unmount()
+    })
+
+    it('keeps a waiting send through a failed poll: Send stays blocked', async () => {
+      const { state, invoke } = hostWithOutage(() => Promise.reject(new Error('down')), () => new Promise<never>(() => {}))
+      const panel = await renderPanel(invoke)
+      await sendAnswer(panel, 'r-1', 'Use Postgres')
+
+      state.down = true
+      await settle(2_000)
+      state.down = false
+      await settle(2_000)
+      await panel.pressId('send-r-1')
+
+      expect(state.answerCalls).toBe(1)
+      await panel.unmount()
+    })
+
+    it('shows a reply that came back during a failed poll once the queue is back, and blocks a second send', async () => {
+      let release!: (reply: unknown) => void
+      const { state, invoke } = hostWithOutage(
+        () => Promise.reject(new Error('down')),
+        () => new Promise((resolve) => (release = resolve)),
+      )
+      const panel = await renderPanel(invoke)
+      await sendAnswer(panel, 'r-1', 'Use Postgres')
+
+      state.down = true
+      await settle(2_000)
+      await act(async () => {
+        release({ kind: 'answered', delivered: false })
+      })
+      state.down = false
+      await settle(2_000)
+      await panel.pressId('send-r-1')
+
+      expect(rowsOf(panel.texts(), 'Which database?')).toContain('Answer saved. The agent was not woken.')
+      expect(state.answerCalls).toBe(1)
+      await panel.unmount()
+    })
+
+    // The host serves the queue until `answered` is set, then the queue without r-1, as after its answer is written.
+    const hostAnsweringThenDropping = (reply: unknown, rows = queue) => {
+      const state = { answered: false }
+      const { calls, invoke } = hostAnswering(reply, () => (state.answered ? rows.slice(1) : rows))
+      return { state, calls, invoke }
+    }
+
+    const answerAndLeave = async (reply: unknown, rows = queue) => {
+      const { state, invoke } = hostAnsweringThenDropping(reply, rows)
+      const panel = await renderPanel(invoke)
+      await sendAnswer(panel, 'r-1', 'Use Postgres')
+      state.answered = true
+      await settle(2_000)
+      return panel
+    }
+
+    it.each([
+      [true, 'Answer sent.'],
+      [false, 'Answer saved. The agent was not woken.'],
+    ])('keeps the reply delivered %s on screen, after the rows, once its request leaves the queue', async (delivered, shown) => {
+      const panel = await answerAndLeave({ kind: 'answered', delivered })
+
+      const texts = panel.texts()
+      expect(texts.slice(0, texts.indexOf('#42'))).toEqual([
+        'To decide',
+        'Request: Which port?',
+        'Type: question',
+        'Step: s4',
+        'Blocking',
+        'Send',
+        'Last answer to: Which database?',
+        shown,
+      ])
+      expect(panel.styleOf('Last answer to: Which database?')).toEqual({ color: '#fff' })
+      expect(panel.styleOf(shown)).toEqual({ color: '#fff' })
+      await panel.unmount()
+    })
+
+    it('names the request of the last answer as safe plain text', async () => {
+      const panel = await answerAndLeave({ kind: 'answered', delivered: true }, [queued('r-1', '‮evil\u0007'), queue[1]!])
+
+      expect(panel.texts()).toContain('Last answer to: evil')
+      await panel.unmount()
+    })
+
+    it('drops the last answer at the next send', async () => {
+      const panel = await answerAndLeave({ kind: 'answered', delivered: true })
+
+      await sendAnswer(panel, 'r-2', 'Use 5432')
+
+      expect(panel.texts().some((text) => text.startsWith('Last answer to:'))).toBe(false)
+      await panel.unmount()
+    })
+
+    it('keeps no last answer for a refused reply once its request leaves the queue', async () => {
+      const panel = await answerAndLeave({ kind: 'refused', reason: 'already-answered' })
+
+      expect(panel.texts().some((text) => text.startsWith('Last answer to:'))).toBe(false)
+      expect(panel.texts()).not.toContain('This request has already been answered.')
+      await panel.unmount()
+    })
+
+    it('drops the last answer when the workspace changes', async () => {
+      const panel = await answerAndLeave({ kind: 'answered', delivered: true })
+
+      await panel.update('w2')
+
+      expect(panel.texts().some((text) => text.startsWith('Last answer to:'))).toBe(false)
       await panel.unmount()
     })
   })
