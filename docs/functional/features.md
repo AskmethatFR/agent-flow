@@ -42,6 +42,7 @@ answers:
   - "How does a human answer a request from the panel, and what does the panel say once it is sent?"
   - "What does the panel's To decide section show for each pending request, and when does it read Nothing to decide?"
   - "When is a proposed step listed to decide, and what does its item offer?"
+  - "Which steps does the plan rail mark Proposed?"
 decided_in:
   - "#21"
   - "#41"
@@ -60,6 +61,9 @@ decided_in:
   - "#176"
   - "#175"
   - "#177"
+  - "#216"
+  - "#217"
+  - "#218"
 ---
 
 # Feature catalog
@@ -337,10 +341,11 @@ lists it in the To decide queue on every poll, and nothing is written to
 | A proposed step whose title is in the operator's standard steps file (`~/.config/agent-flow/standard-steps.json`, `{"titles": [...]}`) | Nothing listed for it. | The team's standard process steps count as planned. |
 | No standard steps file | Every proposed step is listed, no error. | A missing file hides nothing. |
 | The standard steps file cannot be read, is over 1 MiB, or is not `{"titles": [strings]}` | Every proposed step is listed; one error on `standard-steps.json`. | A broken file never hides a step. |
+| A step whose origin is `proposed`, on the plan rail (#218) | Its row carries the mark "Proposed", next to "Current" when it is the current step; a planned step carries no mark. | The reviewer sees on the plan itself which steps the agent added. |
 
 Not yet: an answer does not clear an item (`drift-approval`).
 
-Acceptance: `proposed-step-drift` S1-S3, S5 (`features/phase-5/proposed-step-drift.feature`);
+Acceptance: `proposed-step-drift` S1-S5 (`features/phase-5/proposed-step-drift.feature`);
 the technical decision is in [[drift-items]].
 
 ### Capability: the step detail lists the decisions of the selected step

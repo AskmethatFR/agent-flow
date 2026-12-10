@@ -169,6 +169,8 @@ There is no S10: the `slice.yml:30` relabel is folded into S6. Sec = security re
 
 Shared files land in this order: **S1, S3, S4, S5, S11, S22** (`snapshot.ts`: S1, S4, S22; `snapshot-rpc`, `queue-list`, `plan-rail`: S1, S5, S11, S22; `cucumber.js` and `child-process-double.ts`: S11 only). Edits to `git-changes.ts`: **S11, S12, S16, S17, S18**; to `scope-record.ts`: **S11, S14, S15, S17**. Order differs from the epic's: story 3 first (walking skeleton, no new I/O), S8 after S9 (R-F; the host must see the invoker before it records it), S8 before S11 (the record supplies the recorded base and target ref), panel changes ride inside each detector slice (the core type equals the wire schema, [[queue-core]]), E2E last.
 
+Already landed ahead of their slices: S4's reader rule (the requests reader refuses a `drift:` id) landed in #216, and `wakeOf` refuses one too since the US1 fix round; the R-C daemon read of the operator's `standard-steps.json` landed in #217. The `drift-approval/S4` lane therefore only activates its scenario (removes `@wip` and binds it).
+
 ### Lanes
 
 | Lane | Slices | Starts | Files touched | Waits for |

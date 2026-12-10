@@ -11,9 +11,13 @@ import { requestsContract } from '../contracts/requests'
 import { responsesContract } from '../contracts/responses'
 import { verifiedFactsContract } from '../contracts/verified-facts'
 import { DRIFT_ID_PREFIX, driftOf } from '../drift/drift'
+import { standardTitlesOf } from '../drift/standard-steps'
+import { unavailableError, unavailableErrors } from './agent-flow-file'
+import type { AgentFlowFile, FileUnavailable } from './agent-flow-file'
 import { readCiStatus } from './ci-status'
 import type { CiState } from './ci-status'
 import { readFactLine } from './fact-line'
+import type { QueuedRequest } from './queued-request'
 import { mutationLabelOf, readMutationReport } from './mutation-report'
 import type { ParsedMutationReport } from './mutation-report'
 import { readTestReport } from './test-report'
@@ -26,11 +30,7 @@ export const MAX_REPORTS_PER_BUILD = 200
 export const MAX_UNATTACHED_FACTS = 50
 export const MAX_QUEUED_REQUESTS = 50
 
-export type FileUnavailable = {
-  readonly unavailable: 'missing' | 'unreadable' | 'too-large'
-}
-
-export type AgentFlowFile = string | FileUnavailable
+export type { AgentFlowFile, FileUnavailable }
 
 export type AgentStatusUnavailable = { readonly unavailable: 'host-error' }
 
@@ -64,9 +64,6 @@ export type FactEntries = {
   readonly unattached: readonly string[]
   readonly errors: readonly ContractError[]
 }
-
-const unavailableErrors = (file: string, { unavailable }: FileUnavailable): ContractError[] =>
-  unavailable === 'missing' ? [] : [unavailableError(file, unavailable)]
 
 const recordFile = 'verified-facts-record'
 
@@ -110,18 +107,7 @@ export const factEntriesOf = (file: AgentFlowFile, record: AgentFlowFile): FactE
   return { entries, unattached, errors: [...errors, ...recordErrors, ...capErrors(verifiedFactsContract.file, unconfirmed)] }
 }
 
-export type QueuedRequest = {
-  readonly id: string
-  readonly step: string
-  readonly role: string
-  readonly type: string
-  readonly text: string
-  readonly options: readonly string[]
-  readonly blocking: boolean
-  readonly waitingTime: TimeSpent | null
-  // request: a line of requests.jsonl; detected: a drift item core computed, never written.
-  readonly origin: 'request' | 'detected'
-}
+export type { QueuedRequest }
 
 export type Queue = {
   readonly queue: readonly QueuedRequest[]
@@ -328,19 +314,6 @@ const currentAgentOf = (
   step === null || agentStatus === undefined
     ? null
     : { role: step.role, state: displayStateOf(agentStatus) }
-
-const unavailableMessages: Record<FileUnavailable['unavailable'], string> = {
-  missing: 'is missing',
-  unreadable: 'cannot be read',
-  'too-large': `exceeds ${MAX_TEXT_LENGTH} characters`,
-}
-
-const unavailableError = (file: string, code: FileUnavailable['unavailable']): ContractError => ({
-  file,
-  location: null,
-  field: null,
-  message: unavailableMessages[code],
-})
 
 const agentStateMessages: Record<AgentStatusUnavailable['unavailable'], string> = {
   'host-error': 'cannot be read from the host',
@@ -589,42 +562,6 @@ const readCi = (text: string | undefined): ReadCi => {
   return result.accepted
     ? { ci: { origin: 'verified', ...result.status }, errors: [] }
     : { ci: null, errors: [{ file: ciStatusFile, location: null, field: null, message: result.message }] }
-}
-
-const standardStepsFile = 'standard-steps.json'
-
-type StandardTitles = {
-  readonly titles: ReadonlySet<string>
-  readonly errors: readonly ContractError[]
-}
-
-// Text that is not JSON, and JSON null, throw: no titles.
-const titlesIn = (text: string): unknown => {
-  try {
-    return (JSON.parse(text) as { readonly titles?: unknown }).titles
-  } catch {}
-}
-
-const isTitleList = (titles: unknown): titles is readonly string[] =>
-  Array.isArray(titles) && titles.every((title) => typeof title === 'string')
-
-const invalidStandardSteps: StandardTitles = {
-  titles: new Set(),
-  errors: [
-    {
-      file: standardStepsFile,
-      location: null,
-      field: null,
-      message: 'must be a JSON object whose titles are an array of strings',
-    },
-  ],
-}
-
-// No titles means every proposed step is listed: a false positive, never a hidden step.
-const standardTitlesOf = (file: AgentFlowFile): StandardTitles => {
-  if (typeof file !== 'string') return { titles: new Set(), errors: unavailableErrors(standardStepsFile, file) }
-  const titles = titlesIn(file)
-  return isTitleList(titles) ? { titles: new Set(titles), errors: [] } : invalidStandardSteps
 }
 
 export const buildSnapshot = (

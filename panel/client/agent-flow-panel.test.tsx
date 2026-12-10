@@ -897,9 +897,9 @@ describe('AgentFlowPanel to decide queue', () => {
   })
 
   // Security round F3: an unreadable flag shows its notice even when the queue lists items (the true row moved below).
-  it.each([false])('lists the requests and says neither message when the requests are readable (unreadable flag %s)', async (requestsUnreadable) => {
+  it('lists the requests and says neither message when the requests are readable', async () => {
     const panel = await renderPanel(async () =>
-      snapshotReply({ steps: [], queue: [queued('r-1', 'Which table?', waiting)], requestsUnreadable }),
+      snapshotReply({ steps: [], queue: [queued('r-1', 'Which table?', waiting)], requestsUnreadable: false }),
     )
 
     expect(panel.texts()).toContain('Request: Which table?')

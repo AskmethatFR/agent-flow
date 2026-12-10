@@ -64,6 +64,23 @@ describe('driftOf', () => {
     expect(driftOf(steps).items.map((item) => item.step)).toEqual([id])
   })
 
+  // 5000 steps: 1250 done parents, each with its rework, a rework-looking step with no parent, and a plain proposal.
+  it('lists only the plain proposals and the look-alikes of a 5000-step plan', () => {
+    const steps = Array.from({ length: 1250 }, (_, index) => {
+      const parent = { ...step(`p${index}`, 'planned', `Part ${index}`), status: 'done' as const }
+      return [
+        parent,
+        step(`p${index}.rework-1`, 'proposed', `Part ${index} (rework 1)`),
+        step(`q${index}.rework-1`, 'proposed', `Part ${index} (rework 1)`),
+        step(`n${index}`, 'proposed'),
+      ]
+    }).flat()
+    expect(steps).toHaveLength(5000)
+    expect(driftOf(steps).items.map((item) => item.step)).toEqual(
+      Array.from({ length: 1250 }, (_, index) => [`q${index}.rework-1`, `n${index}`]).flat(),
+    )
+  })
+
   it("lists no proposed step whose title is one of the host's standard step titles, matched exactly", () => {
     const steps = [step('8', 'proposed', 'Documentation capture'), step('9', 'proposed', 'documentation capture')]
     expect(driftOf(steps, new Set(['Documentation capture']))).toEqual({
@@ -74,10 +91,6 @@ describe('driftOf', () => {
 
   it('lists nothing for a plan with no proposed step', () => {
     expect(driftOf([step('s1', 'planned')])).toEqual({ items: [], errors: [] })
-  })
-
-  it('caps the subject at 1024 bytes', () => {
-    expect(MAX_SUBJECT_BYTES).toBe(1024)
   })
 
   it.each([

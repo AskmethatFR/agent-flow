@@ -1,4 +1,5 @@
 import { isRequestIdTaken } from '../contracts/requests'
+import { DRIFT_ID_PREFIX } from '../drift/drift'
 
 export type Wake = {
   readonly text: string
@@ -28,8 +29,9 @@ const isDotsOnly = (id: string): boolean => /^\.+$/.test(id)
 
 // A fixed, content-free wake: the id is inserted only when it is on a schema-valid request line, and the
 // answer never travels in it (docs/technical/paseo/messaging.md, "How a blocked agent waits").
+// A drift: id is a computed drift item's (Q4): answering its Detected row wakes no agent.
 export const wakeOf = (requestsText: string, id: string, agent: WakeRecipient): Wake | null =>
-  !isDotsOnly(id) && isRequestIdTaken(requestsText, id) && !cannotBeWoken(agent)
+  !isDotsOnly(id) && !id.startsWith(DRIFT_ID_PREFIX) && isRequestIdTaken(requestsText, id) && !cannotBeWoken(agent)
     ? {
         text: `agent-flow: a response to request ${id} is available; read it from responses.jsonl`,
         options: { activeTurnBehavior: 'steer', messageId: id },

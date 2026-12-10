@@ -1,7 +1,7 @@
 import { capErrors } from '../contracts/contract-error'
 import type { ContractError } from '../contracts/contract-error'
 import type { PlanStep } from '../contracts/plan'
-import type { QueuedRequest } from '../snapshot/snapshot'
+import type { QueuedRequest } from '../snapshot/queued-request'
 import { digestOf } from './digest'
 import { proposedStepsOf } from './proposed-steps'
 
@@ -12,7 +12,7 @@ export const MAX_SUBJECT_BYTES = 1024
 // Reserved for computed items: the requests reader refuses an agent request whose id starts with it (Q4).
 export const DRIFT_ID_PREFIX = 'drift:'
 
-export type Drift ={ readonly items: readonly QueuedRequest[]; readonly errors: readonly ContractError[] }
+export type Drift = { readonly items: readonly QueuedRequest[]; readonly errors: readonly ContractError[] }
 
 const planFile = 'plan.json'
 

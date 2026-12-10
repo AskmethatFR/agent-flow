@@ -16,11 +16,12 @@ answers:
 decided_in:
   - "#216"
   - "#217"
+  - "#218"
 ---
 
 # Drift items: computed in core on every snapshot build, never written
 
-> **One-liner**: `driftOf(plan.steps)` (`core/src/drift/drift.ts`) turns each `proposed` plan step into an `added_step` item, `origin: 'detected'`, options Approve and Reject, on every `buildSnapshot`; the items follow the pending requests inside the same cap of 50 and are never written anywhere. Every subject handed to `digestOf` is capped at 1024 UTF-8 bytes.
+> **One-liner**: `driftOf(plan.steps, standardTitles)` (`core/src/drift/drift.ts`) turns each `proposed` plan step that is neither a rework nor titled as one of the operator's standard steps into an `added_step` item, `origin: 'detected'`, options Approve and Reject, on every `buildSnapshot`; the items follow the pending requests inside the same cap of 50 and are never written anywhere. Every subject handed to `digestOf` is capped at 1024 UTF-8 bytes.
 > **Links**: [[drift-detection]] (section 1 rules 1 and 3c, section 4 row S1, sections 5, 6, 8: Q4, R-C), [[drift-digest]] (the id suffix), [[queue-core]] (order, cap), [[queue-snapshot]], [[snapshot-rpc]] (the wire).
 
 ## Context
@@ -51,13 +52,13 @@ Phase 5 lists drift for a human decision. Q4 ruled that drift is not a new reque
 Implemented in #217 (`proposed-step-drift/S5`), as ruled by the user:
 
 - **One operator config file per host**, `$XDG_CONFIG_HOME/agent-flow/standard-steps.json` (default `~/.config/agent-flow/standard-steps.json`; an unset, empty or relative `XDG_CONFIG_HOME` falls back to it, as the XDG spec says), holding `{ "titles": ["Documentation capture", "Functional documentation capture"] }`.
-- **Read by the daemon only** (`readStandardSteps` in `daemon/src/snapshot/read-agent-flow-file.ts`), on every poll, with the confined reader's rules: the config home resolved to its real path, then no link at `agent-flow/` or the file, a regular file, at most `MAX_TEXT_LENGTH` bytes. An `agent-flow/` folder that is, or lies inside, the real worktree being snapshotted is not the operator's: the file counts as unreadable (no titles, one error), whatever `XDG_CONFIG_HOME` or a link points at. The daemon hands the text to core as `SnapshotFiles.standardSteps`, as it does `ci-status`; `buildSnapshot` checks its shape and passes the titles to `driftOf(steps, standardTitles)`. Core matches the exact title.
+- **Read by the daemon only** (`readStandardSteps` in `daemon/src/snapshot/read-agent-flow-file.ts`), on every poll, with the confined reader's rules: the config home resolved to its real path, then no link at `agent-flow/` or the file, a regular file, at most `MAX_TEXT_LENGTH` bytes. An `agent-flow/` folder that is, or lies inside, the real worktree being snapshotted is not the operator's: the file counts as unreadable (no titles, one error), whatever `XDG_CONFIG_HOME` or a link points at. The daemon hands the text to core as `SnapshotFiles.standardSteps`, as it does `ci-status`; `buildSnapshot` calls `standardTitlesOf` (`core/src/drift/standard-steps.ts`), which checks its shape, and passes the titles to `driftOf(steps, standardTitles)`. Core matches the exact title.
 - **Not agent-writable by design**: outside every worktree, written by no hook or capture command, and not under the per-worktree host state the capture commands write (`~/.local/state/agent-flow/worktrees/<sha>`). Agents run as the same OS user (Q1), so this keeps an honest agent away; it does not stop a hostile one.
 - **Missing file**: no titles, no error. **Unreadable, too large, or not `{"titles": [strings]}`**: no titles plus one `standard-steps.json` error. Every proposed step is then listed: a false positive, never a hidden step.
 
 ### Rework steps (`proposed-step-drift/S3`)
 
-A step the step lifecycle created by restarting a done step is not listed: its id is `<parent id>.rework-<n>` (`n` from 1 to 9 digits, no leading zero, the lifecycle's `reworkPattern`), its title `<parent title> (rework <n>)` and its role the parent's, the parent being a `done` step of the same plan (`reworkOf` and `startStep` in `core/src/lifecycle/step-lifecycle.ts`). A proposed step that only looks like one is listed.
+A step the step lifecycle created by restarting a done step is not listed: its id is `<parent id>.rework-<n>` (`n` from 1 to 9 digits, no leading zero, the lifecycle's `reworkPattern`), its title `<parent title> (rework <n>)` and its role the parent's, the parent being a `done` step of the same plan (`reworkOf` and `startStep` in `core/src/lifecycle/step-lifecycle.ts`). The detector reads the number and the title through the lifecycle's own `reworkNumberOf`, and finds the parent in a map of the plan's steps by id, so a plan of n steps costs O(n). A proposed step that only looks like one is listed. Answering a Detected row wakes no agent: `wakeOf` refuses every `drift:` id.
 
 ### Considered and rejected
 
