@@ -4,8 +4,8 @@ import type { FailedTest } from '../snapshot/test-report'
 export type Failure = { readonly test: string; readonly fingerprint: string }
 
 // verified-fact:2 (slice S21): each failed test becomes its id `<file> > <name>` and the fingerprint
-// of its message, never the message. The capture supplies both functions, core holds no path or
-// hash: fingerprintOf is its hash (core has no SHA-256 yet, design S0), relativeFileOf turns the
+// of its message, never the message. The capture supplies both functions: fingerprintOf is core's
+// digestOf (sha256/128), relativeFileOf turns the
 // suite file into a path relative to the worktree, or undefined for a file outside it (Security F1:
 // no machine path is stored). An id past MAX_TEST_ID_LENGTH is dropped, not cut: a cut could merge
 // two tests into one key and raise a false loop, a drop only misses one. Past MAX_FAILURES, the

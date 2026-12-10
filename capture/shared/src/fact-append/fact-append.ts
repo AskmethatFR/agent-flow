@@ -1,9 +1,8 @@
-import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { checkContractFile } from '@agent-flow/core/contracts'
 import type { ValidationResult } from '@agent-flow/core/contracts'
-import { failuresOf } from '@agent-flow/core/drift'
+import { digestOf, failuresOf } from '@agent-flow/core/drift'
 import type { Failure } from '@agent-flow/core/drift'
 import { ROLE_IDS, factStepOf } from '@agent-flow/core/lifecycle'
 import { readMutationReport, readTestReport } from '@agent-flow/core/snapshot'
@@ -48,10 +47,6 @@ type Counts =
 
 type Parsed = { readonly accepted: true; readonly counts: Counts } | { readonly accepted: false; readonly message: string }
 
-// verified-fact:2: the fingerprint of a failure message is the first 128 bits of its SHA-256, in hex.
-// shortcut: hashed here with node:crypto because core has no SHA-256 yet; move to core's digest once S0 lands.
-const fingerprintOf = (message: string): string => createHash('sha256').update(message).digest('hex').slice(0, 32)
-
 // Security F1 on #235 (CWE-200): vitest names a suite by its absolute path, which holds the user's
 // home. The id keeps the path relative to the worktree, resolved from it as a relative name is; a
 // file outside the worktree, or the worktree itself, gives no id and its failure is dropped.
@@ -68,7 +63,8 @@ const testCountsOf =
     const parsed = readTestReport(text)
     if (!parsed.accepted) return parsed
     const { source, passed, total, failedSuites } = parsed.report
-    const failures = failuresOf(parsed.failedTests, fingerprintOf, relativeFileOf(realWorktree))
+    // verified-fact:2: a fingerprint is core's digest, the first 128 bits of the message's SHA-256 in hex.
+    const failures = failuresOf(parsed.failedTests, digestOf, relativeFileOf(realWorktree))
     return source === tool
       ? { accepted: true, counts: { passed, total, failedSuites, ...failures } }
       : { accepted: false, message: `is not a ${tool} JSON report` }

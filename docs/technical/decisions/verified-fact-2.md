@@ -37,7 +37,7 @@ The Phase 5 loop detector counts the same test failing with the same message acr
 | Empty | a run with no kept failure writes no `failures` field, so green lines keep the verified-fact:1 shape |
 | Past a bound | the writer drops a failed test whose id is over 512 characters (never cuts it: a cut id could merge two tests into one key and raise a false loop) and keeps the first 20 of the rest, in report order. The validator refuses a line past either bound |
 | Malformed report entries | a suite, assertion, name or message of another shape is skipped; the report's counts are still written |
-| Where | `core/src/snapshot/test-report.ts` lists the failed tests (in memory only); `core/src/drift/failure.ts` builds the id and applies the bounds and the fingerprint; the capture adapter (`fact-append.ts`) supplies the SHA-256 (`node:crypto`, core has no hash yet, slice S0) and the relative path (`node:path`, core holds no path API). The validator is `core/src/contracts/verified-facts.ts` |
+| Where | `core/src/snapshot/test-report.ts` lists the failed tests (in memory only); `core/src/drift/failure.ts` builds the id and applies the bounds and the fingerprint; the capture adapter (`fact-append.ts`) passes core's `digestOf` (`core/src/drift/digest.ts`, slice S0) as the fingerprint function and supplies the relative path (`node:path`, core holds no path API). The validator is `core/src/contracts/verified-facts.ts` |
 
 The fingerprint hashes the raw message. Normalisation (paths, times, durations, ANSI codes) is slice S24: once it lands, the same message gives a different fingerprint than before it, so a streak spanning that change resets. That costs a missed loop, never a false one.
 
@@ -50,7 +50,7 @@ The fingerprint hashes the raw message. Normalisation (paths, times, durations, 
 | A `version` field on every line | Rejected | A second contract addition for no reader need; presence of `failures` marks version 2 |
 | `failures: []` on every green test line | Rejected | Changes every existing line shape for no information: absence already means no failure (ruling Q3, absence resets) |
 | Cut a long test id | Rejected | Two tests could share one key and raise a false loop |
-| Hash in core | Deferred | Core may not use `node:crypto`; the pure SHA-256 is slice S0, and the 32-hex form lets a test cross-check both |
+| Hash in core | Chosen, once S0 landed | Core may not use `node:crypto`; S0's pure `digestOf` gives the same 32 hex digits, and the capture tests cross-check it against `node:crypto` |
 
 ## Consequences
 
