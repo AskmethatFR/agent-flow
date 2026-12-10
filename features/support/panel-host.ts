@@ -27,6 +27,8 @@ export type PanelWorld = {
   answerUnreachable?: boolean
   // The daemon records the answer and never replies, so the panel's send stays pending.
   answerPending?: boolean
+  // The snapshot call fails as an unreachable server would.
+  snapshotUnreachable?: boolean
 }
 
 const workspaceId = 'w1'
@@ -118,7 +120,10 @@ const hostInvoke = (world: PanelWorld) => {
     }),
   }
   handlers.set(answerRequestRpc.name, answerDaemon(world))
-  return async (method: string, input: unknown) => handlers.get(method)!(input, { paseo: { workspaces, agents } })
+  return async (method: string, input: unknown) => {
+    if (method === getSnapshotRpc.name && world.snapshotUnreachable) throw new Error('the server did not answer')
+    return handlers.get(method)!(input, { paseo: { workspaces, agents } })
+  }
 }
 
 type Invoke = (method: string, input: unknown) => Promise<unknown>

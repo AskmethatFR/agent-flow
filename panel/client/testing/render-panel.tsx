@@ -56,6 +56,9 @@ export type RenderedPanel = {
   changeText(testID: string, text: string): Promise<void>
   valueOf(testID: string): string
   pressId(testID: string): Promise<void>
+  // Two presses in one act, both through the props of one render, as two taps in the same tick.
+  pressIdTwice(testID: string): Promise<void>
+  propsOf(testID: string): Record<string, unknown>
   update(workspaceId: string): Promise<void>
   unmount(): Promise<void>
 }
@@ -112,6 +115,15 @@ export const renderPanel = async (
         ;(pressable.props.onPress as () => void)()
       })
     },
+    pressIdTwice: async (testID) => {
+      const onPress = renderer.root.find((node) => (node.type as string) === 'Pressable' && node.props.testID === testID).props
+        .onPress as () => void
+      await act(async () => {
+        onPress()
+        onPress()
+      })
+    },
+    propsOf: (testID) => renderer.root.find((node) => node.props.testID === testID && typeof node.type === 'string').props,
     update: async (workspaceId) => {
       await act(async () => {
         renderer.update(element(workspaceId))

@@ -104,6 +104,35 @@ Then(
   },
 )
 
+// S27: one snapshot call fails, then the next one succeeds.
+When('one poll gets no answer from the server and the next poll does', async function (this: QueueWorld): Promise<void> {
+  this.snapshotUnreachable = true
+  await act(async () => {
+    mock.timers.tick(2_000)
+  })
+  this.snapshotUnreachable = false
+  await act(async () => {
+    mock.timers.tick(2_000)
+  })
+  this.texts = this.panel.texts()
+})
+
+Given('the daemon replies answered and delivered', function (this: QueueWorld): void {
+  this.answerReply = { kind: 'answered', delivered: true }
+})
+
+Given('I have sent the answer {string} to {string}', async function (this: QueueWorld, answer: string, id: string): Promise<void> {
+  await this.panel.changeText(`answer-${id}`, answer)
+  await this.panel.pressId(`send-${id}`)
+})
+
+Then(
+  'the To decide section ends with {string} then {string}',
+  function (this: QueueWorld, first: string, second: string): void {
+    assert.deepEqual(queueTexts(this).slice(-2), [first, second], JSON.stringify(this.texts))
+  },
+)
+
 Then('the answer field of {string} still shows {string}', function (this: QueueWorld, id: string, text: string): void {
   assert.equal(this.panel.valueOf(`answer-${id}`), text)
 })

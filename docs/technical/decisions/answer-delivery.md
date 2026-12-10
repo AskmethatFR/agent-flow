@@ -3,7 +3,7 @@ id: "answer-delivery"
 type: "technical"
 owner: "architect"
 status: "current"
-updated: "2026-12-08"
+updated: "2026-12-10"
 relations:
   depends-on: ["request-scope-contracts", "snapshot-rpc", "queue-core"]
   related: ["paseo-messaging", "paseo-agent-state", "host-adapter-boundary", "request-capture"]
@@ -55,12 +55,13 @@ A blocked agent writes its request and ends its turn ([[request-capture]]). The 
 - **User rulings**: an id outside the schema pattern is refused whole (`invalid-answer`); a valid id with no valid request line is saved with no wake; there is no RPC in #177 (it lands with #179); duplicate answers are saved without refusal (#179 owns that); the record of who answered is deferred to epic #6.
 - **MUST**: the answer is in `responses.jsonl` before any wake is sent.
 - **MUST NOT**: put the answer, a path or an error text in the wake, the reply or a log.
-- **MUST NOT**: send to an agent whose `pendingPermissions` is non-empty or whose `attentionReason` is `permission` ([[paseo-messaging]] Consequences); `wakeOf` holds the guard and fails closed: a `pendingPermissions` that is neither a list, null nor absent gives no wake, and the answer stays saved.
+- **MUST NOT**: send to an agent whose `pendingPermissions` is non-empty or whose `attentionReason` is `permission` ([[paseo-messaging]] Consequences); `wakeOf` holds the guard and fails closed: a `pendingPermissions` that is not an empty list (since #179 S24, missing and null included) gives no wake, and the answer stays saved.
 - **Accepted residual (saturation)**: the 64 KiB cap bounds one answer, not the file; many answers can still fill `responses.jsonl` to `MAX_TEXT_LENGTH`, and every later answer for that worktree is then refused `cannot-write`.
 - **Accepted residual (folder swap)**: if `.agent-flow` is swapped for a symlink between the pre-open check and the open, `O_CREAT` can create an empty `responses.jsonl` in the link target; the write itself is still refused by the post-open checks. Node has no `openat`, so the open cannot be pinned to the checked folder.
 - **Update (#179, T4)**: the daemon now refuses a second answer for an id that already has a valid line in `responses.jsonl` (`already-answered`), so "duplicate answers are saved without refusal" above no longer holds; the full record comes with the `answer-request` decision node (T1).
 - **Accepted residual (second writer)**: the one-answer check and the append are one synchronous section of one daemon process; a second process, or an agent writing `responses.jsonl` itself, can still add a duplicate line (CWE-367). An advisory lock can close it later.
 - **Update (#179, security)**: each of the three host reads the handler awaits (the workspace lookup before the save, the agent listing and the agent's own read before the wake) is bounded by `hostReadTimeoutMs` (10 s by default). A read that passes the bound counts as failed: the lookup is refused `unknown-worktree` with nothing written; for the other two the answer stays saved, no wake is sent and the reply says `delivered: false`. The send itself is started and never awaited.
-- **Open question (before #179 wires the RPC)**: an absent `pendingPermissions` allows the wake, and nobody has observed whether `agents.list` entries carry the field (the spike read it through `refresh()`); `attentionReason` is documented as sticky, so a `permission` reason may outlive the permission. A live spike must settle both.
+- **Settled (#179, `answer-request/S24`)**: "an absent `pendingPermissions` allows the wake" no longer holds. The wake reads the agent itself right before the send and fails closed: only an empty list allows it, and a missing or null `pendingPermissions` gives no wake (`core/src/agent-state/wake.ts`), so whether `agents.list` entries carry the field no longer matters.
+- **Open question**: `attentionReason` is documented as sticky, so a `permission` reason may outlive the permission. A live spike must settle it.
 - **Out of scope**: the RPC and the panel form (#179), the record of the answering human (epic #6).
 - **Pointer (#179, T1)**: the RPC, the panel form and the one-answer-per-id rule are recorded in [[answer-request]].

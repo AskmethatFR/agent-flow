@@ -3,6 +3,7 @@ import { useRpc } from '@getpaseo/plugin/client'
 import type { PluginWorkspacePanelProps } from '@getpaseo/plugin/client'
 import { answerRequestRpc } from '../shared/answer-rpc.ts'
 import { getSnapshotRpc } from '../shared/snapshot-rpc.ts'
+import { useAnswers } from './answer-form.tsx'
 import type { AnswerReply } from './answer-form.tsx'
 import { PlanRail } from './plan-rail.tsx'
 import { QueueList } from './queue-list.tsx'
@@ -21,7 +22,9 @@ type BodyProps = {
   theme: PluginWorkspacePanelProps['theme']
 }
 
+// The answers live here, above the poll states, so a failed poll keeps them; the panel keys Body by workspace.
 const Body = ({ state, send, theme }: BodyProps) => {
+  const answers = useAnswers(send)
   if (state.kind === 'reply' && state.reply.kind === 'snapshot') {
     return (
       <>
@@ -29,7 +32,7 @@ const Body = ({ state, send, theme }: BodyProps) => {
           queue={state.reply.snapshot.queue}
           omittedRequests={state.reply.snapshot.omittedRequests}
           requestsUnreadable={state.reply.snapshot.requestsUnreadable}
-          send={send}
+          answers={answers}
           textColor={theme.colors.foreground}
           accentColor={theme.colors.accent}
         />
@@ -56,7 +59,7 @@ export const AgentFlowPanel = ({ workspaceId, theme, layout }: PluginWorkspacePa
       style={{ flex: 1, backgroundColor: theme.colors.surface0 }}
       contentContainerStyle={{ padding: layout.compact ? 16 : 24 }}
     >
-      <Body state={state} send={send} theme={theme} />
+      <Body key={workspaceId} state={state} send={send} theme={theme} />
     </ScrollView>
   )
 }

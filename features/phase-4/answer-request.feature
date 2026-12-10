@@ -298,3 +298,39 @@ Feature: The human answers a request from the panel and the answer reaches the a
     Then the reply is refused with "unknown-worktree"
     And nothing under the worktree or beside it has changed
     And no send is recorded
+
+  @scenario:S27
+  Scenario: A typed answer is kept when one poll gets no answer from the server
+    Given a plan with step "s4" in progress
+    And a pending request "r-1" on "s4" with text "Which database?" and no options
+    And I have opened the panel
+    And I have typed "Use Pos" in the answer of "r-1"
+    When one poll gets no answer from the server and the next poll does
+    Then the answer field of "r-1" still shows "Use Pos"
+
+  @scenario:S28
+  Scenario Outline: The reply to an answer stays on screen after its request leaves the queue
+    Given a plan with step "s4" in progress
+    And a pending request "r-1" on "s4" with text "Which database?" and no options
+    And the daemon replies <reply>
+    And I have opened the panel
+    And I have sent the answer "Use Postgres" to "r-1"
+    When an answer to "r-1" is written and the panel polls
+    Then the To decide queue lists 0 requests
+    And the To decide section ends with "Last answer to: Which database?" then "<message>"
+
+    Examples:
+      | reply                      | message                                |
+      | answered and delivered     | Answer sent.                           |
+      | answered and not delivered | Answer saved. The agent was not woken. |
+
+  @scenario:S29
+  Scenario: The reply to an answer that left the queue goes at the next send
+    Given a plan with step "s4" in progress
+    And a pending request "r-1" on "s4" with text "Which database?" and no options
+    And a pending request "r-2" on "s4" with text "Which port?" and no options
+    And I have opened the panel
+    And I have sent the answer "Use Postgres" to "r-1"
+    And an answer to "r-1" is written and the panel polls
+    When I send the answer "Use 5432" to "r-2"
+    Then the panel does not show "Last answer to: Which database?"

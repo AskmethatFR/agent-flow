@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import type { z } from 'zod'
 import type { answerRequestRpc } from '../shared/answer-rpc.ts'
@@ -6,12 +6,15 @@ import { toDisplayText } from './display-text.ts'
 
 export type AnswerReply = z.output<typeof answerRequestRpc.output>
 
-type AnswerFormProps = {
-  requestId: string
-  options: readonly string[]
-  send: (requestId: string, answer: string) => Promise<AnswerReply>
-  textColor: string
-  accentColor: string
+type FormReply = AnswerReply | { readonly kind: 'unreachable' }
+type Draft = { readonly answer: string; readonly reply: FormReply | null }
+type LastAnswer = { readonly requestId: string; readonly requestText: string; readonly reply: AnswerReply }
+
+export type Answers = {
+  draftOf: (requestId: string) => Draft
+  change: (requestId: string, answer: string) => void
+  submit: (requestId: string, requestText: string) => void
+  last: LastAnswer | null
 }
 
 type Refusal = Extract<AnswerReply, { kind: 'refused' }>['reason']
@@ -26,49 +29,84 @@ const REFUSALS: Record<Refusal, string> = {
 
 const UNREACHABLE = 'The Agent Flow server did not answer. Try again.'
 
+const EMPTY: Draft = { answer: '', reply: null }
+
+// `delivered` says the daemon handed a wake to the host, not that the agent read the answer.
+export const replyText = (reply: FormReply): string => {
+  if (reply.kind === 'unreachable') return UNREACHABLE
+  if (reply.kind === 'refused') return REFUSALS[reply.reason]
+  return reply.delivered ? 'Answer sent.' : 'Answer saved. The agent was not woken.'
+}
+
+// The drafts, the replies and the send guard live above the queue, keyed by request id, so a poll that
+// unmounts the queue (unreachable or refused) loses none of them; the panel keys this state by workspace.
 // The answer is sent exactly as typed or as offered: the daemon owns every rule on it.
+// A press while a send waits, or once it is answered, never reaches the daemon; a refused or unreachable send
+// unlocks Send for a retry. The guard is a ref, so a second press in the same tick sees the first one.
+// `last` keeps the reply of the last answered send until the next press on Send.
+export const useAnswers = (send: (requestId: string, answer: string) => Promise<AnswerReply>): Answers => {
+  const [drafts, setDrafts] = useState<Readonly<Record<string, Draft>>>({})
+  const [last, setLast] = useState<LastAnswer | null>(null)
+  const locked = useRef(new Set<string>())
+  const draftOf = (requestId: string) => drafts[requestId] ?? EMPTY
+  const update = (requestId: string, change: Partial<Draft>) =>
+    setDrafts((current) => ({ ...current, [requestId]: { ...(current[requestId] ?? EMPTY), ...change } }))
+  const settle = (requestId: string, reply: FormReply) => {
+    if (reply.kind !== 'answered') locked.current.delete(requestId)
+    update(requestId, { reply })
+  }
+  return {
+    draftOf,
+    change: (requestId, answer) => update(requestId, { answer }),
+    submit: (requestId, requestText) => {
+      if (locked.current.has(requestId)) return
+      locked.current.add(requestId)
+      // The last message goes while this send waits for its reply.
+      update(requestId, { reply: null })
+      setLast(null)
+      void send(requestId, draftOf(requestId).answer).then(
+        (reply) => {
+          if (reply.kind === 'answered') setLast({ requestId, requestText, reply })
+          settle(requestId, reply)
+        },
+        () => settle(requestId, { kind: 'unreachable' }),
+      )
+    },
+    last,
+  }
+}
+
+type AnswerFormProps = {
+  requestId: string
+  requestText: string
+  options: readonly string[]
+  answers: Answers
+  textColor: string
+  accentColor: string
+}
+
 // A tap on an option only fills the one answer field, so a typed answer replaces it and Send sends what the field holds.
-// A refused or unreachable send leaves the field as it is, and Send usable for a retry.
-// A press while a send waits, or once it is answered, never reaches the daemon.
-export const AnswerForm = ({ requestId, options, send, textColor, accentColor }: AnswerFormProps) => {
-  const [answer, setAnswer] = useState('')
-  const [reply, setReply] = useState<AnswerReply | { readonly kind: 'unreachable' } | null>(null)
-  const [pending, setPending] = useState(false)
+export const AnswerForm = ({ requestId, requestText, options, answers, textColor, accentColor }: AnswerFormProps) => {
+  const { answer, reply } = answers.draftOf(requestId)
   return (
     <View>
       {options.map((option, index) => (
-        <Pressable key={index} onPress={() => setAnswer(option)}>
+        <Pressable key={index} onPress={() => answers.change(requestId, option)}>
           <Text style={{ color: accentColor }}>{toDisplayText(option)}</Text>
         </Pressable>
       ))}
       <TextInput
         testID={`answer-${requestId}`}
-        accessibilityLabel="Answer"
+        accessibilityLabel={`Answer to ${toDisplayText(requestText)}`}
         placeholder="Answer"
         value={answer}
-        onChangeText={setAnswer}
+        onChangeText={(text) => answers.change(requestId, text)}
         style={{ color: textColor }}
       />
-      <Pressable
-        testID={`send-${requestId}`}
-        onPress={() => {
-          if (pending || reply?.kind === 'answered') return
-          // The last message goes while this send waits for its reply.
-          setReply(null)
-          setPending(true)
-          void send(requestId, answer)
-            .then(setReply, () => setReply({ kind: 'unreachable' }))
-            .finally(() => setPending(false))
-        }}
-      >
+      <Pressable testID={`send-${requestId}`} accessibilityRole="button" onPress={() => answers.submit(requestId, requestText)}>
         <Text style={{ color: accentColor }}>Send</Text>
       </Pressable>
-      {/* `delivered` says the daemon handed a wake to the host, not that the agent read the answer. */}
-      {reply?.kind === 'unreachable' ? <Text style={{ color: textColor }}>{UNREACHABLE}</Text> : null}
-      {reply?.kind === 'refused' ? <Text style={{ color: textColor }}>{REFUSALS[reply.reason]}</Text> : null}
-      {reply?.kind === 'answered' ? (
-        <Text style={{ color: textColor }}>{reply.delivered ? 'Answer sent.' : 'Answer saved. The agent was not woken.'}</Text>
-      ) : null}
+      {reply === null ? null : <Text style={{ color: textColor }}>{replyText(reply)}</Text>}
     </View>
   )
 }
