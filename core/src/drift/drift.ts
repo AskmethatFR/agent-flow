@@ -45,6 +45,8 @@ type Listed = { readonly items: readonly QueuedRequest[]; readonly errors: reado
 const listedOf = (candidates: readonly DriftCandidate[], file: string, answered: ReadonlySet<string> | null): Listed => {
   const items: QueuedRequest[] = []
   const refused: ContractError[] = []
+  // Two subjects can share an id (two git paths decoded to the same U+FFFD text); the panel keys rows by id.
+  const listed = new Set<string>()
   for (const { kind, subject, location, step, text } of candidates) {
     const refusal = refusalOf(subject)
     if (refusal !== null) {
@@ -52,7 +54,8 @@ const listedOf = (candidates: readonly DriftCandidate[], file: string, answered:
       continue
     }
     const id = `${DRIFT_ID_PREFIX}${kind}:${digestOf(subject)}`
-    if (answered?.has(id)) continue
+    if (answered?.has(id) || listed.has(id)) continue
+    listed.add(id)
     items.push({
       id,
       step: step?.id ?? null,

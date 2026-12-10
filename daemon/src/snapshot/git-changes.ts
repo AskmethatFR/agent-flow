@@ -26,6 +26,8 @@ const argsOf = (target: string): string[] => [
   '--no-ext-diff',
   '--no-textconv',
   '--no-renames',
+  // A submodule whose commit moved is listed; its work tree is never inspected.
+  '--ignore-submodules=dirty',
   '--merge-base',
   `refs/remotes/${target}`,
   '--',
@@ -50,7 +52,8 @@ export const createGitRunner =
         maxBuffer: MAX_TEXT_LENGTH,
         encoding: 'utf8' as const,
         // A minimal environment: no HOME, so no global git config, and no GIT_* variable the daemon inherited.
-        env: { PATH: absolutePathEntries(env.PATH).join(delimiter), GIT_NO_REPLACE_OBJECTS: '1' },
+        // GIT_NO_LAZY_FETCH: a partial clone never fetches a missing object through the repository's transport config.
+        env: { PATH: absolutePathEntries(env.PATH).join(delimiter), GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' },
       }
       try {
         execFile(git, argsOf(target), options, (error, stdout) => {

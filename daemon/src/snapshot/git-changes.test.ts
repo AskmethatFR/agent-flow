@@ -43,6 +43,7 @@ describe('createGitRunner', () => {
           '--no-ext-diff',
           '--no-textconv',
           '--no-renames',
+          '--ignore-submodules=dirty',
           '--merge-base',
           'refs/remotes/origin/main',
           '--',
@@ -52,7 +53,7 @@ describe('createGitRunner', () => {
           timeout: 10_000,
           maxBuffer: 1_048_576,
           encoding: 'utf8',
-          env: { PATH: '/bin', GIT_NO_REPLACE_OBJECTS: '1' },
+          env: { PATH: '/bin', GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' },
         },
       },
     ])
@@ -66,15 +67,20 @@ describe('createGitRunner', () => {
       GIT_DIR: '/elsewhere/.git',
       GIT_CONFIG_PARAMETERS: "'diff.external'='/tmp/x'",
       GIT_NO_REPLACE_OBJECTS: '0',
+      GIT_NO_LAZY_FETCH: '0',
     }
     await createGitRunner(exec, git, env)('/work/tree', 'origin/main')
-    expect(calls[0]?.options.env).toEqual({ PATH: ['/usr/bin', '/bin'].join(delimiter), GIT_NO_REPLACE_OBJECTS: '1' })
+    expect(calls[0]?.options.env).toEqual({
+      PATH: ['/usr/bin', '/bin'].join(delimiter),
+      GIT_NO_REPLACE_OBJECTS: '1',
+      GIT_NO_LAZY_FETCH: '1',
+    })
   })
 
   it('hands git an empty PATH when the daemon has none', async () => {
     const { exec, calls } = recording({ error: null, stdout: '' })
     await createGitRunner(exec, git, {})('/work/tree', 'origin/main')
-    expect(calls[0]?.options.env).toEqual({ PATH: '', GIT_NO_REPLACE_OBJECTS: '1' })
+    expect(calls[0]?.options.env).toEqual({ PATH: '', GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' })
   })
 
   it('hands back the raw stdout untouched', async () => {
@@ -200,6 +206,33 @@ describe('with git on disk', () => {
     run('replace', run('rev-parse', 'main'), empty)
     write('core/a.ts', '2')
     expect(await changes()).toEqual({ changes: 'core/a.ts\0' })
+  })
+
+  // Security F3: git never looks inside a submodule's work tree, yet a submodule whose commit moved is listed.
+  it('lists a submodule whose commit moved, and not one whose work tree is only dirty', async () => {
+    const sub = join(root, 'sub')
+    mkdirSync(sub)
+    const inSub = (...args: string[]): string =>
+      execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
+        cwd: sub,
+        encoding: 'utf8',
+        env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+      }).trim()
+    inSub('init', '-q', '-b', 'main')
+    writeFileSync(join(sub, 'tracked.txt'), '1')
+    inSub('add', '-A')
+    inSub('commit', '-q', '-m', 'sub base')
+    run('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub, 'mod')
+    commitAll('add the submodule')
+    run('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    const mod = join(worktree, 'mod')
+    writeFileSync(join(mod, 'tracked.txt'), 'dirty')
+    expect(await changes()).toEqual({ changes: '' })
+    execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.invalid', 'commit', '-q', '-am', 'moved'], {
+      cwd: mod,
+      env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+    })
+    expect(await changes()).toEqual({ changes: 'mod\0' })
   })
 
   it('reports a git failure when the target ref does not exist', async () => {

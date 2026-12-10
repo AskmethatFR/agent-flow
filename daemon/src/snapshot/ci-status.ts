@@ -64,14 +64,14 @@ export const ciStatusOf = async (source: CiStatusSource, worktree: string): Prom
 export const absolutePathEntries = (path: string | undefined): string[] =>
   path === undefined ? [] : path.split(delimiter).flatMap((entry) => (isAbsolute(entry) ? [entry] : []))
 
-// Only the access check may throw: statSync then runs on a path that exists.
+// Both calls may throw, the stat too when the file vanishes after its access check: either way it is no executable.
 const isExecutableFile = (path: string): boolean => {
+  let executable = false
   try {
     accessSync(path, constants.X_OK)
-  } catch {
-    return false
-  }
-  return statSync(path).isFile()
+    executable = statSync(path).isFile()
+  } catch {}
+  return executable
 }
 
 // The first executable of that name in an absolute PATH entry: a relative entry would resolve in the daemon's cwd.

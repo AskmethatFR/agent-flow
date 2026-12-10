@@ -200,6 +200,13 @@ describe('driftOf', () => {
     ])
   })
 
+  // Security F4: two paths that decode to the same text (invalid UTF-8 bytes read as U+FFFD) share one id; the
+  // queue keys rows by id, so the id is listed once.
+  it('lists an id once when two issue-level candidates share it', () => {
+    const { items } = driftOf([], new Set(), undefined, [outOfScope('a\ufffdb'), outOfScope('c.ts'), outOfScope('a\ufffdb')])
+    expect(items.map((item) => item.text)).toEqual(['a\ufffdb', 'c.ts'])
+  })
+
   it(`keeps at most ${MAX_ERRORS} git-changes errors and one notice`, () => {
     const candidates = Array.from({ length: MAX_ERRORS + 2 }, (_, index) => outOfScope(`${index}`.padEnd(1025, 'a')))
     const { errors } = driftOf([], new Set(), undefined, candidates)
