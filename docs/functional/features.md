@@ -3,7 +3,7 @@ id: "feature-catalog"
 type: "functional"
 owner: "pm"
 status: "current"
-updated: "2026-11-11"
+updated: "2026-12-10"
 links:
   - "glossary"
   - "real-issue-run"
@@ -342,11 +342,16 @@ lists it in the To decide queue on every poll, and nothing is written to
 | No standard steps file | Every proposed step is listed, no error. | A missing file hides nothing. |
 | The standard steps file cannot be read, is over 1 MiB, or is not `{"titles": [strings]}` | Every proposed step is listed; one error on `standard-steps.json`. | A broken file never hides a step. |
 | A step whose origin is `proposed`, on the plan rail (#218) | Its row carries the mark "Proposed", next to "Current" when it is the current step; a planned step carries no mark. | The reviewer sees on the plan itself which steps the agent added. |
+| An answer sent from the panel to a drift item (S1) | The line goes to `responses.jsonl`, then to the daemon's [[glossary]] answer record, outside the worktree; the next poll no longer lists the item. | The agent reads the answer; the item is settled by the reviewer only. |
+| A line with a drift item's id written by hand to `responses.jsonl` (S2) | The item stays listed. | An agent cannot approve its own drift. |
+| A drift item answered by hand, then answered from the panel (S3) | The panel's answer is taken ("answered") and recorded; the item leaves the queue. | A stray line never blocks the reviewer. |
+| A drift item the answer record already holds | A second answer is refused "This request has already been answered."; nothing is written. | One answer settles an item. |
+| A drift answer over 1024 characters, or one naming no item the worktree lists now | Refused `invalid-answer`; nothing is written. | The answer record stays small and holds only listed items. |
+| The answer record cannot be read or is over 1 MiB | Every drift item stays listed; one error on `answer-record`. | An item is never cleared without a readable record. |
 
-Not yet: an answer does not clear an item (`drift-approval`).
-
-Acceptance: `proposed-step-drift` S1-S5 (`features/phase-5/proposed-step-drift.feature`);
-the technical decision is in [[drift-items]].
+Acceptance: `proposed-step-drift` S1-S5 (`features/phase-5/proposed-step-drift.feature`) and
+`drift-approval` S1-S4 (`features/phase-5/drift-approval.feature`);
+the technical decisions are in [[drift-items]] and [[drift-approval]].
 
 ### Capability: the step detail lists the decisions of the selected step
 

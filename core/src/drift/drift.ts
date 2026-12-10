@@ -2,12 +2,13 @@ import { capErrors } from '../contracts/contract-error'
 import type { ContractError } from '../contracts/contract-error'
 import { readJsonl } from '../contracts/jsonl'
 import type { PlanStep } from '../contracts/plan'
-import { responsesContract } from '../contracts/responses'
-import { unavailableErrors } from '../snapshot/agent-flow-file'
+import { responseIdsOf, responsesContract } from '../contracts/responses'
+import { readPlanFile, unavailableErrors } from '../snapshot/agent-flow-file'
 import type { AgentFlowFile } from '../snapshot/agent-flow-file'
 import type { QueuedRequest } from '../snapshot/queued-request'
 import { digestOf } from './digest'
 import { proposedStepsOf } from './proposed-steps'
+import { standardTitlesOf } from './standard-steps'
 
 // The most UTF-8 bytes of a subject handed to digestOf (the #215 security review): a subject past it
 // gets no item and one error, never a truncated subject, which would let two subjects share an id.
@@ -35,11 +36,6 @@ const refusalOf = (subject: string): string | null => {
   return null
 }
 
-// The ids the daemon's answer record holds: only an answer sent from the panel clears an item, never a line of
-// responses.jsonl (drift-approval.md).
-const recordedIdsOf = (record: string): ReadonlySet<string> =>
-  new Set(readJsonl(responsesContract, record).records.map(({ record: line }) => (line as { id: string }).id))
-
 // Drift items are computed on every snapshot build and never written (drift-detection.md section 1, Q4).
 export const driftOf = (
   steps: readonly PlanStep[],
@@ -48,8 +44,10 @@ export const driftOf = (
 ): Drift => {
   const items: QueuedRequest[] = []
   const refused: ContractError[] = []
-  // A record that is not text answers nothing.
-  const answered = typeof answerRecord === 'string' ? recordedIdsOf(answerRecord) : null
+  // The ids the daemon's answer record holds: only an answer sent from the panel clears an item, never a line of
+  // responses.jsonl (drift-approval.md). A record that is not text answers nothing.
+  const answered =
+    typeof answerRecord === 'string' ? responseIdsOf(readJsonl(responsesContract, answerRecord).records) : null
   for (const { kind, subject, location, step } of proposedStepsOf(steps, standardTitles)) {
     const refusal = refusalOf(subject)
     if (refusal !== null) {
@@ -72,4 +70,11 @@ export const driftOf = (
   }
   const recordErrors = typeof answerRecord === 'string' ? [] : unavailableErrors(recordFile, answerRecord)
   return { items, errors: [...capErrors(planFile, refused), ...recordErrors] }
+}
+
+// An answer may name only an item the worktree lists now, read as the snapshot reads it (the #219 security review).
+// A plan that cannot be read lists none.
+export const isListedDriftId = (plan: AgentFlowFile, standardSteps: AgentFlowFile, id: string): boolean => {
+  const read = readPlanFile(plan)
+  return read.accepted && driftOf(read.plan.steps, standardTitlesOf(standardSteps).titles).items.some((item) => item.id === id)
 }

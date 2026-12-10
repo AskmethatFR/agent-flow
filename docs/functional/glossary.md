@@ -3,7 +3,7 @@ id: "glossary"
 type: "functional"
 owner: "pm"
 status: "current"
-updated: "2026-11-11"
+updated: "2026-12-10"
 links:
   - "feature-catalog"
   - "verified-facts"
@@ -12,7 +12,7 @@ answers:
   - "What does a decision record mean in the business?"
   - "What do request, request type, blocking, answer, scope and path entry mean?"
   - "What do pending request and waiting time mean?"
-  - "What are a drift item and a proposed step?"
+  - "What are a drift item, a proposed step and the answer record?"
   - "What do the kinds and confidence levels of a decision mean?"
   - "What do snapshot, time spent and current step mean?"
   - "What do step event and plan writer mean?"
@@ -39,6 +39,7 @@ decided_in:
   - "#114"
   - "#176"
   - "#216"
+  - "#219"
 ---
 
 # Glossary — ubiquitous language
@@ -75,6 +76,7 @@ decided_in:
 | **pending request** | A request with no valid answer in `responses.jsonl`. The first valid answer settles it; a later answer, an answer to no request or a line that breaks the answer contract changes nothing. Pending requests form the To decide queue. |
 | **drift item** | An entry of the To decide queue that core computes on every poll instead of an agent raising it: today, a step the agent proposed after the plan started (type `added_step`). It is never written to `requests.jsonl`. Its origin is `detected`; a request's origin is `request`. It offers Approve and Reject. |
 | **proposed step** | A plan step the agent added after the plan started, marked `proposed` in the plan, as opposed to a `planned` step seeded with the plan. Each one is listed as a drift item. |
+| **answer record** | The daemon's own copy of each drift item answer sent from the panel, kept outside the worktree in the worktree's host state folder (`answers.jsonl`). A drift item leaves the queue only once the answer record holds its id; a line of `responses.jsonl` neither clears it nor blocks its answer. |
 | **waiting time** | How long a pending request has waited: now minus the instant the request was raised, rounded down to the minute and shown as a label. None whenever that instant cannot be trusted (not an instant, or later than now). |
 | **scope** | What a run is expected to touch: the issue it derives from and a list of repo-relative paths, kept in `scope.json`. |
 | **contract check** | The read-only verification of one worktree: does every file under its `.agent-flow/` honour its frozen contract. It reports the files it checked, or the file (and, for `decisions.jsonl`, the line) that broke its contract; it never changes anything. |

@@ -5,14 +5,13 @@ import type { ContractError } from '../contracts/contract-error'
 import { readLocatedDecisions } from '../contracts/decisions'
 import { firstViolation, readJsonl } from '../contracts/jsonl'
 import type { JsonlContract } from '../contracts/jsonl'
-import { readPlan } from '../contracts/plan'
-import type { PlanStep, ReadPlanResult } from '../contracts/plan'
+import type { PlanStep } from '../contracts/plan'
 import { requestsContract } from '../contracts/requests'
-import { responsesContract } from '../contracts/responses'
+import { responseIdsOf, responsesContract } from '../contracts/responses'
 import { verifiedFactsContract } from '../contracts/verified-facts'
 import { DRIFT_ID_PREFIX, driftOf } from '../drift/drift'
 import { standardTitlesOf } from '../drift/standard-steps'
-import { unavailableError, unavailableErrors } from './agent-flow-file'
+import { readPlanFile, unavailableError, unavailableErrors } from './agent-flow-file'
 import type { AgentFlowFile, FileUnavailable } from './agent-flow-file'
 import { readCiStatus } from './ci-status'
 import type { CiState } from './ci-status'
@@ -134,7 +133,7 @@ const answersOf = (responses: AgentFlowFile): Answers => {
     return { ids: new Set(), errors: unavailableErrors(responsesContract.file, responses) }
   }
   const { records, errors } = readJsonl(responsesContract, responses)
-  return { ids: new Set(records.map(({ record }) => (record as { id: string }).id)), errors }
+  return { ids: responseIdsOf(records), errors }
 }
 
 // Oldest first: each instant is parsed once, before the sort, never in the comparator. A request whose
@@ -332,11 +331,6 @@ const isStatusUnavailable = (
   agentStatus: string | AgentStatusUnavailable | undefined,
 ): agentStatus is AgentStatusUnavailable =>
   typeof agentStatus === 'object' && agentStatus !== null && agentStatus.unavailable === 'host-error'
-
-const readPlanFile = (planFile: AgentFlowFile): ReadPlanResult =>
-  typeof planFile === 'string'
-    ? readPlan(planFile)
-    : { accepted: false, errors: [unavailableError('plan.json', planFile.unavailable)] }
 
 const decisionsFile = 'decisions.jsonl'
 

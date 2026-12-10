@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PlanStep } from '../contracts/plan'
 import { MAX_ERRORS } from '../contracts/contract-error'
 import { digestOf } from './digest'
-import { MAX_SUBJECT_BYTES, driftOf } from './drift'
+import { MAX_SUBJECT_BYTES, driftOf, isListedDriftId } from './drift'
 
 const step = (id: string, origin: PlanStep['origin'], title = `Title of ${id}`): PlanStep => ({
   id,
@@ -175,5 +175,26 @@ describe('driftOf', () => {
       field: null,
       message: `too many errors, only the first ${MAX_ERRORS} are shown`,
     })
+  })
+})
+
+// The #219 security review: an answer may name only a drift item the worktree lists now.
+describe('isListedDriftId', () => {
+  const planOf = (...steps: PlanStep[]): string => JSON.stringify({ issue: '#219', title: 'Drift approval', steps })
+  const idOf = (stepId: string): string => `drift:added_step:${digestOf(stepId)}`
+  const missing = { unavailable: 'missing' } as const
+
+  it('holds the id of a proposed step of the plan', () => {
+    expect(isListedDriftId(planOf(step('s2', 'planned'), step('s3', 'proposed')), missing, idOf('s3'))).toBe(true)
+  })
+
+  it.each([
+    ['the step it digests is planned', planOf(step('s2', 'planned'), step('s3', 'proposed')), missing, idOf('s2')],
+    ['no step of the plan has it', planOf(step('s3', 'proposed')), missing, idOf('s4')],
+    ['the plan is missing', missing, missing, idOf('s3')],
+    ['the plan is not a plan', '{"steps": []}', missing, idOf('s3')],
+    ['its step has a standard title', planOf(step('s3', 'proposed', 'Review')), '{"titles": ["Review"]}', idOf('s3')],
+  ] as const)('does not hold an id when %s', (_, plan, standardSteps, id) => {
+    expect(isListedDriftId(plan, standardSteps, id)).toBe(false)
   })
 })

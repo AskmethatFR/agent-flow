@@ -1,2 +1,2 @@
 export { digestOf } from './digest'
-export { DRIFT_ID_PREFIX } from './drift'
+export { DRIFT_ID_PREFIX, isListedDriftId } from './drift'

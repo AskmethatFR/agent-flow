@@ -1,5 +1,7 @@
 import { MAX_TEXT_LENGTH } from '../contracts/contract-error'
 import type { ContractError } from '../contracts/contract-error'
+import { readPlan } from '../contracts/plan'
+import type { ReadPlanResult } from '../contracts/plan'
 
 // A leaf module: snapshot.ts and the drift input readers both use it, and snapshot.ts imports drift.
 
@@ -24,3 +26,8 @@ export const unavailableError = (file: string, code: FileUnavailable['unavailabl
 
 export const unavailableErrors = (file: string, { unavailable }: FileUnavailable): ContractError[] =>
   unavailable === 'missing' ? [] : [unavailableError(file, unavailable)]
+
+export const readPlanFile = (planFile: AgentFlowFile): ReadPlanResult =>
+  typeof planFile === 'string'
+    ? readPlan(planFile)
+    : { accepted: false, errors: [unavailableError('plan.json', planFile.unavailable)] }

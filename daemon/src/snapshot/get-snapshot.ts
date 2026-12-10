@@ -24,7 +24,7 @@ export type GetSnapshotDeps = {
   readonly io: ReadIo
   readonly now: () => Date
   readonly ciStatus: CiStatusSource
-  // The home whose host state holds the capture record (verified-facts.md S17).
+  // The home whose host state holds the capture record (verified-facts.md S17) and the answer record (drift-approval.md).
   readonly home: string
   // The environment that locates the operator's standard-steps.json (XDG_CONFIG_HOME); without it none is read.
   readonly env?: Readonly<Record<string, string | undefined>>

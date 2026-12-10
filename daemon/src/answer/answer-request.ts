@@ -3,13 +3,13 @@ import { join } from 'node:path'
 import { wakeOf } from '@agent-flow/core/agent-state'
 import type { Wake, WakeRecipient } from '@agent-flow/core/agent-state'
 import { MAX_TEXT_LENGTH, isResponseIdTaken, validateResponses } from '@agent-flow/core/contracts'
-import { DRIFT_ID_PREFIX } from '@agent-flow/core/drift'
+import { DRIFT_ID_PREFIX, isListedDriftId } from '@agent-flow/core/drift'
 import type { AgentFlowFile } from '@agent-flow/core/snapshot'
 import { z } from 'zod'
 import { agentOnWorktree } from '../snapshot/agent-status'
 import type { AgentEntry, AgentSource } from '../snapshot/agent-status'
 import type { WorkspaceReading, WorkspaceSource } from '../snapshot/get-snapshot'
-import { hostStateFolderOf, readAgentFlowFile, readAnswerRecordIn } from '../snapshot/read-agent-flow-file'
+import { hostStateFolderOf, readAgentFlowFile, readAnswerRecordIn, readStandardSteps } from '../snapshot/read-agent-flow-file'
 import type { ReadIo } from '../snapshot/read-agent-flow-file'
 import { realPathOf, worktreeRootOf } from '../snapshot/worktree-root'
 import { appendResponse } from './append-response'
@@ -38,7 +38,10 @@ export type AnswerRequestDeps = {
   readonly io: AnswerIo
   readonly now: () => Date
   // The home whose host state keeps the answer record; without it no drift item can be answered.
+  // Optional so a test can reach the no-home refusal; the plugin always passes homedir().
   readonly home?: string
+  // The environment that locates the operator's standard-steps.json (XDG_CONFIG_HOME); without it, the home's .config.
+  readonly env?: Readonly<Record<string, string | undefined>>
   readonly hostReadTimeoutMs?: number
 }
 
@@ -56,6 +59,10 @@ const input = z.strictObject({
     .max(64 * 1024)
     .refine((answer) => !/[\r\n]/.test(answer) && /\S/.test(answer)),
 })
+
+// A drift answer's cap (the #219 security review): its record line stays far below a fiftieth of MAX_TEXT_LENGTH, about
+// 6 KiB at worst once escaped, where the request cap would let it reach about 192 KiB.
+const MAX_DRIFT_ANSWER_LENGTH = 1024
 
 const refused = (reason: Refusal): AnswerReply => ({ kind: 'refused', reason })
 
@@ -169,7 +176,7 @@ const recordTakes = (record: AgentFlowFile, line: string): boolean =>
   typeof record !== 'string' || Buffer.byteLength(record) + Buffer.byteLength(line) + 2 <= MAX_TEXT_LENGTH
 
 export const createAnswerRequest =
-  ({ io, now, home, hostReadTimeoutMs = defaultHostReadTimeoutMs }: AnswerRequestDeps) =>
+  ({ io, now, home, env, hostReadTimeoutMs = defaultHostReadTimeoutMs }: AnswerRequestDeps) =>
   async (request: unknown, workspaces: WorkspaceSource, agents: AnswerAgents): Promise<AnswerReply> => {
     const parsed = input.safeParse(request)
     if (!parsed.success) return refused('invalid-answer')
@@ -177,6 +184,8 @@ export const createAnswerRequest =
     // The frozen schema is checked before the workspace is looked up or any path is resolved.
     const line = JSON.stringify({ id: requestId, at: now().toISOString(), answer })
     if (!validateResponses(line).accepted) return refused('invalid-answer')
+    const drift = requestId.startsWith(DRIFT_ID_PREFIX)
+    if (drift && answer.length > MAX_DRIFT_ANSWER_LENGTH) return refused('invalid-answer')
     const worktreeRoot = worktreeRootOf(await readingOf(workspaces, workspaceId, hostReadTimeoutMs))
     if (worktreeRoot === null) return refused('unknown-worktree')
     const realWorktree = realPathOf(io, worktreeRoot)
@@ -186,7 +195,6 @@ export const createAnswerRequest =
     // A drift item is answered once the daemon's answer record holds its id: a line of responses.jsonl, which an
     // agent can write, neither answers it nor blocks its answer (drift-approval.md). Every refusal of the record comes
     // before the worktree write; from this read to the record's append nothing awaits either.
-    const drift = requestId.startsWith(DRIFT_ID_PREFIX)
     const recordFolder = drift ? recordFolderOf(io, home, realWorktree) : null
     if (drift && recordFolder === null) return refused('cannot-write')
     const answers =
@@ -194,7 +202,14 @@ export const createAnswerRequest =
     if (typeof answers === 'string') {
       if (isResponseIdTaken(answers, requestId)) return refused('already-answered')
     } else if (answers.unavailable !== 'missing') return refused('cannot-write')
-    if (recordFolder !== null && !recordTakes(answers, line)) return refused('cannot-write')
+    if (recordFolder !== null) {
+      // A record folder exists only for a home (recordFolderOf).
+      const standardSteps = readStandardSteps(io, env ?? {}, home as string, realWorktree)
+      if (!isListedDriftId(readAgentFlowFile(io, realWorktree, 'plan.json'), standardSteps, requestId)) {
+        return refused('invalid-answer')
+      }
+      if (!recordTakes(answers, line)) return refused('cannot-write')
+    }
     const directory = join(realWorktree, '.agent-flow')
     if (!appendResponse(io, directory, join(directory, 'responses.jsonl'), line)) return refused('cannot-write')
     // The worktree line first, then the record (drift-approval.md, "Write order").

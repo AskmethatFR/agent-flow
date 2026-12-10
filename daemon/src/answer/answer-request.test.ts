@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { basename, join, sep } from 'node:path'
 import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
+import { digestOf } from '@agent-flow/core/drift'
 import type { WorkspaceSource } from '../snapshot'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { vi } from 'vitest'
@@ -721,7 +722,10 @@ describe('answerRequest', () => {
 
 // drift-approval.md: a drift item is answered once the daemon's answer record, outside the worktree, holds its id.
 describe('answerRequest for a drift item', () => {
-  const driftId = `drift:added_step:${'a'.repeat(32)}`
+  // The id of the item the worktree lists: its plan holds the proposed step s3.
+  const driftId = `drift:added_step:${digestOf('s3')}`
+  const proposed = (id: string, title: string) => ({ id, title, role: 'dev-a', status: 'todo', origin: 'proposed', startedAt: null, endedAt: null })
+  const planWith = (...steps: unknown[]): string => JSON.stringify({ issue: '#219', title: 'Drift approval', steps })
   const drift = { workspaceId: 'w1', requestId: driftId, answer: 'Approve' }
   const lineOf = (answer: string): string => `${JSON.stringify({ id: driftId, at: answeredAt.toISOString(), answer })}\n`
   const segments = ['.local', 'state', 'agent-flow', 'worktrees']
@@ -731,12 +735,13 @@ describe('answerRequest for a drift item', () => {
   const stateFolder = (): string =>
     join(home, ...segments, createHash('sha256').update(root).digest('hex'))
   const recordPath = (): string => join(stateFolder(), 'answers.jsonl')
-  type Deps = { home?: string; io?: typeof fs }
+  type Deps = { home?: string; io?: typeof fs; env?: Record<string, string> }
   const answerWith = (request: unknown, deps: Deps = { home }) =>
     createAnswerRequest({ io: fs, now: () => answeredAt, ...deps })(request, workspaceOf(root), noAgents)
 
   beforeEach(() => {
     home = realpathSync(mkdtempSync(join(tmpdir(), 'answer-home-')))
+    writeFileSync(join(root, '.agent-flow', 'plan.json'), planWith(proposed('s3', 'Refactor the logger')))
   })
 
   afterEach(() => {
@@ -781,6 +786,50 @@ describe('answerRequest for a drift item', () => {
     writeFileSync(responses, Buffer.alloc(MAX_TEXT_LENGTH - Buffer.byteLength(requestLine), 0x0a))
     expect(await answerWith(valid)).toStrictEqual({ kind: 'answered', delivered: false })
     expect(statSync(responses).size).toBe(MAX_TEXT_LENGTH)
+  })
+
+  // The #219 security review: a drift answer keeps its record line far below a fiftieth of MAX_TEXT_LENGTH.
+  it('records a drift answer of 1024 characters', async () => {
+    expect(await answerWith({ ...drift, answer: 'x'.repeat(1024) })).toStrictEqual({ kind: 'answered', delivered: false })
+    expect(readFileSync(recordPath(), 'utf8')).toBe(lineOf('x'.repeat(1024)))
+  })
+
+  it('refuses invalid-answer and writes nothing for a drift answer of 1025 characters', async () => {
+    expect(await answerWith({ ...drift, answer: 'x'.repeat(1025) })).toStrictEqual({ kind: 'refused', reason: 'invalid-answer' })
+    expect(existsSync(responses)).toBe(false)
+    expect(existsSync(join(home, '.local'))).toBe(false)
+  })
+
+  // The #219 security review: an answer names only an item the worktree lists now.
+  it('refuses invalid-answer and writes nothing when the worktree lists no drift item with the id', async () => {
+    const unlisted = { ...drift, requestId: `drift:added_step:${digestOf('s4')}` }
+    expect(await answerWith(unlisted)).toStrictEqual({ kind: 'refused', reason: 'invalid-answer' })
+    expect(existsSync(responses)).toBe(false)
+    expect(existsSync(recordPath())).toBe(false)
+  })
+
+  describe("with the operator's standard steps file", () => {
+    const env = (): Record<string, string> => ({ XDG_CONFIG_HOME: join(home, 'config') })
+
+    beforeEach(() => {
+      mkdirSync(join(home, 'config', 'agent-flow'), { recursive: true })
+      writeFileSync(join(home, 'config', 'agent-flow', 'standard-steps.json'), '{"titles":["Review"]}')
+      writeFileSync(
+        join(root, '.agent-flow', 'plan.json'),
+        planWith(proposed('s3', 'Refactor the logger'), proposed('s4', 'Review')),
+      )
+    })
+
+    it('records the answer to a proposed step whose title the file does not hold', async () => {
+      expect(await answerWith(drift, { home, env: env() })).toStrictEqual({ kind: 'answered', delivered: false })
+    })
+
+    it('refuses invalid-answer and writes nothing for a proposed step whose title the file holds', async () => {
+      const standard = { ...drift, requestId: `drift:added_step:${digestOf('s4')}` }
+      expect(await answerWith(standard, { home, env: env() })).toStrictEqual({ kind: 'refused', reason: 'invalid-answer' })
+      expect(existsSync(responses)).toBe(false)
+      expect(existsSync(recordPath())).toBe(false)
+    })
   })
 
   it('writes no answer record for the answer to a request', async () => {
