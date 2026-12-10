@@ -9,6 +9,7 @@ Copy this file to `<YYYY-MM-DD>-run-<n>.md` in this folder and fill the copy. Th
 | Agent runtime | Claude Code (the only runtime of this run) |
 | Claude Code version | |
 | Agent Flow commit (`<AGENT_FLOW_HOME>`, before and after) | |
+| Provoked run (yes / no; S4 is provoked, state how in Deviations) | |
 | Request id | |
 | Request waiting time shown in the To decide queue (S1) | |
 | Agent shown stopped before the answer (panel agent line, S1; yes / no) |  |
@@ -21,9 +22,9 @@ Copy this file to `<YYYY-MM-DD>-run-<n>.md` in this folder and fill the copy. Th
 | Nudge in the Paseo app between the answer and the resume (yes / no) | |
 | Terminal opened between the agent start and the resume (yes / no) | |
 | Next output acted on the answer (yes / no) | |
-| Result (S1, S2, S3: pass / fail, one line each) | |
+| Result (S1, S2, S3, S4: pass / fail, one line each; a provoked file gives S1 and S4 only, S2 and S3 are N/A) | |
 | Deviations | |
-| Kill ruling (the user's, left empty by the operator and QA) | |
+| Kill ruling (the user's only: in their own words, with a date; the operator and QA leave it empty) | |
 
 ## Agent log lines (only the run's agent, id truncated to 8 characters + `…`)
 

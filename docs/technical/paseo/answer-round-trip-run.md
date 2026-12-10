@@ -11,13 +11,15 @@ answers:
   - "How are the answer instant, the resume instant and the seconds between them read?"
   - "Which path resumed the agent: the SDK wake or the responses.jsonl floor?"
   - "Where does the evidence of the run live, and what may be committed?"
+  - "How is the no-resume case (S4) provoked, recorded and handed to the user?"
 decided_in:
   - "#201"
+  - "#202"
 ---
 
 # Answer round-trip run: real agent, panel answer, resume, evidence
 
-> **One-liner**: The runbook for the manual Phase 4 exit scenarios (`features/phase-4/answer-round-trip.feature` S1-S3): a real Claude Code agent raises a blocking request, the human answers from the panel with no terminal, and the evidence names the path that resumed the agent and the seconds it took.
+> **One-liner**: The runbook for the manual Phase 4 exit scenarios (`features/phase-4/answer-round-trip.feature` S1-S4): a real Claude Code agent raises a blocking request, the human answers from the panel with no terminal, and the evidence names the path that resumed the agent and the seconds it took, or says that none resumed it.
 > **Links**: [[follow-issue-run]] (setup, launch, terminal rule, scan: linked never copied), [[paseo-messaging]] (the wake, the spike plugin log), [[answer-delivery]] (what the daemon writes and sends), [[answer-request]] (what the panel shows), [[paseo-agent-state]] (turn events), [[paseo-api-version]] (plugin install, panel entry).
 
 **This runbook is written first; the run is the user's.** No lane runs Paseo or fills evidence. The evidence template is `docs/technical/paseo/evidence/answer-round-trip/TEMPLATE.md` and stays empty.
@@ -114,8 +116,8 @@ The nudge is the **only** way a human message can sit between the answer and the
 | Scenario | Pass when | Fail when |
 |---|---|---|
 | S1 | the queue lists the request with a waiting time, and the agent is shown stopped | no request after the agent ended its turn; no waiting time; the agent shown `running` or with no agent line |
-| S2 | no terminal attested; the answer was sent from the panel; the agent resumed and its **next output acts on `Use option B`** | a terminal was opened; the panel refused the answer; the agent did not resume (`none`); it resumed but its output does not act on the answer |
-| S3 | the evidence names the path (SDK wake or floor) and gives the seconds between answered_at and resumed_at | the path or the seconds is missing, or an instant is read from anything else than the two sources of section 3 |
+| S2 | (a real run only, never a provoked file, section 7) no terminal attested; the answer was sent from the panel; the agent resumed and its **next output acts on `Use option B`** | a terminal was opened; the panel refused the answer; the agent did not resume (`none`); it resumed but its output does not act on the answer |
+| S3 | (a real run only, never a provoked file, section 7) the evidence names the path (SDK wake or floor) and gives the seconds between answered_at and resumed_at | the path or the seconds is missing, or an instant is read from anything else than the two sources of section 3 |
 
 A **floor** run is a pass of S1 to S3 as written (the path is named, the seconds given) but it is not a proof of the SDK wake: it goes to the user with the kill ruling, and the verdict of the Phase 4 exit is the user's.
 
@@ -139,6 +141,32 @@ Until scanned, every evidence file stays in a folder **outside** `<wt>` and outs
 3. Replace a home path in the setup record and the prompt by `<home>` (`follow-issue-run.md:122`).
 4. On a hit, commit the hash only, never the file or the image (`follow-issue-run.md:123`).
 
+## 7. S4: the provoked no-resume run
+
+S4 asks what the evidence says when **no path** resumes the agent. A real failure cannot be waited for, so the operator **provokes** it in a separate run (own evidence file). The run records; it never rules.
+
+**Provoking an answer that no wake can reach.** The wake is refused when the agent read right before the send has `archivedAt` set, `status` `closed`, `attentionReason` `permission`, or `pendingPermissions` that is not an empty list (`core/src/agent-state/wake.ts:20-24`; `answer-delivery.md:58`, `:64`). The answer is then saved with no wake (`docs/technical/decisions/answer-delivery.md:58`, `:64`; `core/src/agent-state/wake.ts:23-24` for `archivedAt` and `closed`). Simplest provocation: archive the agent after it has raised its request and ended its turn, then answer from the panel. That archiving stops a wake is **UNVERIFIED** live: `wake.ts:23` refuses on `archivedAt`, but no document shows how the host reports an archived agent, nor whether the request still shows in the queue. `messaging.md:99` says a send to an archived agent unarchives it (`agent-prompt.js:170-180`, as cited there), so a wrong guess about `archivedAt` would show as a resume plus an unarchived real agent. How the operator archives or closes the agent is **UNVERIFIED**: `messaging.md:121` says "archive or kill the target" and names no command or app control; record the one used. A pending permission is a second provocation (`wake.ts:21-22`), not preferred here: it leaves the agent waiting on the human, so it mixes two causes.
+
+| Step | Operator action | Observed and recorded |
+|---|---|---|
+| 1 | Setup and launch as sections 1-2, steps 1-3 (queue shows the request, agent stopped) | as S1 |
+| 2 | Provoke: archive or close the agent, with no message to it. Record how | the action, the time, the agent's state shown after it |
+| 3 | In the panel, answer `Use option B` and press Send. No terminal, nothing typed in the agent's input | the reply under the request. Expected: "Answer saved. The agent was not woken." (`answer-request.md:32`). Another reply, or a refusal, is a deviation: record it, the run is not S4 |
+| 4 | Observe 120 s from the reply, without touching the agent (the observation point of section 4, not a pass line) | whether a new turn starts; the spike plugin log lines of the agent, as section 3 |
+| 5 | If nothing resumed, end the wait. Terminal allowed again | resumed_at and seconds left empty; path `none` (section 4: the operator ended the wait with no resume) |
+
+**Recording.** `none` is recorded only when the operator ends the wait with no resume, per the single rule of section 4, which this section does not change. A resume at any point (no nudge: SDK wake; after a nudge: floor) is not S4: record the path of section 4 and the run is not a no-resume case. The evidence says in words: "Neither path resumed the agent: the answer is in `responses.jsonl` and no wake reached the agent." It marks `provoked` = `yes` and states the provocation used. A provoked run proves nothing about an organic failure of the SDK wake: the evidence says so.
+
+**The kill ruling is the user's.** The `kill ruling` field is filled only by the user, in their own words, with a date. The operator and QA leave it empty and hand the file to the user. The run never decides, suggests or pre-fills it (`TEMPLATE.md`).
+
+**Which scenarios a provoked file is judged on (user ruling).** A provoked evidence file is read for S1 and S4 only. S2 and S3 are N/A for that file: they belong to the real run (#201), and the fail conditions of S2 and S3 in section 4 are never applied to it (a provoked file has no resume, so "the agent did not resume" is its expected outcome, not an S2 fail).
+
+**S4 verdict.**
+
+| Pass when | Fail when |
+|---|---|
+| S1 passes as in section 4; the panel reply was "Answer saved. The agent was not woken."; no resume was seen in the wait; the evidence says that neither path resumed the agent, marks `provoked` `yes`, and leaves `kill ruling` empty for the user | S1 fails as in section 4; the agent resumed; the panel refused the answer or showed "Answer sent."; `provoked` is not `yes`; the evidence does not say that neither path resumed the agent; `kill ruling` is filled by anyone but the user, or carries no date |
+
 ## Rulings recorded (user)
 
 - Reading the resume instant with `paseo plugin logs agent-flow-spike` after the resume, at step 7, does not break S2's "no terminal": the rule covers the launch to the resume.
@@ -155,8 +183,9 @@ Until scanned, every evidence file stays in a folder **outside** `<wt>` and outs
 - **MUST**: the spike plugin is installed for timing only: no agent carries `agent-flow.message-target=27`.
 - **MUST NOT**: use `bypassPermissions` or a full-access mode (`follow-issue-run.md:69`).
 - **MUST NOT**: copy evidence into the repository before the scan; commit a file that hit.
+- **MUST**: S4 is a separate, provoked run, marked `provoked` `yes`; the kill ruling is filled only by the user, in their own words, with a date.
 - **MUST NOT**: fabricate or fill a result in `TEMPLATE.md`, or state a result in this runbook.
-- **Out of scope**: S4 (the same request answered twice, #202), the cases `none` leads to, OpenCode, any change to `core`, `daemon`, `panel` or `capture`.
+- **Out of scope**: the cases `none` leads to after the user's kill ruling, OpenCode, any change to `core`, `daemon`, `panel` or `capture`.
 
 ## Open questions / Gaps
 
@@ -166,4 +195,5 @@ Until scanned, every evidence file stays in a folder **outside** `<wt>` and outs
 - [ ] Whether Claude Code's matcher accepts the anchored request-command rule (section 1).
 - [ ] Whether the `paseo logs <agent>` cross-check shows the Phase 4 wake as a user message (section 4).
 - [ ] Whether Paseo namespaces panel and command ids per plugin, given the spike plugin and the panel plugin both register `agent-flow` / `open-agent-flow` (section 1). Until known, the operator checks which panel opens.
+- [ ] How the operator archives or closes the agent for S4, and whether an archived agent's request still shows in the queue (section 7).
 - [ ] Section for results (ruled by the user: stays an open point, no results table in this runbook): filled by the Architect once QA has judged a run.

@@ -20,3 +20,10 @@ Feature: Real round trip: the agent resumes
     When the evidence of the run is recorded
     Then it names the path that resumed the agent, the SDK wake or the responses.jsonl floor
     And it gives the seconds between the answer and the resume
+  @scenario:S4
+  Scenario: No path resumes the agent and the kill ruling goes to the user
+    Given I answered a request that no wake can reach
+    And the agent has not resumed after 120 seconds
+    When the evidence of the run is recorded
+    Then it says that neither path resumed the agent
+    And it puts the kill ruling to the user without deciding it
