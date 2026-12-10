@@ -29,7 +29,7 @@ decided_in:
 | 3 | The scope writer records each run in host state, outside the worktree: time, invoking role as the host saw it, **recorded base** (the commit at the first run, an ancestry anchor only), **target ref** (the remote-tracking ref of the PR's base branch, for example `origin/main`, never the local `main`), scope text. The first run sets the recorded base; later runs keep it. The detector reads the scope from the record; the worktree `scope.json` is only checked for tampering. |
 | 3a | Diff origin (R-A, R-E): while the recorded base is an ancestor of HEAD, git diffs from `merge-base(HEAD, recorded target ref)`, computed at each poll. A rebase or a merge of `origin/main` into the agent's branch (the local `main` does not move) gives no item. When the recorded base is no longer an ancestor: one Acknowledge item asking for a writer re-run (S17). |
 | 3b | Lockfiles (R-B): a lockfile change (`package-lock.json`) is exempt when a manifest is in scope; otherwise it is listed. A manifest is any workspace `package.json` changed in scope (`package.json:9-15` lists six workspaces): a dependency added through an in-scope `core/package.json` also changes the root `package-lock.json` and stays exempt (`out-of-scope/S15`, second row). |
-| 3c | Standard process steps (R-C): steps of the team's standard process (for example "Documentation capture", "Functional documentation capture", `proposed` in `docs/technical/capture/evidence/real-issue-run/claude-code-rerun/plan.json:88-100`) count as planned. They are identified by a **host-owned list of standard step titles** (daemon config, not agent-writable). Open design point: no source for these titles was found in this repo; S1 must name where the list comes from before it lands. |
+| 3c | Standard process steps (R-C): steps of the team's standard process (for example "Documentation capture", "Functional documentation capture", `proposed` in `docs/technical/capture/evidence/real-issue-run/claude-code-rerun/plan.json:88-100`) count as planned. They are identified by a **host-owned list of standard step titles** (daemon config, not agent-writable): the operator's `$XDG_CONFIG_HOME/agent-flow/standard-steps.json`, read by the daemon only (ruled in #217, [[drift-items]]). |
 | 4 | The daemon runs git with fixed arguments; core parses the output. |
 | 5 | PM vs architect: the PM proposed `out_of_scope` as a `request:2` with `paths`; the architect computes items in core and never writes them, which follows Q4, so no `request:2`. |
 
@@ -169,6 +169,8 @@ There is no S10: the `slice.yml:30` relabel is folded into S6. Sec = security re
 
 Shared files land in this order: **S1, S3, S4, S5, S11, S22** (`snapshot.ts`: S1, S4, S22; `snapshot-rpc`, `queue-list`, `plan-rail`: S1, S5, S11, S22; `cucumber.js` and `child-process-double.ts`: S11 only). Edits to `git-changes.ts`: **S11, S12, S16, S17, S18**; to `scope-record.ts`: **S11, S14, S15, S17**. Order differs from the epic's: story 3 first (walking skeleton, no new I/O), S8 after S9 (R-F; the host must see the invoker before it records it), S8 before S11 (the record supplies the recorded base and target ref), panel changes ride inside each detector slice (the core type equals the wire schema, [[queue-core]]), E2E last.
 
+Already landed ahead of their slices: S4's reader rule (the requests reader refuses a `drift:` id) landed in #216, and `wakeOf` refuses one too since the US1 fix round; the R-C daemon read of the operator's `standard-steps.json` landed in #217. The `drift-approval/S4` lane therefore only activates its scenario (removes `@wip` and binds it).
+
 ### Lanes
 
 | Lane | Slices | Starts | Files touched | Waits for |
@@ -240,14 +242,14 @@ Kill bar (ruled): zero flagged items on normal runs; a type above it is dropped.
 | R-B | Lockfiles | Exempt when the manifest is in scope, else listed. | S11 (`out-of-scope/S15`, `S16`) |
 | R-C | Standard process steps | Count as planned (host-owned title list). | S1 (title list), S2 (`proposed-step-drift/S5`, whose plan also holds rework steps) |
 
-All rows are ruled; for rows after Q4 the Effect column names the slice that carries the ruling. Two points stay open (section 9).
+All rows are ruled; for rows after Q4 the Effect column names the slice that carries the ruling. One point stays open (section 9, open point 2).
 
 ## 9. Gaps in the plan, resolved here by inference
 
 | Point | Reading taken |
 |---|---|
 | Open point 2: item kinds beyond `added_step`, `out_of_scope`, `out_of_spec`: scope tamper (S14), widening (S15), lost base (S17) have no named `<kind>` | features say "tamper item", "widening item", "item asking for a writer re-run"; the `drift:<kind>` names are to be fixed in S14, S15, S17 |
-| Open point 1: source of the standard step titles | no source found in this repo (R-C); S1 names the host-owned list before it lands |
+| Open point 1: source of the standard step titles | closed in #217: the operator's `standard-steps.json` under `XDG_CONFIG_HOME` ([[drift-items]]) |
 | S8 after S9 | the host sees the role only in the hook payload (`fact-append.ts:36-40`); the writer run through Bash has no payload, so the hook must hand the invoker over. The hand-over moved from S9 to S8 (ruling on #223: a host-state mark keyed by the worktree, which S8's writer reads, so mark and reader land together); S8 still follows S9, whose guard decides who may run the writer before any run is recorded |
 | S18 after S17 | `git-changes.ts` has one editor at a time; D therefore waits for S17 as well as S11 |
 | Lane of S5 | lane A (section 4) |

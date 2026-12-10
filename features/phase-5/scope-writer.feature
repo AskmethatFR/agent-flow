@@ -9,9 +9,9 @@ Feature: The scope writer writes scope.json from the issue's Touches and records
     Given a worktree bound to issue 42 whose body has the "## Touches" entries "`core/src/drift/**`" and "`features/phase-5/drift-approval.feature`"
     When the pm role runs agent-flow-scope on the worktree
     Then .agent-flow/scope.json holds the entries "core/src/drift/**" and "features/phase-5/drift-approval.feature"
-    And the reply is "written"
+    And the writer replies "written"
 
-  @scenario:S2 @wip
+  @scenario:S2
   Scenario Outline: A refused entry stops the write
     Given a worktree bound to issue 42 whose "## Touches" section holds the entry <entry>
     And .agent-flow/scope.json does not exist
@@ -27,14 +27,14 @@ Feature: The scope writer writes scope.json from the issue's Touches and records
       | "`**`"            | catch-all pattern              |
       | "plugin manifest" | entry is not a backticked path |
 
-  @scenario:S3 @wip
+  @scenario:S3
   Scenario: No Touches section is refused
     Given a worktree bound to issue 42 whose body has no "## Touches" section
     When the pm role runs agent-flow-scope on the worktree
     Then the writer refuses with the reason "no Touches section"
     And .agent-flow/scope.json does not exist
 
-  @scenario:S4 @wip
+  @scenario:S4
   Scenario: No issue binding is refused
     Given a worktree with no issue binding in host state
     When the pm role runs agent-flow-scope on the worktree

@@ -5,14 +5,18 @@ import type { ContractError } from '../contracts/contract-error'
 import { readLocatedDecisions } from '../contracts/decisions'
 import { firstViolation, readJsonl } from '../contracts/jsonl'
 import type { JsonlContract } from '../contracts/jsonl'
-import { readPlan } from '../contracts/plan'
-import type { PlanStep, ReadPlanResult } from '../contracts/plan'
+import type { PlanStep } from '../contracts/plan'
 import { requestsContract } from '../contracts/requests'
-import { responsesContract } from '../contracts/responses'
+import { responseIdsOf, responsesContract } from '../contracts/responses'
 import { verifiedFactsContract } from '../contracts/verified-facts'
+import { DRIFT_ID_PREFIX, driftOf } from '../drift/drift'
+import { standardTitlesOf } from '../drift/standard-steps'
+import { readPlanFile, unavailableError, unavailableErrors } from './agent-flow-file'
+import type { AgentFlowFile, FileUnavailable } from './agent-flow-file'
 import { readCiStatus } from './ci-status'
 import type { CiState } from './ci-status'
 import { readFactLine } from './fact-line'
+import type { QueuedRequest } from './queued-request'
 import { mutationLabelOf, readMutationReport } from './mutation-report'
 import type { ParsedMutationReport } from './mutation-report'
 import { readTestReport } from './test-report'
@@ -25,11 +29,7 @@ export const MAX_REPORTS_PER_BUILD = 200
 export const MAX_UNATTACHED_FACTS = 50
 export const MAX_QUEUED_REQUESTS = 50
 
-export type FileUnavailable = {
-  readonly unavailable: 'missing' | 'unreadable' | 'too-large'
-}
-
-export type AgentFlowFile = string | FileUnavailable
+export type { AgentFlowFile, FileUnavailable }
 
 export type AgentStatusUnavailable = { readonly unavailable: 'host-error' }
 
@@ -54,6 +54,10 @@ export type SnapshotFiles = {
   readonly unattachedEntries?: readonly string[]
   readonly requests?: AgentFlowFile
   readonly responses?: AgentFlowFile
+  // The operator's standard-steps.json, outside every worktree (drift-items.md, R-C).
+  readonly standardSteps?: AgentFlowFile
+  // The daemon's record of the drift answers sent from the panel, outside the worktree (drift-approval.md).
+  readonly answerRecord?: AgentFlowFile
 }
 
 export type FactEntries = {
@@ -61,9 +65,6 @@ export type FactEntries = {
   readonly unattached: readonly string[]
   readonly errors: readonly ContractError[]
 }
-
-const unavailableErrors = (file: string, { unavailable }: FileUnavailable): ContractError[] =>
-  unavailable === 'missing' ? [] : [unavailableError(file, unavailable)]
 
 const recordFile = 'verified-facts-record'
 
@@ -107,16 +108,7 @@ export const factEntriesOf = (file: AgentFlowFile, record: AgentFlowFile): FactE
   return { entries, unattached, errors: [...errors, ...recordErrors, ...capErrors(verifiedFactsContract.file, unconfirmed)] }
 }
 
-export type QueuedRequest = {
-  readonly id: string
-  readonly step: string
-  readonly role: string
-  readonly type: string
-  readonly text: string
-  readonly options: readonly string[]
-  readonly blocking: boolean
-  readonly waitingTime: TimeSpent | null
-}
+export type { QueuedRequest }
 
 export type Queue = {
   readonly queue: readonly QueuedRequest[]
@@ -125,7 +117,7 @@ export type Queue = {
   readonly errors: readonly ContractError[]
 }
 
-type RawRequest = Omit<QueuedRequest, 'options' | 'waitingTime'> & {
+type RawRequest = Omit<QueuedRequest, 'options' | 'waitingTime' | 'origin'> & {
   readonly at: string
   readonly options?: readonly string[]
 }
@@ -141,7 +133,7 @@ const answersOf = (responses: AgentFlowFile): Answers => {
     return { ids: new Set(), errors: unavailableErrors(responsesContract.file, responses) }
   }
   const { records, errors } = readJsonl(responsesContract, responses)
-  return { ids: new Set(records.map(({ record }) => (record as { id: string }).id)), errors }
+  return { ids: responseIdsOf(records), errors }
 }
 
 // Oldest first: each instant is parsed once, before the sort, never in the comparator. A request whose
@@ -158,24 +150,37 @@ export const queueOf = (requests: AgentFlowFile, responses: AgentFlowFile, now: 
   }
   const { records, errors } = readJsonl(requestsContract, requests)
   const answers = answersOf(responses)
-  const pending = records
+  // Q4: drift: ids belong to computed drift items; an agent request taking one would share its key and its answer.
+  // The error never echoes the id.
+  const reserved: ContractError[] = []
+  const allowed = records.filter(({ record, location }) => {
+    if (!(record as RawRequest).id.startsWith(DRIFT_ID_PREFIX)) return true
+    reserved.push({ file: requestsContract.file, location, field: 'id', message: `uses the reserved prefix ${DRIFT_ID_PREFIX}` })
+    return false
+  })
+  const pending = allowed
     .filter(({ record }) => !answers.ids.has((record as RawRequest).id))
     .map(({ record }) => {
       const { at, options, ...request } = record as RawRequest
       const raisedAt = instantOf(at)
-      const queued: QueuedRequest = { ...request, options: options ?? [], waitingTime: waitingTimeFrom(raisedAt, now) }
+      const queued: QueuedRequest = {
+        ...request,
+        options: options ?? [],
+        waitingTime: waitingTimeFrom(raisedAt, now),
+        origin: 'request',
+      }
       return { queued, sortKey: raisedAt ?? Number.POSITIVE_INFINITY }
     })
     .sort((a, b) => a.sortKey - b.sortKey)
     .map(({ queued }) => queued)
   // The cap comes after the sort and the answers: the oldest pending requests are kept, the rest counted.
-  // Errors stay uncapped here: each file is already capped by readJsonl (MAX_ERRORS + 1), at most twice that.
+  // Each file is capped at MAX_ERRORS + 1: the requests file once its reserved-id errors join its line errors.
   const omittedRequests = Math.max(0, pending.length - MAX_QUEUED_REQUESTS)
   return {
     queue: pending.slice(0, MAX_QUEUED_REQUESTS),
     omittedRequests,
     requestsUnreadable: requests.length > MAX_TEXT_LENGTH,
-    errors: [...errors, ...answers.errors],
+    errors: [...capErrors(requestsContract.file, [...errors, ...reserved]), ...answers.errors],
   }
 }
 
@@ -311,19 +316,6 @@ const currentAgentOf = (
     ? null
     : { role: step.role, state: displayStateOf(agentStatus) }
 
-const unavailableMessages: Record<FileUnavailable['unavailable'], string> = {
-  missing: 'is missing',
-  unreadable: 'cannot be read',
-  'too-large': `exceeds ${MAX_TEXT_LENGTH} characters`,
-}
-
-const unavailableError = (file: string, code: FileUnavailable['unavailable']): ContractError => ({
-  file,
-  location: null,
-  field: null,
-  message: unavailableMessages[code],
-})
-
 const agentStateMessages: Record<AgentStatusUnavailable['unavailable'], string> = {
   'host-error': 'cannot be read from the host',
 }
@@ -339,11 +331,6 @@ const isStatusUnavailable = (
   agentStatus: string | AgentStatusUnavailable | undefined,
 ): agentStatus is AgentStatusUnavailable =>
   typeof agentStatus === 'object' && agentStatus !== null && agentStatus.unavailable === 'host-error'
-
-const readPlanFile = (planFile: AgentFlowFile): ReadPlanResult =>
-  typeof planFile === 'string'
-    ? readPlan(planFile)
-    : { accepted: false, errors: [unavailableError('plan.json', planFile.unavailable)] }
 
 const decisionsFile = 'decisions.jsonl'
 
@@ -613,6 +600,10 @@ export const buildSnapshot = (
   const verified = [...testReports.verified, ...mutationReports.verified, ...factLines.verified]
   const ranSteps = new Set([...testReports.ranSteps, ...mutationReports.ranSteps, ...factLines.ranSteps])
   const current = currentStepOf(plan.steps)
+  // Drift items follow the requests, as an undated request does, inside the same cap of 50.
+  const standard = standardTitlesOf(files.standardSteps ?? missingFile)
+  const drift = driftOf(plan.steps, standard.titles, files.answerRecord)
+  const shownDrift = drift.items.slice(0, MAX_QUEUED_REQUESTS - queue.length)
   return {
     issue: plan.issue,
     title: plan.title,
@@ -622,10 +613,12 @@ export const buildSnapshot = (
     ci,
     unattachedFacts: unattached.facts,
     omittedUnattachedFacts: unattached.omitted,
-    queue,
-    omittedRequests,
+    queue: [...queue, ...shownDrift],
+    omittedRequests: omittedRequests + drift.items.length - shownDrift.length,
     requestsUnreadable,
     errors: [
+      ...standard.errors,
+      ...drift.errors,
       ...errors,
       ...testReports.errors,
       ...mutationReports.errors,

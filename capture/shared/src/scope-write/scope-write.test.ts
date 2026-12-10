@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { bindIssue } from '../plan-seed/plan-seed'
-import { hostStateFolder } from '../shared/host-state'
+import { bindIssue } from '../plan-seed'
+import { hostStateFolder, issueBindingFile } from '../shared/host-state'
 import { refusalFor } from '../shared/confinement'
 import { createScopeWriter } from './scope-write'
 import type { ScopeWriterIo } from './scope-write'
@@ -42,7 +42,7 @@ const writerWith = (reply: () => string, overrides: Partial<ScopeWriterIo> = {})
 
 const bindingFile = (): string => {
   const folder = hostStateFolder(root, worktree, refusalFor('test'))
-  return join(folder as string, 'issue-binding')
+  return join(folder as string, issueBindingFile)
 }
 
 const refused = (file: string, message: string, location: string | null = null, field: string | null = null) => ({
@@ -127,6 +127,18 @@ describe('writeScope', () => {
       refused('scope.json', 'must be relative to the repository root', 'paths[0]', 'paths'),
     )
     expect(readdirSync(join(worktree, '.agent-flow'))).toEqual([])
+  })
+
+  it.each<[string, string, string]>([
+    ['no Touches section', '## Goal\n- `a.ts`\n', 'has no Touches section'],
+    ['a Touches bullet that is not a backticked path', '## Touches\n- `a.ts`\n- plugin manifest\n', 'has a Touches entry that is not a backticked path'],
+  ])('refuses an issue with %s, keeps the scope.json of an earlier run and names no issue text', (_case, body, message) => {
+    bindIssue(root, worktree, '42')
+    writeFileSync(scopePath, '{"issue":"#42","paths":["old.ts"]}')
+
+    expect(writerWith(() => ghReplyOf(body))(root, worktree)).toEqual(refused('issue', message))
+    expect(readFileSync(scopePath, 'utf8')).toBe('{"issue":"#42","paths":["old.ts"]}')
+    expect(readdirSync(join(worktree, '.agent-flow'))).toEqual(['scope.json'])
   })
 
   it('refuses a worktree whose .agent-flow is missing', () => {

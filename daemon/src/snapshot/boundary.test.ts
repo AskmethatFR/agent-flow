@@ -10,7 +10,8 @@ const productionFiles = readdirSync(daemonSource, { recursive: true, encoding: '
   .filter((path) => path.endsWith('.ts') && !path.endsWith('.test.ts'))
   .map((path) => ({ path, text: readFileSync(join(daemonSource, path), 'utf8') }))
 
-const allowedImport = /^(\.{1,2}\/.*|node:.+|@agent-flow\/core\/(snapshot|contracts|agent-state)|zod)$/
+// drift: the answer RPC routes a drift id's answer to the daemon's answer record (drift-approval.md).
+const allowedImport = /^(\.{1,2}\/.*|node:.+|@agent-flow\/core\/(snapshot|contracts|agent-state|drift)|zod)$/
 
 const businessTokens = [
   'Date.parse',
