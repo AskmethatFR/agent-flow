@@ -57,7 +57,8 @@ const pairingRule = (record: unknown): SchemaViolation | undefined => {
 }
 
 // verified-fact:2 bounds a line's failures: at most 20 tests of at most 512 characters each, as
-// written in the line, keep a line under 12 KB, so the 1 MiB file still holds some 90 of the reddest runs.
+// written in the line, keep a line under 32 KiB of UTF-8 (3-byte characters at worst), so the 1 MiB
+// file, whose append cap counts bytes, still holds some 32 of the reddest runs.
 export const MAX_FAILURES = 20
 export const MAX_TEST_ID_LENGTH = 512
 

@@ -552,6 +552,15 @@ describe('validateVerifiedFacts on failures (verified-fact:2)', () => {
     )
   })
 
+  // Security F5 on #235: the append cap counts UTF-8 bytes, the id bound UTF-16 units. A 3-byte
+  // character JSON writes unescaped (東, U+2028) gives the worst line in bytes: some 32 runs per MiB.
+  it.each([['東'], [' ']])('keeps the worst line of ids made of %j under 32 KiB of UTF-8', (unit) => {
+    const failures = Array.from({ length: MAX_FAILURES }, () => failureOf(unit.repeat(MAX_TEST_ID_LENGTH)))
+    const line = lineText(factWith({ failures }))
+    expect(validateVerifiedFacts(line)).toEqual({ accepted: true })
+    expect(new TextEncoder().encode(`${line}\n`).length).toBeLessThan(32 * 1024)
+  })
+
   it('states the failures rules in the schema description', () => {
     expect(verifiedFactsSchema.description).toContain('failures only on vitest and cucumber-js lines')
     expect(verifiedFactsSchema.description).toContain(`at most ${MAX_FAILURES} failures`)

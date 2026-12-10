@@ -1,7 +1,5 @@
 import { realpathSync } from 'node:fs'
-import * as nodePath from 'node:path'
-import { join } from 'node:path'
-import type { PlatformPath } from 'node:path'
+import { type PlatformPath, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { checkContractFile } from '@agent-flow/core/contracts'
 import type { ValidationResult } from '@agent-flow/core/contracts'
 import { digestOf, failuresOf } from '@agent-flow/core/drift'
@@ -53,12 +51,17 @@ type Parsed = { readonly accepted: true; readonly counts: Counts } | { readonly 
 // home. The id keeps the path relative to the worktree, resolved from it as a relative name is; a
 // file outside the worktree, on another drive, or the worktree itself gives no id and its failure is dropped.
 // paths is the host's path module; a test passes win32 to drive the Windows rules on any host.
+type PathRules = Pick<PlatformPath, 'isAbsolute' | 'relative' | 'resolve' | 'sep'>
+
 export const relativeFileOf =
-  (realWorktree: string, paths: PlatformPath = nodePath) =>
+  (realWorktree: string, paths: PathRules = { isAbsolute, relative, resolve, sep }) =>
   (file: string): string | undefined => {
     const path = paths.relative(realWorktree, paths.resolve(realWorktree, file))
+    const segments = path.split(paths.sep)
     // Security F3 on #235: across Windows drives relative() returns the absolute path itself.
-    return path === '' || path.split(paths.sep)[0] === '..' || paths.isAbsolute(path) ? undefined : path
+    if (path === '' || segments[0] === '..' || paths.isAbsolute(path)) return undefined
+    // Dev-lead F1: '/' on every host, as vitest names a file and the loop ids are written.
+    return segments.join('/')
   }
 
 const testCountsOf =
@@ -67,13 +70,13 @@ const testCountsOf =
     const parsed = readTestReport(text)
     if (!parsed.accepted) return parsed
     const { source, passed, total, failedSuites } = parsed.report
+    if (source !== tool) return { accepted: false, message: `is not a ${tool} JSON report` }
     // Security F2 on #235 (CWE-200): a test named from __filename holds a machine path in its name.
+    // A degenerate home ('' or '/') matches every name and drops every failure: safe, and hostStateFolder refuses it after.
     const named = parsed.failedTests.filter(({ name }) => !name.includes(realWorktree) && !name.includes(home))
     // verified-fact:2: a fingerprint is core's digest, the first 128 bits of the message's SHA-256 in hex.
     const failures = failuresOf(named, digestOf, relativeFileOf(realWorktree))
-    return source === tool
-      ? { accepted: true, counts: { passed, total, failedSuites, ...failures } }
-      : { accepted: false, message: `is not a ${tool} JSON report` }
+    return { accepted: true, counts: { passed, total, failedSuites, ...failures } }
   }
 
 const mutationCountsOf = (text: string): Parsed => {

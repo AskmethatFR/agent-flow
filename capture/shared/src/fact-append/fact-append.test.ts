@@ -851,8 +851,9 @@ describe('relativeFileOf on Windows paths', () => {
   it.each([
     ['a file on another drive', 'D:\\Users\\dev\\w\\a.test.ts', undefined],
     ['a file above the worktree', 'C:\\Users\\dev\\a.test.ts', undefined],
-    ['a file under the worktree', 'C:\\Users\\dev\\w\\core\\a.test.ts', 'core\\a.test.ts'],
-    ['a relative name', 'core\\a.test.ts', 'core\\a.test.ts'],
+    // Dev-lead F1: the id always uses '/', as vitest names, the ADR and the feature ids do.
+    ['a file under the worktree', 'C:\\Users\\dev\\w\\core\\a.test.ts', 'core/a.test.ts'],
+    ['a relative name', 'core\\a.test.ts', 'core/a.test.ts'],
   ])('maps %s', (_case, file, expected) => {
     expect(relativeFileOf('C:\\Users\\dev\\w', win32)(file)).toBe(expected)
   })
