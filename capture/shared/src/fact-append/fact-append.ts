@@ -1,7 +1,10 @@
+import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { checkContractFile } from '@agent-flow/core/contracts'
 import type { ValidationResult } from '@agent-flow/core/contracts'
+import { failuresOf } from '@agent-flow/core/drift'
+import type { Failure } from '@agent-flow/core/drift'
 import { ROLE_IDS, factStepOf } from '@agent-flow/core/lifecycle'
 import { readMutationReport, readTestReport } from '@agent-flow/core/snapshot'
 import { appendLine } from '../shared/confined-append'
@@ -40,19 +43,34 @@ const hostRoleOf = (agentType: unknown): string | undefined => {
 }
 
 type Counts =
-  | { readonly passed: number; readonly total: number; readonly failedSuites: number }
+  | { readonly passed: number; readonly total: number; readonly failedSuites: number; readonly failures?: readonly Failure[] }
   | { readonly detected: number; readonly surviving: number }
 
 type Parsed = { readonly accepted: true; readonly counts: Counts } | { readonly accepted: false; readonly message: string }
 
+// verified-fact:2: the fingerprint of a failure message is the first 128 bits of its SHA-256, in hex.
+// shortcut: hashed here with node:crypto because core has no SHA-256 yet; move to core's digest once S0 lands.
+const fingerprintOf = (message: string): string => createHash('sha256').update(message).digest('hex').slice(0, 32)
+
+// Security F1 on #235 (CWE-200): vitest names a suite by its absolute path, which holds the user's
+// home. The id keeps the path relative to the worktree, resolved from it as a relative name is; a
+// file outside the worktree, or the worktree itself, gives no id and its failure is dropped.
+const relativeFileOf =
+  (realWorktree: string) =>
+  (file: string): string | undefined => {
+    const path = relative(realWorktree, resolve(realWorktree, file))
+    return path === '' || path.split(sep)[0] === '..' ? undefined : path
+  }
+
 const testCountsOf =
   (tool: 'vitest' | 'cucumber-js') =>
-  (text: string): Parsed => {
+  (text: string, realWorktree: string): Parsed => {
     const parsed = readTestReport(text)
     if (!parsed.accepted) return parsed
     const { source, passed, total, failedSuites } = parsed.report
+    const failures = failuresOf(parsed.failedTests, fingerprintOf, relativeFileOf(realWorktree))
     return source === tool
-      ? { accepted: true, counts: { passed, total, failedSuites } }
+      ? { accepted: true, counts: { passed, total, failedSuites, ...failures } }
       : { accepted: false, message: `is not a ${tool} JSON report` }
   }
 
@@ -65,7 +83,7 @@ const mutationCountsOf = (text: string): Parsed => {
 
 // Each tool writes its JSON report at one fixed path (docs verified-facts.md S12 (f)), read by core's
 // own reader, which refuses an over-bound report whole before JSON.parse.
-type Report = { readonly folder: string; readonly path: string; readonly countsOf: (text: string) => Parsed }
+type Report = { readonly folder: string; readonly path: string; readonly countsOf: (text: string, realWorktree: string) => Parsed }
 
 const reports: Record<Tool, Report> = {
   vitest: { folder: 'reports/vitest', path: 'reports/vitest/vitest.json', countsOf: testCountsOf('vitest') },
@@ -129,7 +147,7 @@ const countsOf = (io: AppendIo, realWorktree: string, run: ObservedRun): Counts 
   const swapped = confirmReportFolder(realWorktree, report, refuseReport) ?? confirmReportFile(io, path, read, refuseReport)
   if (swapped !== undefined) return swapped
   if (!writtenDuring(run, read)) return refuseReport('was not written during the run')
-  const parsed = report.countsOf(read.text)
+  const parsed = report.countsOf(read.text, realWorktree)
   return parsed.accepted ? parsed.counts : refuseReport(parsed.message)
 }
 

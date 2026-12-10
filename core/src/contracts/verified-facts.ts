@@ -56,8 +56,25 @@ const pairingRule = (record: unknown): SchemaViolation | undefined => {
     : undefined
 }
 
+// verified-fact:2 bounds a line's failures: at most 20 tests of at most 512 characters each keep a
+// line near 12 KB, so the 1 MiB file still holds dozens of the reddest runs.
+export const MAX_FAILURES = 20
+export const MAX_TEST_ID_LENGTH = 512
+
+// verified-fact:2: failures belong to the per-test tools only; the schema has already fixed their shape.
+const failureRule = (record: unknown): SchemaViolation | undefined => {
+  const fact = record as Record<string, unknown>
+  if (!Object.hasOwn(fact, 'failures')) return undefined
+  if (fact.tool === 'stryker') return { path: ['failures'], message: 'is not allowed' }
+  const failures = fact.failures as readonly { readonly test: string }[]
+  if (failures.length > MAX_FAILURES) return { path: ['failures'], message: `must hold at most ${MAX_FAILURES} failures` }
+  return failures.some(({ test }) => test.length > MAX_TEST_ID_LENGTH)
+    ? { path: ['failures'], message: `must name each test in at most ${MAX_TEST_ID_LENGTH} characters` }
+    : undefined
+}
+
 const recordRule = (record: unknown): SchemaViolation | undefined =>
-  countRule(record) ?? pairingRule(record)
+  countRule(record) ?? failureRule(record) ?? pairingRule(record)
 
 // 138 is the shortest valid compact line of any tool: the stryker line with 0 detected and 1
 // surviving, a step, attachment role, role qa and roleFrom host (the shortest vitest line is 148

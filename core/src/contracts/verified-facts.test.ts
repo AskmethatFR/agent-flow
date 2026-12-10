@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import verifiedFactsSchema from '../../schemas/verified-facts.schema.json' with { type: 'json' }
 import { ROLE_IDS } from '../lifecycle/roles'
-import { validateVerifiedFacts, verifiedFactsContract } from './verified-facts'
+import { MAX_TEXT_LENGTH } from './contract-error'
+import { MAX_FAILURES, MAX_TEST_ID_LENGTH, validateVerifiedFacts, verifiedFactsContract } from './verified-facts'
 
 const attachedVitest = {
   at: '2026-11-23T12:00:00.000Z',
@@ -74,7 +75,7 @@ const rejection = (location: number | null, field: string | null, message: strin
 
 describe('verified-facts.schema.json', () => {
   it('declares the schema version in its $id', () => {
-    expect(verifiedFactsSchema.$id).toBe('urn:agent-flow:schema:verified-fact:1')
+    expect(verifiedFactsSchema.$id).toBe('urn:agent-flow:schema:verified-fact:2')
   })
 })
 
@@ -460,5 +461,82 @@ describe('validateVerifiedFacts', () => {
   it('states the count relations in the schema description', () => {
     expect(verifiedFactsSchema.description).toContain('passed never exceeds total')
     expect(verifiedFactsSchema.description).toContain('detected and surviving are never both 0')
+  })
+})
+
+// Test list, verified-fact:2 failures (slice S21):
+// - a vitest or cucumber-js line carrying failures is accepted; an empty list too
+// - a stryker line carrying failures is refused by its key
+// - failures of the wrong shape are refused by the key failures (not an array, an item that is not
+//   an object, a missing or extra key such as message, an empty or non-string test, a fingerprint
+//   that is not 32 lowercase hex)
+// - at most MAX_FAILURES failures: at the cap accepted, one past refused
+// - a test id of at most MAX_TEST_ID_LENGTH characters: at the bound accepted, one past refused,
+//   and the refusal never echoes the id
+// - the schema description states the failures rules
+describe('validateVerifiedFacts on failures (verified-fact:2)', () => {
+  const fingerprint = '0123456789abcdef0123456789abcdef'
+  const failureOf = (test: string) => ({ test, fingerprint })
+
+  it.each([
+    ['vitest', [failureOf('core/src/a.test.ts > fails'), failureOf('core/src/b.test.ts > fails too')]],
+    ['cucumber-js', [failureOf('features/a.feature:S1')]],
+    ['vitest', []],
+  ])('accepts a %s line carrying the failures %j', (tool, failures) => {
+    const text = lineText({ ...toolFact(tool), failures })
+    expect(validateVerifiedFacts(text)).toEqual({ accepted: true })
+  })
+
+  it.each([
+    ['not an array', 'a fails'],
+    ['an item that is not an object', ['a fails']],
+    ['an item without test', [{ fingerprint }]],
+    ['an item without fingerprint', [{ test: 'a > fails' }]],
+    ['an item carrying the message', [{ ...failureOf('a > fails'), message: 'expected 2 to be 3' }]],
+    ['an empty test', [failureOf('')]],
+    ['a test that is not a string', [{ test: 7, fingerprint }]],
+    ['a fingerprint of 31 hex digits', [{ test: 'a > fails', fingerprint: fingerprint.slice(1) }]],
+    ['a fingerprint of 33 hex digits', [{ test: 'a > fails', fingerprint: `${fingerprint}0` }]],
+    ['an uppercase fingerprint', [{ test: 'a > fails', fingerprint: fingerprint.toUpperCase() }]],
+    ['a fingerprint that is not hex', [{ test: 'a > fails', fingerprint: `${fingerprint.slice(1)}g` }]],
+    ['a fingerprint that is the message', [{ test: 'a > fails', fingerprint: 'expected 2 to be 3' }]],
+  ])('refuses failures with %s, naming the key failures', (_case, failures) => {
+    const text = fileText(lineText(attachedVitest), lineText(factWith({ failures })))
+    expect(validateVerifiedFacts(text)).toEqual(rejection(2, 'failures', expect.any(String)))
+  })
+
+  it.each([[[failureOf('a > fails')]], [[]]])('refuses a stryker line carrying the failures %j', (failures) => {
+    const text = fileText(lineText(attachedVitest), lineText({ ...unattachedStryker, failures }))
+    expect(validateVerifiedFacts(text)).toEqual(rejection(2, 'failures', 'is not allowed'))
+  })
+
+  it('accepts MAX_FAILURES failures and refuses one more', () => {
+    const failures = Array.from({ length: MAX_FAILURES + 1 }, (_, index) => failureOf(`a > fails ${index}`))
+    expect(validateVerifiedFacts(lineText(factWith({ failures: failures.slice(1) })))).toEqual({ accepted: true })
+    expect(validateVerifiedFacts(lineText(factWith({ failures })))).toEqual(
+      rejection(1, 'failures', `must hold at most ${MAX_FAILURES} failures`),
+    )
+  })
+
+  it('accepts a test id of MAX_TEST_ID_LENGTH characters and refuses one more, never echoing it', () => {
+    const longest = 'x'.repeat(MAX_TEST_ID_LENGTH)
+    const atBound = [failureOf('a > fails'), failureOf(longest)]
+    expect(validateVerifiedFacts(lineText(factWith({ failures: atBound })))).toEqual({ accepted: true })
+    const pastBound = [failureOf('a > fails'), failureOf(`${longest}y`)]
+    const result = validateVerifiedFacts(lineText(factWith({ failures: pastBound })))
+    expect(result).toEqual(rejection(1, 'failures', `must name each test in at most ${MAX_TEST_ID_LENGTH} characters`))
+    expect(JSON.stringify(result)).not.toContain('xxxx')
+  })
+
+  it('caps the line: MAX_FAILURES failures of MAX_TEST_ID_LENGTH characters stay far under the 1 MiB bound', () => {
+    const failures = Array.from({ length: MAX_FAILURES }, () => failureOf('x'.repeat(MAX_TEST_ID_LENGTH)))
+    expect(lineText(factWith({ failures })).length).toBeLessThan(MAX_TEXT_LENGTH / 64)
+  })
+
+  it('states the failures rules in the schema description', () => {
+    expect(verifiedFactsSchema.description).toContain('failures only on vitest and cucumber-js lines')
+    expect(verifiedFactsSchema.description).toContain(`at most ${MAX_FAILURES} failures`)
+    expect(verifiedFactsSchema.description).toContain(`at most ${MAX_TEST_ID_LENGTH} characters`)
+    expect(verifiedFactsSchema.description).toContain('never the message text')
   })
 })

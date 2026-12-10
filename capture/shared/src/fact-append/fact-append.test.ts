@@ -106,6 +106,73 @@ describe('appendFact', () => {
     )
   })
 
+  // verified-fact:2 (slice S21): the fingerprint is the first 128 bits of the SHA-256 of the message, in hex.
+  it('appends each failed test with the fingerprint of its message and never the message', () => {
+    const message = 'AssertionError: expected 2 to be 3'
+    const failed = { fullName: 'counts three', status: 'failed', failureMessages: [message] }
+    writeFileSync(
+      join(worktree, 'reports', 'vitest', 'vitest.json'),
+      JSON.stringify({
+        numTotalTests: 5,
+        numPassedTests: 4,
+        numFailedTestSuites: 1,
+        testResults: [{ name: 'core/src/drift/loop.test.ts', assertionResults: [failed] }],
+      }),
+    )
+    expect(appendFact(worktree, { agentType: 'qa', at })).toEqual({ accepted: true })
+    const fingerprint = createHash('sha256').update(message).digest('hex').slice(0, 32)
+    const failures = [{ test: 'core/src/drift/loop.test.ts > counts three', fingerprint }]
+    expect(readFileSync(factsPath, 'utf8')).toBe(
+      `${JSON.stringify({ at, tool: 'vitest', step: '2', attachment: 'role', role: 'qa', roleFrom: 'host', passed: 4, total: 5, failedSuites: 1, failures })}\n`,
+    )
+  })
+
+  // Security F1 on #235 (CWE-200): vitest writes a suite name as an absolute path; the line and its
+  // host record keep it relative to the worktree, and drop a test whose file is outside it.
+  const writeRedReport = (...names: string[]): void =>
+    writeFileSync(
+      join(worktree, 'reports', 'vitest', 'vitest.json'),
+      JSON.stringify({
+        numTotalTests: 5,
+        numPassedTests: 4,
+        numFailedTestSuites: 1,
+        testResults: names.map((name) => ({
+          name,
+          assertionResults: [{ fullName: 'counts three', status: 'failed', failureMessages: ['boom'] }],
+        })),
+      }),
+    )
+
+  const recordPathOf = (): string => {
+    const folder = createHash('sha256').update(worktree).digest('hex')
+    return join(home, '.local', 'state', 'agent-flow', 'worktrees', folder, 'verified-facts.jsonl')
+  }
+
+  it('keeps a suite name under the worktree as a path relative to it, in the line and in its host record', () => {
+    writeRedReport(join(worktree, 'core', 'src', 'x.test.ts'))
+    expect(appendFact(worktree, { agentType: 'qa', at })).toEqual({ accepted: true })
+    for (const path of [factsPath, recordPathOf()]) {
+      const text = readFileSync(path, 'utf8')
+      expect(JSON.parse(text).failures).toEqual([{ test: 'core/src/x.test.ts > counts three', fingerprint: expect.any(String) }])
+      expect(text).not.toContain(root)
+    }
+  })
+
+  it.each([
+    ['an absolute path outside the worktree', () => join(root, 'outside', 'x.test.ts')],
+    ['a relative path leaving the worktree', () => join('..', 'outside', 'x.test.ts')],
+    ['the worktree itself', () => worktree],
+    ['the folder holding the worktree', () => root],
+    ['an empty name', () => ''],
+  ])('drops a failed test whose suite name is %s, keeping the others and the counts', (_case, nameOf) => {
+    writeRedReport(nameOf(), join(worktree, 'a.test.ts'))
+    expect(appendFact(worktree, { agentType: 'qa', at })).toEqual({ accepted: true })
+    const text = readFileSync(factsPath, 'utf8')
+    expect(JSON.parse(text)).toMatchObject({ passed: 4, total: 5, failures: [{ test: 'a.test.ts > counts three' }] })
+    expect(text).not.toContain(root)
+    expect(text).not.toContain('outside')
+  })
+
   it('marks the line only-step, keeping the host role, when the only step in progress is another role', () => {
     writeFileSync(join(agentFlow, 'plan.json'), planWith([stepOf('1', 'dev-a', 'in_progress')]))
     expect(appendFact(worktree, { agentType: 'qa', at })).toEqual({ accepted: true })

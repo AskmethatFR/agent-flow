@@ -7,8 +7,13 @@ export type ParsedTestReport = {
   readonly failedSuites: number
 }
 
+// A failed test of the report: its suite file as the report names it (vitest writes an absolute
+// path), its name, and its failure message text. Untrusted, kept in memory only: core's
+// drift/failure.ts turns it into a relative id and a fingerprint before anything is stored.
+export type FailedTest = { readonly file: string; readonly name: string; readonly message: string }
+
 export type ReadTestReportResult =
-  | { readonly accepted: true; readonly report: ParsedTestReport }
+  | { readonly accepted: true; readonly report: ParsedTestReport; readonly failedTests: readonly FailedTest[] }
   | { readonly accepted: false; readonly message: string }
 
 const refusedWith = (message: string): ReadTestReportResult => ({ accepted: false, message })
@@ -44,6 +49,29 @@ const cucumberReportOf = (features: readonly unknown[]): ParsedTestReport | null
     : { source: 'cucumber-js', passed: outcomes.filter(Boolean).length, total: outcomes.length, failedSuites: 0 }
 }
 
+const isTextList = (value: unknown): value is readonly string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string')
+
+// A failed vitest test is its suite name, its fullName and its failureMessages; any entry of another
+// shape is skipped, never a refusal: the counts of the report stand on their own.
+const failedTestOf =
+  (file: string) =>
+  (assertion: unknown): FailedTest[] =>
+    isRecord(assertion) &&
+    assertion.status === 'failed' &&
+    typeof assertion.fullName === 'string' &&
+    isTextList(assertion.failureMessages)
+      ? [{ file, name: assertion.fullName, message: assertion.failureMessages.join('\n') }]
+      : []
+
+const suiteFailedTestsOf = (suite: unknown): FailedTest[] =>
+  isRecord(suite) && typeof suite.name === 'string' && Array.isArray(suite.assertionResults)
+    ? suite.assertionResults.flatMap(failedTestOf(suite.name))
+    : []
+
+const vitestFailedTestsOf = ({ testResults }: Record<string, unknown>): readonly FailedTest[] =>
+  Array.isArray(testResults) ? testResults.flatMap(suiteFailedTestsOf) : []
+
 const reportOf = (document: unknown): ParsedTestReport | null => {
   if (Array.isArray(document)) return cucumberReportOf(document)
   return isRecord(document) ? vitestReportOf(document) : null
@@ -60,5 +88,6 @@ export const readTestReport = (text: string): ReadTestReportResult => {
   const report = reportOf(document)
   return report === null
     ? refusedWith('is not a vitest or cucumber-js JSON report')
-    : { accepted: true, report }
+    : // A cucumber-js report is an array, so it has no testResults: no failed test until slice S25.
+      { accepted: true, report, failedTests: vitestFailedTestsOf(document as Record<string, unknown>) }
 }

@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vitest'
+import { MAX_FAILURES, MAX_TEST_ID_LENGTH } from '../contracts/verified-facts'
+import { readTestReport } from '../snapshot/test-report'
+import { failuresOf } from './failure'
+
+// Test list (slice S21):
+// - a red vitest report gives one failure per failed test: `<file> > <fullName>` and the fingerprint
+//   of its failure messages, joined by a newline; never the message itself
+// - a green vitest report and a cucumber-js report give no failures field
+// - only status failed counts
+// - malformed suites, assertions, names and messages are skipped, the report is still read
+// - failures keep the report order across suites
+// - a test id at MAX_TEST_ID_LENGTH is kept, one past it is dropped, before the cap counts
+// - at most MAX_FAILURES failures, the first ones of the report
+// - Security F1: the id names the file the capture gives back for the suite name (a path relative to
+//   the worktree); a test whose file the capture refuses is dropped before the bounds apply
+
+// A stand-in for the capture's hash: shows which message was fingerprinted.
+const fingerprintOf = (message: string): string => `fp(${message})`
+
+// A stand-in for the capture's relative path: these tests name their suites already relative.
+const sameFile = (file: string): string => file
+
+const assertionOf = (fullName: unknown, status: unknown, failureMessages: unknown): Record<string, unknown> => ({
+  ancestorTitles: [],
+  fullName,
+  status,
+  title: fullName,
+  failureMessages,
+})
+
+const vitestReport = (testResults: unknown): string =>
+  JSON.stringify({ numTotalTests: 3, numPassedTests: 1, numFailedTests: 2, numFailedTestSuites: 1, testResults })
+
+const failuresOfReport = (
+  text: string,
+  fileOf: (file: string) => string | undefined = sameFile,
+): ReturnType<typeof failuresOf> => {
+  const read = readTestReport(text)
+  if (!read.accepted) throw new Error(`the report was refused: ${read.message}`)
+  return failuresOf(read.failedTests, fingerprintOf, fileOf)
+}
+
+describe('failuresOf', () => {
+  it('names the test by the file the capture gives back for its suite name', () => {
+    const text = vitestReport([{ name: '/home/dev/w/a.test.ts', assertionResults: [assertionOf('one', 'failed', ['boom'])] }])
+    expect(failuresOfReport(text, (file) => `rel(${file})`)).toEqual({
+      failures: [{ test: 'rel(/home/dev/w/a.test.ts) > one', fingerprint: 'fp(boom)' }],
+    })
+  })
+
+  it('drops a failed test whose file the capture refuses, before the cap counts', () => {
+    const refused = { name: '/elsewhere/x.test.ts', assertionResults: [assertionOf('out', 'failed', ['boom'])] }
+    const kept = Array.from({ length: MAX_FAILURES }, (_, index) => assertionOf(`fails ${index}`, 'failed', [`boom ${index}`]))
+    const text = vitestReport([refused, { name: 'a.test.ts', assertionResults: kept }])
+    const fileOf = (file: string): string | undefined => (file.startsWith('/elsewhere/') ? undefined : file)
+    expect(failuresOfReport(text, fileOf)).toEqual({
+      failures: kept.map((_, index) => ({ test: `a.test.ts > fails ${index}`, fingerprint: `fp(boom ${index})` })),
+    })
+  })
+
+  it('bounds the test id the capture gives back, not the suite name', () => {
+    const text = vitestReport([{ name: 'a.test.ts', assertionResults: [assertionOf('one', 'failed', ['boom'])] }])
+    expect(failuresOfReport(text, () => 'x'.repeat(MAX_TEST_ID_LENGTH))).toEqual({})
+  })
+
+  it('gives one failure per failed vitest test, with its id and the fingerprint of its message', () => {
+    const text = vitestReport([
+      {
+        name: 'core/src/drift/loop.test.ts',
+        assertionResults: [assertionOf('counts three', 'failed', ['expected 2 to be 3'])],
+      },
+    ])
+    expect(failuresOfReport(text)).toEqual({
+      failures: [{ test: 'core/src/drift/loop.test.ts > counts three', fingerprint: 'fp(expected 2 to be 3)' }],
+    })
+  })
+
+  // cucumber-js failures are slice S25: until then a cucumber-js line keeps the verified-fact:1 shape.
+  it.each([
+    ['a green vitest report', vitestReport([{ name: 'a.test.ts', assertionResults: [assertionOf('passes', 'passed', [])] }])],
+    ['a vitest report with no test', vitestReport([])],
+    [
+      'a red cucumber-js report',
+      JSON.stringify([{ elements: [{ steps: [{ result: { status: 'failed', error_message: 'boom' } }] }] }]),
+    ],
+  ])('gives no failures field for %s', (_case, text) => {
+    expect(failuresOfReport(text)).toEqual({})
+  })
+
+  it('keeps the failed tests only, in report order across suites, each message list joined by a newline', () => {
+    const text = vitestReport([
+      {
+        name: 'a.test.ts',
+        assertionResults: [
+          assertionOf('one', 'failed', ['first', 'second']),
+          ...['passed', 'skipped', 'pending', 'todo'].map((status) => assertionOf(status, status, ['not a failure'])),
+        ],
+      },
+      { name: 'b.test.ts', assertionResults: [assertionOf('two', 'failed', ['third'])] },
+    ])
+    expect(failuresOfReport(text)).toEqual({
+      failures: [
+        { test: 'a.test.ts > one', fingerprint: 'fp(first\nsecond)' },
+        { test: 'b.test.ts > two', fingerprint: 'fp(third)' },
+      ],
+    })
+  })
+
+  // A hostile or broken report still gives its counts: only the entries that are not a failed test
+  // with a string id and string messages are skipped.
+  it('gives no failures field for testResults that is not an array', () => {
+    expect(failuresOfReport(vitestReport({ name: 'a.test.ts' }))).toEqual({})
+    expect(readTestReport(vitestReport({ name: 'a.test.ts' }))).toMatchObject({ accepted: true, failedTests: [] })
+  })
+
+  it.each([
+    ['a suite that is not an object', 'a.test.ts'],
+    ['a suite that is null', null],
+    ['a suite without assertionResults', { name: 'a.test.ts' }],
+    ['assertionResults that is not an array', { name: 'a.test.ts', assertionResults: 'x' }],
+    ['an assertion that is not an object', { name: 'a.test.ts', assertionResults: [null] }],
+    ['a suite name that is not a string', { name: 7, assertionResults: [assertionOf('one', 'failed', ['boom'])] }],
+    ['a fullName that is not a string', { name: 'a.test.ts', assertionResults: [assertionOf(7, 'failed', ['boom'])] }],
+    ['failureMessages that is not an array', { name: 'a.test.ts', assertionResults: [assertionOf('one', 'failed', 'boom')] }],
+    ['a failure message that is not a string', { name: 'a.test.ts', assertionResults: [assertionOf('one', 'failed', ['boom', 7])] }],
+  ])('skips %s and still reads the report', (_case, suite) => {
+    const text = vitestReport([suite, { name: 'b.test.ts', assertionResults: [assertionOf('two', 'failed', ['third'])] }])
+    let result: ReturnType<typeof failuresOf> | undefined
+    expect(() => {
+      result = failuresOfReport(text)
+    }).not.toThrow()
+    expect(result).toEqual({ failures: [{ test: 'b.test.ts > two', fingerprint: 'fp(third)' }] })
+    // The parser itself lists the failed test of the well-formed suite only, never a stand-in entry.
+    expect(readTestReport(text)).toMatchObject({
+      accepted: true,
+      failedTests: [{ file: 'b.test.ts', name: 'two', message: 'third' }],
+    })
+  })
+
+  // A cut id could merge two tests into one key and raise a false loop; a dropped one only misses it.
+  it('keeps a test id of MAX_TEST_ID_LENGTH characters and drops a longer one', () => {
+    const name = 'a.test.ts'
+    const fullNameOf = (length: number): string => 'x'.repeat(length - `${name} > `.length)
+    const text = vitestReport([
+      {
+        name,
+        assertionResults: [
+          assertionOf(fullNameOf(MAX_TEST_ID_LENGTH + 1), 'failed', ['too long']),
+          assertionOf(fullNameOf(MAX_TEST_ID_LENGTH), 'failed', ['at the bound']),
+        ],
+      },
+    ])
+    expect(failuresOfReport(text)).toEqual({
+      failures: [{ test: `${name} > ${fullNameOf(MAX_TEST_ID_LENGTH)}`, fingerprint: 'fp(at the bound)' }],
+    })
+  })
+
+  it('gives no failures field when every failed test id is too long', () => {
+    const text = vitestReport([
+      { name: 'a.test.ts', assertionResults: [assertionOf('x'.repeat(MAX_TEST_ID_LENGTH), 'failed', ['boom'])] },
+    ])
+    expect(failuresOfReport(text)).toEqual({})
+  })
+
+  it.each([
+    [MAX_FAILURES, MAX_FAILURES],
+    [MAX_FAILURES + 1, MAX_FAILURES],
+  ])('keeps the first MAX_FAILURES of %i failed tests, counting only the ids in the bound', (count, kept) => {
+    const tooLong = assertionOf('x'.repeat(MAX_TEST_ID_LENGTH), 'failed', ['too long'])
+    const failed = Array.from({ length: count }, (_, index) => assertionOf(`fails ${index}`, 'failed', [`boom ${index}`]))
+    const text = vitestReport([{ name: 'a.test.ts', assertionResults: [tooLong, ...failed] }])
+    const expected = failed.slice(0, kept).map((_, index) => ({ test: `a.test.ts > fails ${index}`, fingerprint: `fp(boom ${index})` }))
+    expect(failuresOfReport(text)).toEqual({ failures: expected })
+  })
+})
