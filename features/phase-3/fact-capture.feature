@@ -94,7 +94,7 @@ Feature: Capture: verified facts are kept in a sixth contract file
       | a leading NODE_OPTIONS       | NODE_OPTIONS=--require=./x.cjs npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json | passing     |
 
   @scenario:S7
-  Scenario: A red report carrying failure messages leaves a counts-only line and leaves decisions.jsonl untouched
+  Scenario: A red report carrying failure messages leaves a line of counts and failure fingerprints, no failure text, and leaves decisions.jsonl untouched
     Given a plan whose step "1" is in progress for the role qa
     And a decisions.jsonl holding one valid line
     When a subagent of type "qa" runs "npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json" and it ends failing, 2 of 3 tests passed, the report carrying failure messages

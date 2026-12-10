@@ -1,6 +1,6 @@
 # context: Phase 5 drift detection, the same test failing three runs in a row marks the step Looping
 # origin: epic #6
-@feature:loop-detection @wip
+@feature:loop-detection
 Feature: The same failure three runs in a row marks the step Looping
   The capture keeps a fingerprint per failing test (verified-fact:2, failures only, no message text). The counter is keyed by plan step and test id and counts 3 consecutive runs with the same normalised message. A pass, a different message, or a run without the failing test resets it (ruling Q3, amends loop-threshold.md lines 48 and 49).
 
@@ -20,7 +20,7 @@ Feature: The same failure three runs in a row marks the step Looping
     When the run is captured
     Then the new line of verified-facts.jsonl holds no failure
 
-  @scenario:S3
+  @scenario:S3 @wip
   Scenario: The same test failing three runs in a row with the same message marks the step Looping
     Given a plan with step "s2" in progress
     And three captured runs on "s2" in which "core/src/drift/loop.test.ts > counts three" fails with the same message
@@ -28,7 +28,7 @@ Feature: The same failure three runs in a row marks the step Looping
     Then the plan rail shows "s2" with the mark "Looping"
     And no token figure is shown
 
-  @scenario:S4
+  @scenario:S4 @wip
   Scenario Outline: Other sequences are no loop
     Given a plan with step "s2" in progress
     And the captured runs on "s2" are <runs>
@@ -43,7 +43,7 @@ Feature: The same failure three runs in a row marks the step Looping
       | fail F1, fail F1, fail F2                 |
       | fail F1, fail F1, other test run, fail F1 |
 
-  @scenario:S5
+  @scenario:S5 @wip
   Scenario Outline: Messages that differ only in noise count as the same
     Given a plan with step "s2" in progress
     And three captured runs on "s2" in which the same test fails with the messages <first>, <second> and <third>
@@ -58,14 +58,14 @@ Feature: The same failure three runs in a row marks the step Looping
       | "boom after 41 ms"         | "boom after 87 ms"        | "boom after 1203 ms"       |
       | "\u001b[31mboom\u001b[39m" | "boom"                    | "\u001b[31mboom\u001b[39m" |
 
-  @scenario:S6
+  @scenario:S6 @wip
   Scenario: A cucumber-js scenario failing three runs in a row marks the step Looping
     Given a plan with step "s2" in progress
     And three captured cucumber-js runs on "s2" in which the scenario "features/phase-4/queue-core.feature:S4" fails with the same message
     When I open the panel
     Then the plan rail shows "s2" with the mark "Looping"
 
-  @scenario:S7
+  @scenario:S7 @wip
   Scenario: Failures on different steps do not add up
     Given a plan with steps "s2" and "s3" in progress
     And the same test fails with the same message on "s2", then on "s3", then on "s2"
