@@ -25,6 +25,8 @@ export type PanelWorld = {
   answers?: unknown[]
   answerReply?: unknown
   answerUnreachable?: boolean
+  // The daemon records the answer and never replies, so the panel's send stays pending.
+  answerPending?: boolean
 }
 
 const workspaceId = 'w1'
@@ -91,6 +93,7 @@ export const writeResponses = (world: PanelWorld, lines: readonly Record<string,
 // The daemon double behind the panel's answer calls: it records each call and gives the scenario's reply.
 const answerDaemon = (world: PanelWorld): Handler => async (input) => {
   world.answers = [...(world.answers ?? []), input]
+  if (world.answerPending) return new Promise(() => {})
   if (world.answerUnreachable) throw new Error('the daemon did not answer')
   return world.answerReply ?? { kind: 'answered', delivered: true }
 }

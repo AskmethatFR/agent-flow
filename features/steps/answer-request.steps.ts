@@ -43,7 +43,39 @@ When('I send the answer {string} to {string}', async function (this: QueueWorld,
   this.texts = this.panel.texts()
 })
 
-When('I send the option {string} to {string}', async function (this: QueueWorld, option: string, id: string): Promise<void> {
+// S17: the first send, its reply still pending or already answered, then the same send once more.
+Given(
+  'I have sent the answer {string} to {string} and the daemon has not replied yet',
+  async function (this: QueueWorld, answer: string, id: string): Promise<void> {
+    this.answerPending = true
+    await this.panel.changeText(`answer-${id}`, answer)
+    await this.panel.pressId(`send-${id}`)
+  },
+)
+
+Given(
+  'I have sent the answer {string} to {string} and the daemon has replied answered',
+  async function (this: QueueWorld, answer: string, id: string): Promise<void> {
+    this.answerReply = { kind: 'answered', delivered: true }
+    await this.panel.changeText(`answer-${id}`, answer)
+    await this.panel.pressId(`send-${id}`)
+  },
+)
+
+When('I send the answer {string} to {string} again', async function (this: QueueWorld, answer: string, id: string): Promise<void> {
+  await this.panel.changeText(`answer-${id}`, answer)
+  await this.panel.pressId(`send-${id}`)
+  this.texts = this.panel.texts()
+})
+
+Then('the daemon has received one answer for {string}', function (this: QueueWorld, id: string): void {
+  assert.deepEqual(
+    (this.answers ?? []).map((received) => (received as { requestId: string }).requestId),
+    [id],
+  )
+})
+
+When('I send the option {string} to {string}',async function (this: QueueWorld, option: string, id: string): Promise<void> {
   await this.panel.press(option)
   await this.panel.pressId(`send-${id}`)
   this.texts = this.panel.texts()

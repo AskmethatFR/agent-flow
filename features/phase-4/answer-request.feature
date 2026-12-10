@@ -177,6 +177,29 @@ Feature: The human answers a request from the panel and the answer reaches the a
     Then responses.jsonl holds one new line with the id "dev-a-1", the clock time and the answer "Use option B"
     And the reply is "answered"
 
+  @scenario:S17
+  Scenario Outline: Sending the same request twice from the panel calls the daemon once
+    Given a plan with step "s4" in progress
+    And a pending request "r-1" on "s4" with text "Which database?" and no options
+    And I have opened the panel
+    And I have sent the answer "Use Postgres" to "r-1" and the daemon <state>
+    When I send the answer "Use Postgres" to "r-1" again
+    Then the daemon has received one answer for "r-1"
+
+    Examples:
+      | state                |
+      | has not replied yet  |
+      | has replied answered |
+
+  @scenario:S18
+  Scenario: A request answered elsewhere shows the already-answered message
+    Given a plan with step "s4" in progress
+    And a pending request "r-1" on "s4" with text "Which database?" and no options
+    And the daemon refuses the answer with "already-answered"
+    And I have opened the panel
+    When I send the answer "Use Postgres" to "r-1"
+    Then the panel shows "This request has already been answered." under "r-1"
+
   @scenario:S19
   Scenario: A wake the host never settles does not hold the reply
     Given a worktree whose responses.jsonl already has 2 lines

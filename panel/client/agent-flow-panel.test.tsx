@@ -1154,6 +1154,29 @@ describe('AgentFlowPanel answer form', () => {
     await panel.unmount()
   })
 
+  it.each([
+    ['still pending', new Promise<never>(() => {})],
+    ['answered', { kind: 'answered', delivered: true }],
+  ])('does not call the daemon again when Send is pressed while the first send is %s', async (_state, reply) => {
+    const { calls, invoke } = hostAnswering(reply)
+    const panel = await renderPanel(invoke)
+    await sendAnswer(panel, 'r-1', 'Use Postgres')
+
+    await panel.pressId('send-r-1')
+
+    expect(calls.filter(({ method }) => method === 'answer-request')).toHaveLength(1)
+    await panel.unmount()
+  })
+
+  it('says the request was already answered on an already-answered refusal', async () => {
+    const panel = await renderPanel(hostAnswering({ kind: 'refused', reason: 'already-answered' }).invoke)
+
+    await sendAnswer(panel, 'r-1', 'Use Postgres')
+
+    expect(rowsOf(panel.texts(), 'Which database?')).toContain('This request has already been answered.')
+    await panel.unmount()
+  })
+
   describe('with options', () => {
     const withOptions = { ...queued('r-1', 'Which database?'), options: ['Option A', 'Option B'] }
     const answers = (calls: { method: string; input: unknown }[]) =>

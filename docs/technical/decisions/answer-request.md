@@ -30,10 +30,11 @@ decided_in:
 | One answer per id | a second answer for an id that already has a valid line in `responses.jsonl` is refused `already-answered` | supersedes "duplicate answers are saved without refusal" in [[answer-delivery]] |
 | Wake | started after the answer is saved and never awaited; `delivered` says a send was handed to the host, not that the agent read it | a send the host never settles must not hold the reply |
 | Panel | one answer field and a Send button under each request of the To decide queue; the field is sent as typed; `answered` and `delivered` shows "Answer sent.", `answered` and not delivered shows "Answer saved. The agent was not woken." | the panel displays the reply, it computes nothing |
+| Panel resend | a second press on Send while the first send waits for its reply, or once it is `answered`, never reaches the daemon; a refused or unreachable send leaves Send usable for a retry; `already-answered` shows "This request has already been answered." | one tap, one call; the daemon's `already-answered` still covers a request answered elsewhere |
 | Wiring | `panel/server/answer.ts` hands `context.paseo.workspaces` and `context.paseo.agents` to `answerRequest` (`daemon/src/answer/index.ts`, clock `new Date()`) | the Paseo coupling stays in `panel/server` |
 
 ## Consequences / Constraints
 
 - **MUST**: a reply change is additive (a new `kind` or `reason`), as for [[snapshot-rpc]].
 - **MUST NOT**: check or reshape the answer in the panel or the RPC input.
-- **Out of scope**: options (#194), refusal messages in the panel (#195), duplicate sends from the panel (#196).
+- **Out of scope**: options (#194), refusal messages in the panel (#195).
