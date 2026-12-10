@@ -10,6 +10,7 @@ import type { PlanStep, ReadPlanResult } from '../contracts/plan'
 import { requestsContract } from '../contracts/requests'
 import { responsesContract } from '../contracts/responses'
 import { verifiedFactsContract } from '../contracts/verified-facts'
+import { DRIFT_ID_PREFIX, driftOf } from '../drift/drift'
 import { readCiStatus } from './ci-status'
 import type { CiState } from './ci-status'
 import { readFactLine } from './fact-line'
@@ -116,6 +117,8 @@ export type QueuedRequest = {
   readonly options: readonly string[]
   readonly blocking: boolean
   readonly waitingTime: TimeSpent | null
+  // request: a line of requests.jsonl; detected: a drift item core computed, never written.
+  readonly origin: 'request' | 'detected'
 }
 
 export type Queue = {
@@ -125,7 +128,7 @@ export type Queue = {
   readonly errors: readonly ContractError[]
 }
 
-type RawRequest = Omit<QueuedRequest, 'options' | 'waitingTime'> & {
+type RawRequest = Omit<QueuedRequest, 'options' | 'waitingTime' | 'origin'> & {
   readonly at: string
   readonly options?: readonly string[]
 }
@@ -158,24 +161,37 @@ export const queueOf = (requests: AgentFlowFile, responses: AgentFlowFile, now: 
   }
   const { records, errors } = readJsonl(requestsContract, requests)
   const answers = answersOf(responses)
-  const pending = records
+  // Q4: drift: ids belong to computed drift items; an agent request taking one would share its key and its answer.
+  // The error never echoes the id.
+  const reserved: ContractError[] = []
+  const allowed = records.filter(({ record, location }) => {
+    if (!(record as RawRequest).id.startsWith(DRIFT_ID_PREFIX)) return true
+    reserved.push({ file: requestsContract.file, location, field: 'id', message: `uses the reserved prefix ${DRIFT_ID_PREFIX}` })
+    return false
+  })
+  const pending = allowed
     .filter(({ record }) => !answers.ids.has((record as RawRequest).id))
     .map(({ record }) => {
       const { at, options, ...request } = record as RawRequest
       const raisedAt = instantOf(at)
-      const queued: QueuedRequest = { ...request, options: options ?? [], waitingTime: waitingTimeFrom(raisedAt, now) }
+      const queued: QueuedRequest = {
+        ...request,
+        options: options ?? [],
+        waitingTime: waitingTimeFrom(raisedAt, now),
+        origin: 'request',
+      }
       return { queued, sortKey: raisedAt ?? Number.POSITIVE_INFINITY }
     })
     .sort((a, b) => a.sortKey - b.sortKey)
     .map(({ queued }) => queued)
   // The cap comes after the sort and the answers: the oldest pending requests are kept, the rest counted.
-  // Errors stay uncapped here: each file is already capped by readJsonl (MAX_ERRORS + 1), at most twice that.
+  // Each file is capped at MAX_ERRORS + 1: the requests file once its reserved-id errors join its line errors.
   const omittedRequests = Math.max(0, pending.length - MAX_QUEUED_REQUESTS)
   return {
     queue: pending.slice(0, MAX_QUEUED_REQUESTS),
     omittedRequests,
     requestsUnreadable: requests.length > MAX_TEXT_LENGTH,
-    errors: [...errors, ...answers.errors],
+    errors: [...capErrors(requestsContract.file, [...errors, ...reserved]), ...answers.errors],
   }
 }
 
@@ -613,6 +629,9 @@ export const buildSnapshot = (
   const verified = [...testReports.verified, ...mutationReports.verified, ...factLines.verified]
   const ranSteps = new Set([...testReports.ranSteps, ...mutationReports.ranSteps, ...factLines.ranSteps])
   const current = currentStepOf(plan.steps)
+  // Drift items follow the requests, as an undated request does, inside the same cap of 50.
+  const drift = driftOf(plan.steps)
+  const shownDrift = drift.items.slice(0, MAX_QUEUED_REQUESTS - queue.length)
   return {
     issue: plan.issue,
     title: plan.title,
@@ -622,10 +641,11 @@ export const buildSnapshot = (
     ci,
     unattachedFacts: unattached.facts,
     omittedUnattachedFacts: unattached.omitted,
-    queue,
-    omittedRequests,
+    queue: [...queue, ...shownDrift],
+    omittedRequests: omittedRequests + drift.items.length - shownDrift.length,
     requestsUnreadable,
     errors: [
+      ...drift.errors,
       ...errors,
       ...testReports.errors,
       ...mutationReports.errors,

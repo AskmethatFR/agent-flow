@@ -12,6 +12,7 @@ links:
   - "request-capture"
   - "answer-delivery"
   - "answer-request"
+  - "drift-items"
 answers:
   - "Which roles log decisions, in which runtimes, and what does each logged line carry?"
   - "Which data contracts under .agent-flow/ are frozen and validated?"
@@ -40,6 +41,7 @@ answers:
   - "Where is a human answer saved, and what is the waiting agent sent?"
   - "How does a human answer a request from the panel, and what does the panel say once it is sent?"
   - "What does the panel's To decide section show for each pending request, and when does it read Nothing to decide?"
+  - "When is a proposed step listed to decide, and what does its item offer?"
 decided_in:
   - "#21"
   - "#41"
@@ -316,6 +318,27 @@ the snapshot carries; it sorts and computes nothing.
 | requests.jsonl refused whole (too large, a link, unreadable) | The section reads "Requests cannot be read" instead of "Nothing to decide."; a flag of the snapshot says so, the panel does not guess from the error rows. | An unreadable queue never looks like an empty one. |
 
 Acceptance: `to-decide-queue` S1-S9 (`features/phase-4/to-decide-queue.feature`).
+
+### Capability: a proposed step is listed to decide
+
+A step the agent adds after the plan started is a [[glossary]] drift item: core
+lists it in the To decide queue on every poll, and nothing is written to
+`requests.jsonl`.
+
+| Situation | Behaviour | Outcome |
+|---|---|---|
+| A step proposed after the plan started | Listed after the pending requests as "Detected: <step title>", type `added_step`, its step id, with the options Approve and Reject and no Blocking marker. | The reviewer decides on a step the plan did not hold. |
+| Every step seeded with the plan | Nothing listed. | A normal run gives no drift item. |
+| More requests and items than the queue carries | The queue keeps 50; the rest count in "Requests not shown: N". | The bound holds whatever the plan size. |
+| A proposed step whose id is over 1024 bytes or not well-formed Unicode | Not listed; one error on `plan.json` names its index. | The drift stays visible as an error. |
+| A request in `requests.jsonl` whose id starts with `drift:` | Listed nowhere; one error names its line, never its id. | An agent request cannot take a drift item's id or its answer. |
+| `requests.jsonl` cannot be read while drift items are listed | "Requests cannot be read" shows above the items. | A drift item never hides that the requests were refused. |
+
+Not yet: a rework step and a step of the team's standard process are still listed
+(`proposed-step-drift` S3, S5); an answer does not clear an item yet (`drift-approval`).
+
+Acceptance: `proposed-step-drift` S1-S2 (`features/phase-5/proposed-step-drift.feature`);
+the technical decision is in [[drift-items]].
 
 ### Capability: the step detail lists the decisions of the selected step
 

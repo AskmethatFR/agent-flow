@@ -40,6 +40,7 @@ const QueuedRequestSchema = z.object({
   options: z.array(z.string()).readonly(),
   blocking: z.boolean(),
   waitingTime: TimeSpentSchema,
+  origin: z.enum(['request', 'detected']),
 }).readonly()
 
 const SnapshotStepSchema = z.object({
