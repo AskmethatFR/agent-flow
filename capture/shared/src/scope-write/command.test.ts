@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createHash } from 'node:crypto'
 import { bindIssue } from '../plan-seed'
 import { runScopeCommand } from './command'
+import { markInvoker } from './index'
 
 const usage = 'usage: agent-flow-scope <worktree>\n'
 
@@ -15,15 +17,39 @@ let bin: string
 let out: string[]
 let errors: string[]
 
-// A gh double that answers only `gh issue view 42 --json body` run in the worktree, as agent-flow-scope runs it.
-const fakeGh = (body: string): void => {
+// A gh double that answers only the fixed calls agent-flow-scope makes in the worktree: the issue body, and the base
+// branch of the pull request (prBase) or, when there is no pull request, the repository's default branch.
+const fakeGh = (body: string, prBase: string | null = 'release/1.2'): void => {
   writeFileSync(join(root, 'issue.json'), JSON.stringify({ body }))
+  const pr = prBase === null ? 'exit 1' : `echo '${JSON.stringify({ baseRefName: prBase })}'`
   writeFileSync(
     join(bin, 'gh'),
-    `#!/bin/sh\n[ "$*" = "issue view 42 --json body" ] && [ "$(pwd -P)" = '${worktree}' ] || exit 64\ncat '${join(root, 'issue.json')}'\n`,
+    `#!/bin/sh\n[ "$(pwd -P)" = '${worktree}' ] || exit 64\ncase "$*" in\n` +
+      `"issue view 42 --json body") cat '${join(root, 'issue.json')}' ;;\n` +
+      `"pr view --json baseRefName") ${pr} ;;\n` +
+      `"repo view --json defaultBranchRef") echo '{"defaultBranchRef":{"name":"trunk"}}' ;;\n` +
+      '*) exit 64 ;;\nesac\n',
   )
   chmodSync(join(bin, 'gh'), 0o755)
 }
+
+const git = (...args: string[]): string =>
+  String(
+    spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
+      cwd: worktree,
+      encoding: 'utf8',
+      env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+    }).stdout,
+  ).trim()
+
+const runsOf = (): unknown[] =>
+  readFileSync(
+    join(root, '.local/state/agent-flow/worktrees', createHash('sha256').update(worktree).digest('hex'), 'scope-runs.jsonl'),
+    'utf8',
+  )
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
 
 const pathWithGh = (): string => `${bin}${delimiter}${process.env.PATH ?? ''}`
 
@@ -36,6 +62,9 @@ beforeEach(() => {
   out = []
   errors = []
   bindIssue(root, worktree, '42')
+  git('init', '-q', '-b', 'work')
+  git('commit', '-q', '--allow-empty', '-m', 'base')
+  markInvoker(root, worktree, 'pm')
   fakeGh('## Touches\n- `core/src/drift/**`\n')
   vi.stubEnv('PATH', pathWithGh())
 })
@@ -57,6 +86,25 @@ describe('runScopeCommand', () => {
       issue: '#42',
       paths: ['core/src/drift/**'],
     })
+  })
+
+  it('records the run with the HEAD git reads and the base branch of the pull request gh reads', () => {
+    expect(run(worktree)).toBe(0)
+    expect(runsOf()).toMatchObject([{ invoker: 'pm', base: git('rev-parse', 'HEAD'), target: 'origin/release/1.2' }])
+  })
+
+  it('targets the default branch gh reads when no pull request exists', () => {
+    fakeGh('## Touches\n- `core/src/drift/**`\n', null)
+
+    expect(run(worktree)).toBe(0)
+    expect(runsOf()).toMatchObject([{ target: 'origin/trunk' }])
+  })
+
+  it('refuses a worktree that is no git repository', () => {
+    rmSync(join(worktree, '.git'), { recursive: true })
+
+    expect(run(worktree)).toBe(1)
+    expect(errors).toEqual([`${JSON.stringify({ errors: [{ file: 'HEAD', location: null, field: null, message: 'cannot be read' }] })}\n`])
   })
 
   it.each<[string, string[]]>([

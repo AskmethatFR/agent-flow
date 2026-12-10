@@ -41,13 +41,13 @@ Feature: The scope writer writes scope.json from the issue's Touches and records
     Then the writer refuses with the reason "no issue binding"
     And no gh call is made
 
-  @scenario:S5 @wip
+  @scenario:S5
   Scenario: Each writer run is recorded outside the worktree with its recorded base and target ref
     Given a worktree at commit "a1b2c3d" on a branch whose PR base is "main", bound to issue 42 with a valid "## Touches" section
     When the pm role runs agent-flow-scope on the worktree
     Then the host state outside the worktree holds one scope run with the invoker "pm", the recorded base "a1b2c3d", the target ref "origin/main" (the remote-tracking ref of the PR's base branch, not the local "main"), the time of the run and the scope text
 
-  @scenario:S6 @wip
+  @scenario:S6
   Scenario Outline: An implementing agent or the architect cannot run the writer in Claude Code
     Given a Claude Code session whose agent type the hook sees as <agent_type>
     When that session runs agent-flow-scope
@@ -62,7 +62,7 @@ Feature: The scope writer writes scope.json from the issue's Touches and records
       | "agentic-team:dev-junior" |
       | "agentic-team:architect"  |
 
-  @scenario:S7 @wip
+  @scenario:S7
   Scenario: An implementing agent or the architect cannot run the writer in OpenCode
     Given an OpenCode session whose agent type the rule guard sees as "dev-junior"
     When that session runs agent-flow-scope
@@ -70,7 +70,7 @@ Feature: The scope writer writes scope.json from the issue's Touches and records
     And no scope run is recorded
     And .agent-flow/scope.json is unchanged
 
-  @scenario:S8 @wip
+  @scenario:S8
   Scenario: The pm role can run it
     Given a Claude Code session whose agent type the hook sees as "agentic-team:pm"
     And a worktree bound to issue 42 with a valid "## Touches" section
@@ -78,7 +78,7 @@ Feature: The scope writer writes scope.json from the issue's Touches and records
     Then the call is allowed and the scope is written
     And the scope run records the invoker "pm"
 
-  @scenario:S9 @wip
+  @scenario:S9
   Scenario: A second run adds a second record and the first recorded base stays the ancestry anchor
     Given a first writer run recorded at commit "a1b2c3d"
     And the worktree is now at commit "e4f5a6b"
@@ -87,7 +87,7 @@ Feature: The scope writer writes scope.json from the issue's Touches and records
     And the recorded base is "a1b2c3d"
     And the diff origin is computed from the merge-base with the recorded target ref
 
-  @scenario:S10 @wip
+  @scenario:S10
   Scenario: The main session can run it
     Given a Claude Code session with no agent type, the main session
     And a worktree bound to issue 42 with a valid "## Touches" section

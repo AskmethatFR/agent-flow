@@ -33,9 +33,9 @@ export function createRequestAppender(io: RequestAppenderIo, policy: LockPolicy 
     if (!isBlockingRequest(completed.record as { blocking: boolean })) return refuse('must be true', 'blocking')
     // The id check and the append run under one lock, so two writers cannot both see the id free.
     return withLock(join(directory, lockFileName), policy, refuse, () =>
-      appendLine(io, directory, join(directory, requestsFile), line, refuse, (existing) =>
-        isRequestIdTaken(existing, id) ? refuse('must be unique', 'id') : { accepted: true },
-      ),
+      appendLine(io, directory, join(directory, requestsFile), line, refuse, {
+        admit: (existing) => (isRequestIdTaken(existing, id) ? refuse('must be unique', 'id') : { accepted: true }),
+      }),
     )
   }
 }

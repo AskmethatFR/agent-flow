@@ -350,9 +350,11 @@ Then('every line is accepted', function (this: LoggingWorld): void {
 
 const tsx = join(repo, 'node_modules', '.bin', 'tsx')
 
+// OpenCode v2 hands each plugin a tool hook registrar (docs/technical/capture/events.md, section 1); a host
+// without one makes the guard warn that its scope guard is inert (#223).
 const guardProbe = `
 const { default: plugin } = await import(process.argv[2])
-await plugin.setup()
+await plugin.setup({ tool: { hook: () => {} } })
 process.stdout.write(JSON.stringify({ id: plugin.id }) + '\\n')
 `
 
