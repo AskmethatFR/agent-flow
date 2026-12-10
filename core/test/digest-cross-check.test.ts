@@ -14,6 +14,10 @@ const subjects = [
   'docs/日本語/plan.md',
   'emoji 🚀 path',
   'lone surrogate \uD800',
+  // Security F4 on #235: a failure message mixing 2-, 3- and 4-byte UTF-8, and one spanning about
+  // ten blocks of multi-byte UTF-8 (the other UTF-8 cases fit in one block).
+  'expected «café» to be 東京 🚀\u{1F600}',
+  `${'é🚀'.repeat(100)} at core/src/drift/loop.test.ts:12`,
 ]
 
 describe('core digest against the daemon node:crypto hash', () => {

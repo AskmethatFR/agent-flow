@@ -1,5 +1,7 @@
 import { realpathSync } from 'node:fs'
-import { join, relative, resolve, sep } from 'node:path'
+import * as nodePath from 'node:path'
+import { join } from 'node:path'
+import type { PlatformPath } from 'node:path'
 import { checkContractFile } from '@agent-flow/core/contracts'
 import type { ValidationResult } from '@agent-flow/core/contracts'
 import { digestOf, failuresOf } from '@agent-flow/core/drift'
@@ -49,22 +51,26 @@ type Parsed = { readonly accepted: true; readonly counts: Counts } | { readonly 
 
 // Security F1 on #235 (CWE-200): vitest names a suite by its absolute path, which holds the user's
 // home. The id keeps the path relative to the worktree, resolved from it as a relative name is; a
-// file outside the worktree, or the worktree itself, gives no id and its failure is dropped.
-const relativeFileOf =
-  (realWorktree: string) =>
+// file outside the worktree, on another drive, or the worktree itself gives no id and its failure is dropped.
+// paths is the host's path module; a test passes win32 to drive the Windows rules on any host.
+export const relativeFileOf =
+  (realWorktree: string, paths: PlatformPath = nodePath) =>
   (file: string): string | undefined => {
-    const path = relative(realWorktree, resolve(realWorktree, file))
-    return path === '' || path.split(sep)[0] === '..' ? undefined : path
+    const path = paths.relative(realWorktree, paths.resolve(realWorktree, file))
+    // Security F3 on #235: across Windows drives relative() returns the absolute path itself.
+    return path === '' || path.split(paths.sep)[0] === '..' || paths.isAbsolute(path) ? undefined : path
   }
 
 const testCountsOf =
   (tool: 'vitest' | 'cucumber-js') =>
-  (text: string, realWorktree: string): Parsed => {
+  (text: string, realWorktree: string, home: string): Parsed => {
     const parsed = readTestReport(text)
     if (!parsed.accepted) return parsed
     const { source, passed, total, failedSuites } = parsed.report
+    // Security F2 on #235 (CWE-200): a test named from __filename holds a machine path in its name.
+    const named = parsed.failedTests.filter(({ name }) => !name.includes(realWorktree) && !name.includes(home))
     // verified-fact:2: a fingerprint is core's digest, the first 128 bits of the message's SHA-256 in hex.
-    const failures = failuresOf(parsed.failedTests, digestOf, relativeFileOf(realWorktree))
+    const failures = failuresOf(named, digestOf, relativeFileOf(realWorktree))
     return source === tool
       ? { accepted: true, counts: { passed, total, failedSuites, ...failures } }
       : { accepted: false, message: `is not a ${tool} JSON report` }
@@ -79,7 +85,7 @@ const mutationCountsOf = (text: string): Parsed => {
 
 // Each tool writes its JSON report at one fixed path (docs verified-facts.md S12 (f)), read by core's
 // own reader, which refuses an over-bound report whole before JSON.parse.
-type Report = { readonly folder: string; readonly path: string; readonly countsOf: (text: string, realWorktree: string) => Parsed }
+type Report = { readonly folder: string; readonly path: string; readonly countsOf: (text: string, realWorktree: string, home: string) => Parsed }
 
 const reports: Record<Tool, Report> = {
   vitest: { folder: 'reports/vitest', path: 'reports/vitest/vitest.json', countsOf: testCountsOf('vitest') },
@@ -132,7 +138,7 @@ const confirmReportFile = (io: AppendIo, path: string, read: ContractFile, refus
 
 // Read from the tool's fixed path under the worktree, never from a path in the command, and parsed
 // by core's own reader, so the host holds no parsing rule.
-const countsOf = (io: AppendIo, realWorktree: string, run: ObservedRun): Counts | Rejected => {
+const countsOf = (io: AppendIo, realWorktree: string, run: ObservedRun, home: string): Counts | Rejected => {
   const report = reports[run.tool]
   const refuseReport = refusalFor(report.path)
   const unsafe = inspectReportFolders(io, realWorktree, report, refuseReport)
@@ -143,7 +149,7 @@ const countsOf = (io: AppendIo, realWorktree: string, run: ObservedRun): Counts 
   const swapped = confirmReportFolder(realWorktree, report, refuseReport) ?? confirmReportFile(io, path, read, refuseReport)
   if (swapped !== undefined) return swapped
   if (!writtenDuring(run, read)) return refuseReport('was not written during the run')
-  const parsed = report.countsOf(read.text, realWorktree)
+  const parsed = report.countsOf(read.text, realWorktree, home)
   return parsed.accepted ? parsed.counts : refuseReport(parsed.message)
 }
 
@@ -158,7 +164,7 @@ export function createFactAppender(io: AppendIo): Appender {
     if ('accepted' in plan) return plan
     const step = factStepOf(plan.text, role)
     if (!step.accepted) return step
-    const counts = countsOf(io, confined.realWorktree, run)
+    const counts = countsOf(io, confined.realWorktree, run, home)
     if ('accepted' in counts) return counts
     const line = JSON.stringify({
       at: run.at,

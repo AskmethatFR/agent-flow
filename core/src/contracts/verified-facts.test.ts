@@ -533,6 +533,25 @@ describe('validateVerifiedFacts on failures (verified-fact:2)', () => {
     expect(lineText(factWith({ failures })).length).toBeLessThan(MAX_TEXT_LENGTH / 64)
   })
 
+  // Security F1 on #235 (CWE-400): JSON writes a C0 control character or a lone surrogate as a
+  // 6-character escape, and a quote or a backslash as 2, so the bound counts the id as written.
+  it.each([
+    ['a C0 control character', '\u0001'],
+    ['a lone surrogate', '\ud800'],
+    ['a quote', '"'],
+    ['a backslash', '\\'],
+  ])('caps the line for test ids made of %s: the longest accepted id keeps it far under the bound', (_case, unit) => {
+    const written = JSON.stringify(unit).length - 2
+    const longest = unit.repeat(Math.floor(MAX_TEST_ID_LENGTH / written))
+    const failures = Array.from({ length: MAX_FAILURES }, () => failureOf(longest))
+    expect(validateVerifiedFacts(lineText(factWith({ failures })))).toEqual({ accepted: true })
+    expect(lineText(factWith({ failures })).length).toBeLessThan(MAX_TEXT_LENGTH / 64)
+    const pastBound = [failureOf(`${longest}${unit}`)]
+    expect(validateVerifiedFacts(lineText(factWith({ failures: pastBound })))).toEqual(
+      rejection(1, 'failures', `must name each test in at most ${MAX_TEST_ID_LENGTH} characters`),
+    )
+  })
+
   it('states the failures rules in the schema description', () => {
     expect(verifiedFactsSchema.description).toContain('failures only on vitest and cucumber-js lines')
     expect(verifiedFactsSchema.description).toContain(`at most ${MAX_FAILURES} failures`)

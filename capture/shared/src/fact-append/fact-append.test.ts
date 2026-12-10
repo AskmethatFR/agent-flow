@@ -20,10 +20,10 @@ import {
 } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, win32 } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
-import { createFactAppender } from './fact-append'
+import { createFactAppender, relativeFileOf } from './fact-append'
 import { appendFact as appendFactOf } from './index'
 import type { ObservedRun } from './index'
 
@@ -171,6 +171,27 @@ describe('appendFact', () => {
     expect(JSON.parse(text)).toMatchObject({ passed: 4, total: 5, failures: [{ test: 'a.test.ts > counts three' }] })
     expect(text).not.toContain(root)
     expect(text).not.toContain('outside')
+  })
+
+  // Security F2 on #235 (CWE-200): a test named from __filename carries a machine path in its name.
+  it.each([
+    ['the worktree path', () => `reads ${join(worktree, 'core', 'x.test.ts')}`],
+    ['the home path', () => `reads ${join(home, 'notes.txt')}`],
+  ])('drops a failed test whose name holds %s, keeping the others', (_case, fullNameOf) => {
+    const failed = (fullName: string) => ({ fullName, status: 'failed', failureMessages: ['boom'] })
+    writeFileSync(
+      join(worktree, 'reports', 'vitest', 'vitest.json'),
+      JSON.stringify({
+        numTotalTests: 5,
+        numPassedTests: 3,
+        numFailedTestSuites: 1,
+        testResults: [{ name: 'a.test.ts', assertionResults: [failed(fullNameOf()), failed('counts three')] }],
+      }),
+    )
+    expect(appendFact(worktree, { agentType: 'qa', at })).toEqual({ accepted: true })
+    const text = readFileSync(factsPath, 'utf8')
+    expect(JSON.parse(text).failures).toEqual([{ test: 'a.test.ts > counts three', fingerprint: expect.any(String) }])
+    expect(text).not.toContain(root)
   })
 
   it('marks the line only-step, keeping the host role, when the only step in progress is another role', () => {
@@ -821,5 +842,18 @@ describe('appendFact report freshness', () => {
     expect(appendFact(worktree, runOf(...outside(mtime, ctime)))).toEqual(stale)
     expect(existsSync(factsPath)).toBe(false)
     expect(appendFact(worktree, runOf(...inside(mtime, ctime)))).toEqual({ accepted: true })
+  })
+})
+
+// Security F3 on #235 (CWE-200): on Windows, path.relative across drives returns the absolute path
+// itself, which starts with a drive letter, not with "..". Node's own win32 path module drives it.
+describe('relativeFileOf on Windows paths', () => {
+  it.each([
+    ['a file on another drive', 'D:\\Users\\dev\\w\\a.test.ts', undefined],
+    ['a file above the worktree', 'C:\\Users\\dev\\a.test.ts', undefined],
+    ['a file under the worktree', 'C:\\Users\\dev\\w\\core\\a.test.ts', 'core\\a.test.ts'],
+    ['a relative name', 'core\\a.test.ts', 'core\\a.test.ts'],
+  ])('maps %s', (_case, file, expected) => {
+    expect(relativeFileOf('C:\\Users\\dev\\w', win32)(file)).toBe(expected)
   })
 })

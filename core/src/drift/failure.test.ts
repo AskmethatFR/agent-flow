@@ -163,6 +163,20 @@ describe('failuresOf', () => {
     expect(failuresOfReport(text)).toEqual({})
   })
 
+  // Security F1 on #235: the bound counts the id as the line writes it, so the writer never builds a
+  // line the contract refuses.
+  it('drops a test id within the bound in characters but past it once JSON-escaped', () => {
+    const control = '\u0001'.repeat(100)
+    const text = vitestReport([
+      {
+        name: 'a.test.ts',
+        assertionResults: [assertionOf(control, 'failed', ['escaped']), assertionOf('fails', 'failed', ['boom'])],
+      },
+    ])
+    expect(`a.test.ts > ${control}`.length).toBeLessThan(MAX_TEST_ID_LENGTH)
+    expect(failuresOfReport(text)).toEqual({ failures: [{ test: 'a.test.ts > fails', fingerprint: 'fp(boom)' }] })
+  })
+
   it.each([
     [MAX_FAILURES, MAX_FAILURES],
     [MAX_FAILURES + 1, MAX_FAILURES],
