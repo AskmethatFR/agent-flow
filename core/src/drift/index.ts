@@ -1,0 +1,1 @@
+export { touchesOf } from './touches'

@@ -1,6 +1,6 @@
 import { constants, realpathSync } from 'node:fs'
 import type * as NodeFs from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import type { ValidationResult } from '@agent-flow/core/contracts'
 import { attempt, codeOf, refusalFor } from './confinement'
 
@@ -17,16 +17,18 @@ type Publish = (temporary: string) => ValidationResult
 
 export const alreadyExists = 'already exists'
 
-const refuse = refusalFor('plan.json')
-
+// The refusal and the temporary file are named after the target: plan.json, or scope.json for agent-flow-scope.
 const writeAtomically = (
   io: AtomicWriteIo,
   directory: string,
+  target: string,
   text: string,
   mode: number,
   publish: Publish,
 ): ValidationResult => {
-  const temporary = join(directory, `.plan.json.${io.temporaryName()}.tmp`)
+  const name = basename(target)
+  const refuse = refusalFor(name)
+  const temporary = join(directory, `.${name}.${io.temporaryName()}.tmp`)
   let fd: number | undefined
   let created = false
   const failed = (): ValidationResult => {
@@ -58,13 +60,13 @@ export const createAtomically = (
   text: string,
   mode: number,
 ): ValidationResult =>
-  writeAtomically(io, directory, text, mode, (temporary) => {
+  writeAtomically(io, directory, planPath, text, mode, (temporary) => {
     try {
       io.linkSync(temporary, planPath)
     } catch (error) {
       if (codeOf(error) !== 'EEXIST') throw error
       attempt(() => io.unlinkSync(temporary))
-      return refuse(alreadyExists)
+      return refusalFor(basename(planPath))(alreadyExists)
     }
     attempt(() => io.unlinkSync(temporary))
     return { accepted: true }
@@ -77,7 +79,7 @@ export const replaceAtomically = (
   text: string,
   mode: number,
 ): ValidationResult =>
-  writeAtomically(io, directory, text, mode, (temporary) => {
+  writeAtomically(io, directory, planPath, text, mode, (temporary) => {
     io.renameSync(temporary, planPath)
     return { accepted: true }
   })

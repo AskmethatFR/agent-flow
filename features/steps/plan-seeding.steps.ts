@@ -220,9 +220,11 @@ When(
   'the tower runs agent-flow-plan on the worktree with issue {string} and title {string}',
   function (this: PlanSeedingWorld, issue: string, title: string): void {
     const launcher = fileURLToPath(new URL('../../capture/shared/bin/agent-flow-plan.mjs', import.meta.url))
+    // HOME stays inside the scenario's root: a seed also binds the issue in host state (#221).
     const run = spawnSync(process.execPath, [launcher, this.worktree, issue, title], {
       cwd: this.root,
       encoding: 'utf8',
+      env: { ...process.env, HOME: this.root },
     })
     assert.equal(run.error, undefined)
     this.exitCode = run.status

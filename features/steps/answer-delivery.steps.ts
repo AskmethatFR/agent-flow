@@ -241,7 +241,9 @@ Then(
   },
 )
 
-Then('the reply is {string}', function (this: AnswerDeliveryWorld, kind: string): void {
+Then('the reply is {string}', function (this: AnswerDeliveryWorld & { scopeReply?: string }, kind: string): void {
+  // #221 scope-writer shares this step: its reply is what agent-flow-scope printed.
+  if (this.scopeReply !== undefined) return assert.equal(this.scopeReply, kind)
   // `delivered` says a send was handed to the host: it must match the sends the recorder saw.
   assert.deepEqual(this.reply, { kind, delivered: this.sends.length > 0 })
 })
