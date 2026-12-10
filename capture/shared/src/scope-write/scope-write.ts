@@ -37,16 +37,20 @@ const refuseMark = refusalFor(invokerMarkFile)
 const refuseRuns = refusalFor(scopeRunsFile)
 const notARun = refuseRuns('holds a line that is not a scope run')
 const unreadHead = refusalFor('HEAD')('cannot be read')
-const unreadTarget = refusalFor('target ref')('cannot be read')
+const refuseTarget = refusalFor('target ref')
+const unreadTarget = refuseTarget('cannot be read')
+const filteredTarget = refuseTarget('names a branch the filter refuses')
 
 // A full object name, SHA-1 or SHA-256: the recorded base the detector passes to git (design section 6, "base is
 // only hex from the record").
 const commitPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
-// Letters, digits, _ . / - only, starting with a letter, digit or _, with no "..", no trailing "/" and no ".lock"
-// ending: the branch name goes into a ref name the detector passes to git.
+// A filter, not git's ref-name validation: letters, digits, _ . / - only, starting with a letter, digit or _, with
+// no "..", no trailing "/" and no ".lock" ending. The branch name goes into a ref name the detector passes to git.
 const branchPattern = /^(?!.*\.\.)(?!.*\.lock$)\w[\w./-]*(?<!\/)$/
-// A mark older than this was left by a call that never ran the writer (a grep naming it, a denied call).
+// A mark older than this was left by a call that never ran the writer (a grep naming it, a denied call); one newer
+// than the run's clock by more than the skew is no mark of this run.
 const markLifetimeMs = 30_000
+const markSkewMs = 2_000
 
 // One mark, one run: the mark is removed before anything else is read, so it never serves a second run, and a
 // mark the hook made more than markLifetimeMs before the run is refused.
@@ -59,7 +63,8 @@ const consumeMark = (io: ScopeWriterIo, folder: string): Invoker | Rejected => {
   } catch {
     return refuseMark('cannot be removed')
   }
-  if (io.now().getTime() - mark.mtimeMs > markLifetimeMs) return refuseMark('is stale')
+  const age = io.now().getTime() - mark.mtimeMs
+  if (age > markLifetimeMs || age < -markSkewMs) return refuseMark('is stale')
   return mark.text === 'pm' || mark.text === 'main' ? mark.text : refuseMark('is not an invoker')
 }
 
@@ -94,22 +99,26 @@ const headOf = (io: ScopeWriterIo, cwd: string): string | Rejected => {
 
 type GhReply = { readonly baseRefName: unknown; readonly defaultBranchRef: { readonly name: unknown } }
 
-// The branch name pick takes from gh's JSON reply, or undefined when gh fails or names no branch.
-const branchOf = (read: () => string, pick: (reply: GhReply) => unknown): string | undefined => {
+// The branch name pick takes from gh's JSON reply; undefined when gh fails or names no branch (no text, or an empty
+// one); a refusal for a name the filter refuses, which is never replaced by another branch.
+const branchOf = (read: () => string, pick: (reply: GhReply) => unknown): string | Rejected | undefined => {
   let name: unknown
   try {
     name = pick(JSON.parse(read()) as GhReply)
   } catch {}
-  return typeof name === 'string' && branchPattern.test(name) ? name : undefined
+  if (typeof name !== 'string' || name === '') return undefined
+  return branchPattern.test(name) ? name : filteredTarget
 }
 
 // Ruling R-E: the remote-tracking ref of the pull request's base branch. With no pull request yet, the repository's
-// default branch, the base a new pull request gets (the open point of #224, scope-runs.md).
+// default branch, the base a new pull request gets (the open point of #224, scope-runs.md). The fallback is taken
+// only when the pull request read fails or names no branch.
 const targetOf = (io: ScopeWriterIo, cwd: string): string | Rejected => {
   const branch =
     branchOf(() => io.readPullRequest(cwd), (reply) => reply.baseRefName) ??
     branchOf(() => io.readRepository(cwd), (reply) => reply.defaultBranchRef.name)
-  return branch === undefined ? unreadTarget : `origin/${branch}`
+  if (branch === undefined) return unreadTarget
+  return typeof branch === 'string' ? `origin/${branch}` : branch
 }
 
 // Ruling R-A: the first run's base, read from the first line, is kept by every later run; undefined before any run.
@@ -151,7 +160,7 @@ export function createScopeWriter(io: ScopeWriterIo): (home: string, worktree: s
     if (typeof base !== 'string') return base
     const run = JSON.stringify({ at: io.now().toISOString(), invoker, base, target, scope: text })
     // shortcut: a run that starts between another run's read and append keeps the base it read; runs are rare.
-    const recorded = appendLine(io, folder, runs, run, refuseRuns, undefined, 0o600)
+    const recorded = appendLine(io, folder, runs, run, refuseRuns, { mode: 0o600 })
     if (!recorded.accepted) return recorded
     return replaceAtomically(io, confined.directory, join(confined.directory, 'scope.json'), text, 0o666)
   }

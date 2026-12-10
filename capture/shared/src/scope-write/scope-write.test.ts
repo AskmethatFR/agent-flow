@@ -267,6 +267,23 @@ describe('writeScope', () => {
     expect(readdirSync(join(worktree, '.agent-flow'))).toEqual([])
   })
 
+  // #208 security F1: a mark from the future is no mark of this run; 2 seconds of clock skew are allowed.
+  it('accepts a mark made 2 seconds after the run clock', () => {
+    bindIssue(root, worktree, '42')
+    markAs('main', -2_000)
+
+    expect(writerWith(() => ghReplyOf(touchesBody))(root, worktree)).toEqual({ accepted: true })
+  })
+
+  it.each([-3_000, -60_000])('refuses a mark made %i ms before the run, from the future, and consumes it', (age) => {
+    bindIssue(root, worktree, '42')
+    markAs('main', age)
+
+    expect(writerWith(() => ghReplyOf(touchesBody))(root, worktree)).toEqual(refused('scope-invoker', 'is stale'))
+    expect(reads).toEqual([])
+    expect(fs.existsSync(hostFile(invokerMarkFile))).toBe(false)
+  })
+
   it('creates the run record readable by its owner only', () => {
     bindIssue(root, worktree, '42')
 
@@ -407,21 +424,42 @@ describe('writeScope', () => {
     ['gh prints null', () => 'null'],
     ['the base is not text', () => JSON.stringify({ baseRefName: 42 })],
     ['the base is empty', () => JSON.stringify({ baseRefName: '' })],
-    ['the base holds a space', () => JSON.stringify({ baseRefName: 'ma in' })],
-    ['the base holds a colon', () => JSON.stringify({ baseRefName: 'main:x' })],
-    ['the base holds two dots', () => JSON.stringify({ baseRefName: 'a..b' })],
-    ['the base starts with a dot', () => JSON.stringify({ baseRefName: '.x' })],
-    ['the base starts with a dash', () => JSON.stringify({ baseRefName: '-x' })],
-    ['the base starts with a slash', () => JSON.stringify({ baseRefName: '/x' })],
-    ['the base ends with a slash', () => JSON.stringify({ baseRefName: 'x/' })],
-    ['the base ends with .lock', () => JSON.stringify({ baseRefName: 'x.lock' })],
-    ['the base holds two dots past its start', () => JSON.stringify({ baseRefName: 'main..x' })],
-    ['the base ends with .lock in a later segment', () => JSON.stringify({ baseRefName: 'feature/x.lock' })],
   ])('targets the default branch when %s', (_case, readPullRequest) => {
     bindIssue(root, worktree, '42')
 
     expect(writerWith(() => ghReplyOf(touchesBody), { readPullRequest })(root, worktree)).toEqual({ accepted: true })
     expect(runsOf()).toMatchObject([{ target: 'origin/trunk' }])
+  })
+
+  // #208 F4: a base name the filter refuses is refused, never replaced by the default branch.
+  it.each(['ma in', 'main:x', 'a..b', '.x', '-x', '/x', 'x/', 'x.lock', 'main..x', 'feature/x.lock', 'main\n'])(
+    'refuses the pull request base %j the branch filter refuses, never reads the repository and writes nothing',
+    (baseRefName) => {
+      bindIssue(root, worktree, '42')
+      const readRepository = (): string => {
+        throw new Error('read')
+      }
+
+      expect(
+        writerWith(() => ghReplyOf(touchesBody), { readPullRequest: () => JSON.stringify({ baseRefName }), readRepository })(
+          root,
+          worktree,
+        ),
+      ).toEqual(refused('target ref', 'names a branch the filter refuses'))
+      expect(readdirSync(join(worktree, '.agent-flow'))).toEqual([])
+      expect(fs.existsSync(hostFile(scopeRunsFile))).toBe(false)
+    },
+  )
+
+  it('refuses a default branch name the filter refuses', () => {
+    bindIssue(root, worktree, '42')
+
+    expect(
+      writerWith(() => ghReplyOf(touchesBody), {
+        readPullRequest: () => JSON.stringify({ baseRefName: '' }),
+        readRepository: () => JSON.stringify({ defaultBranchRef: { name: 'x..y' } }),
+      })(root, worktree),
+    ).toEqual(refused('target ref', 'names a branch the filter refuses'))
   })
 
   it('never reads the repository when the pull request names its base', () => {
@@ -440,7 +478,7 @@ describe('writeScope', () => {
     ['the default branch is missing', () => JSON.stringify({})],
     ['the default branch is null', () => JSON.stringify({ defaultBranchRef: null })],
     ['the name is not text', () => JSON.stringify({ defaultBranchRef: { name: 42 } })],
-    ['the name holds a newline', () => JSON.stringify({ defaultBranchRef: { name: 'main\n' } })],
+    ['the name is empty', () => JSON.stringify({ defaultBranchRef: { name: '' } })],
   ])('refuses when no pull request exists and %s for the default branch', (_case, readRepository) => {
     bindIssue(root, worktree, '42')
     const readPullRequest = (): string => {

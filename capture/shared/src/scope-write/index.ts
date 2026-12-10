@@ -5,6 +5,7 @@ import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
 import { createInvokerMarker, createScopeWriter } from './scope-write'
 
 export type { Invoker } from './scope-write'
+export { isPmRole, namesScopeWriter, scopeRefusal } from './scope-rule'
 
 const options = (cwd: string) => ({ cwd, maxBuffer: MAX_TEXT_LENGTH, timeout: 30_000 })
 const gh = (args: string[], cwd: string): string => String(execFileSync('gh', args, options(cwd)))

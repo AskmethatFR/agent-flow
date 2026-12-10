@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { scopeInvokerOf, scopeRefusal, scopeRefusalOf } from './scope-guard'
+import { scopeDecisionOf, scopeRefusal } from './scope-guard'
 
 const writerRun = 'node /opt/agent-flow/capture/shared/bin/agent-flow-scope.mjs /work/tree'
 
@@ -16,6 +16,8 @@ const preToolUse = (identity: Record<string, unknown>, command: unknown = writer
   })
 
 const subagent = (agentType: unknown) => ({ agent_id: 'a1', agent_type: agentType })
+
+const refused = { refusal: scopeRefusal }
 
 // A PreToolUse Bash event of an implementing agent with this tool_input.
 const toolInputOf = (toolInput: Record<string, unknown>) =>
@@ -39,15 +41,15 @@ describe('scope guard', () => {
     ['an agent id without an agent type', { agent_id: 'a1' }],
     ['an agent type without an agent id', { agent_type: 'agentic-team:qa' }],
   ])('refuses a writer run from %s', (_who, identity) => {
-    expect(scopeRefusalOf(preToolUse(identity))).toBe(scopeRefusal)
+    expect(scopeDecisionOf(preToolUse(identity))).toEqual(refused)
   })
 
   it.each([
-    ['agentic-team:pm', subagent('agentic-team:pm')],
-    ['a bare pm', subagent('pm')],
-    ['the main session', {}],
-  ])('allows a writer run from %s', (_who, identity) => {
-    expect(scopeRefusalOf(preToolUse(identity))).toBeUndefined()
+    ['agentic-team:pm', subagent('agentic-team:pm'), 'pm'],
+    ['a bare pm', subagent('pm'), 'pm'],
+    ['the main session', {}, 'main'],
+  ])('allows a writer run from %s and names its invoker', (_who, identity, invoker) => {
+    expect(scopeDecisionOf(preToolUse(identity))).toEqual({ invoker })
   })
 
   it.each([
@@ -56,12 +58,12 @@ describe('scope guard', () => {
     ['backslashed', 'node bin/agent-flow-sco\\pe.mjs /work/tree'],
     ['non-string', ['node', 'bin/agent-flow-scope.mjs']],
   ])('refuses a %s writer run from an implementing agent', (_form, command) => {
-    expect(scopeRefusalOf(preToolUse(subagent('agentic-team:dev-mid'), command))).toBe(scopeRefusal)
+    expect(scopeDecisionOf(preToolUse(subagent('agentic-team:dev-mid'), command))).toEqual(refused)
   })
 
   it('reads the command after JSON unescaping', () => {
     const escaped = preToolUse(subagent('agentic-team:dev-mid'), 'agent-flow-SCOPE').replace('SCOPE', '\\u0073cope')
-    expect(scopeRefusalOf(escaped)).toBe(scopeRefusal)
+    expect(scopeDecisionOf(escaped)).toEqual(refused)
   })
 
   it.each([
@@ -79,14 +81,14 @@ describe('scope guard', () => {
       toolInputOf({ command: 'git status', note: 'git add capture/shared/bin/agent-flow-scope.mjs' }),
     ],
   ])('lets through %s', (_case, input) => {
-    expect(scopeRefusalOf(input)).toBeUndefined()
+    expect(scopeDecisionOf(input)).toBeUndefined()
   })
 
   it.each([
     ['grep agent-flow-scope docs', 'Search the docs'],
     ['git add capture/shared/bin/agent-flow-scope.mjs', 'Stage a file'],
   ])('refuses the command %s, which names the writer, whatever its description', (command, description) => {
-    expect(scopeRefusalOf(toolInputOf({ command, description }))).toBe(scopeRefusal)
+    expect(scopeDecisionOf(toolInputOf({ command, description }))).toEqual(refused)
   })
 
   it.each([
@@ -94,32 +96,24 @@ describe('scope guard', () => {
     ['cut JSON from the main session', preToolUse({}).slice(0, -10)],
     ['JSON that is no object', '"agent-flow-scope"'],
   ])('refuses %s that names the writer', (_case, input) => {
-    expect(scopeRefusalOf(input)).toBe(scopeRefusal)
+    expect(scopeDecisionOf(input)).toEqual(refused)
   })
 })
 
-// #224: the invoker the hook hands over to the writer run, through a host-state mark.
-describe('scope invoker', () => {
+// #224: the invoker the hook hands over to the writer run, through a host-state mark; #208 F3: one decision.
+describe('scope decision', () => {
   it.each([
-    ['agentic-team:pm', subagent('agentic-team:pm'), 'pm'],
-    ['a bare pm', subagent('pm'), 'pm'],
-    ['the main session', {}, 'main'],
-  ])('names the invoker of a writer run from %s', (_who, identity, invoker) => {
-    expect(scopeInvokerOf(preToolUse(identity))).toBe(invoker)
-  })
-
-  it.each([
-    ['an implementing agent', preToolUse(subagent('agentic-team:dev-mid'))],
-    ['an agent id without an agent type', preToolUse({ agent_id: 'a1' })],
-    ['a pm command that does not run the writer', preToolUse(subagent('agentic-team:pm'), 'npx vitest run')],
-    ['a main session command that does not run the writer', preToolUse({}, 'git status')],
-    ['a description that names the writer', JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls', description: 'agent-flow-scope' } })],
-    ['a tool other than Bash', preToolUse({}, writerRun, { tool_name: 'Read' })],
-    ['a PostToolUse', preToolUse({}, writerRun, { hook_event_name: 'PostToolUse' })],
-    ['cut JSON from the main session', preToolUse({}).slice(0, -10)],
-    ['JSON that is no object', '"agent-flow-scope"'],
-    ['JSON null', 'null'],
-  ])('names no invoker for %s', (_case, input) => {
-    expect(scopeInvokerOf(input)).toBeUndefined()
+    ['an implementing agent', preToolUse(subagent('agentic-team:dev-mid')), refused],
+    ['an agent id without an agent type', preToolUse({ agent_id: 'a1' }), refused],
+    ['a pm command that does not run the writer', preToolUse(subagent('agentic-team:pm'), 'npx vitest run'), undefined],
+    ['a main session command that does not run the writer', preToolUse({}, 'git status'), undefined],
+    ['a description that names the writer', JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls', description: 'agent-flow-scope' } }), undefined],
+    ['a tool other than Bash', preToolUse({}, writerRun, { tool_name: 'Read' }), undefined],
+    ['a PostToolUse', preToolUse({}, writerRun, { hook_event_name: 'PostToolUse' }), undefined],
+    ['cut JSON from the main session', preToolUse({}).slice(0, -10), refused],
+    ['JSON that is no object', '"agent-flow-scope"', refused],
+    ['JSON null', 'null', undefined],
+  ])('names no invoker for %s', (_case, input, decision) => {
+    expect(scopeDecisionOf(input)).toEqual(decision)
   })
 })

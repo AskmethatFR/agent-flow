@@ -20,6 +20,10 @@ const openFlags =
 
 export type Admit = (existing: string) => ValidationResult
 
+// admit checks the existing content before the line goes in; mode is that of a file the append creates (a host-state
+// record passes 0o600).
+export type AppendOptions = { readonly admit?: Admit; readonly mode?: number }
+
 // Reads from the fd already checked, so no second open can be raced to a link or a FIFO.
 const contentOf = (io: AppendIo, fd: number, size: number): string => {
   const buffer = Buffer.alloc(size)
@@ -45,9 +49,7 @@ export const appendLine = (
   path: string,
   line: string,
   refuse: Refuse,
-  admit?: Admit,
-  // The mode of a file the append creates; a host-state record passes 0o600.
-  mode = 0o666,
+  { admit, mode = 0o666 }: AppendOptions = {},
 ): ValidationResult => {
   let fd: number
   try {
