@@ -162,3 +162,36 @@ Given(
     writeFileSync(join(this.configHome, 'agent-flow', 'standard-steps.json'), JSON.stringify({ titles: [first, second] }))
   },
 )
+
+Given(
+  'a plan with steps {string} in progress and the proposed step {string} titled {string}',
+  function (this: DriftWorld, current: string, proposed: string, title: string) {
+    planWith(this, [
+      stepOf(current, 'Wire the parser', 'in_progress', '2026-12-10T09:30:00Z'),
+      { ...stepOf(proposed, title), origin: 'proposed' },
+    ])
+  },
+)
+
+// The rail rows of a step: from its "<title> (<status>)" row up to the next step's row, the errors heading or the end.
+const railRowsOf = (world: DriftWorld, id: string): string[] => {
+  const rowOf = (step: Record<string, unknown>): number =>
+    world.texts.indexOf(`${String(step.title)} (${String(step.status)})`)
+  const step = world.steps.find((candidate) => candidate.id === id)
+  assert.ok(step, `no step ${id} in the plan`)
+  const start = rowOf(step)
+  assert.ok(start >= 0, `step ${id} not on the rail in ${JSON.stringify(world.texts)}`)
+  const ends = [...world.steps.map(rowOf), world.texts.indexOf('Snapshot errors'), world.texts.length]
+  const end = Math.min(...ends.filter((index) => index > start))
+  return world.texts.slice(start + 1, end)
+}
+
+Then('the plan rail shows {string} with the mark {string}', function (this: DriftWorld, id: string, mark: string) {
+  const rows = railRowsOf(this, id)
+  assert.equal(rows.filter((row) => row === mark).length, 1, JSON.stringify(rows))
+})
+
+Then('the plan rail shows {string} with no mark', function (this: DriftWorld, id: string) {
+  const rows = railRowsOf(this, id)
+  assert.ok(!rows.includes('Proposed'), JSON.stringify(rows))
+})

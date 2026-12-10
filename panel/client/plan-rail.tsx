@@ -29,6 +29,7 @@ export const PlanRail = ({ snapshot, textColor, errorColor, accentColor }: PlanR
               <Text style={{ color: textColor }}>{toDisplayText(step.timeSpent.label)}</Text>
             )}
             {step.id === snapshot.currentStepId ? <Text style={{ color: accentColor }}>Current</Text> : null}
+            {step.origin === 'proposed' ? <Text style={{ color: accentColor }}>Proposed</Text> : null}
             {step.id === snapshot.currentStepId && snapshot.currentAgent !== null ? (
               <>
                 <Text style={{ color: textColor }}>{`Agent: ${toDisplayText(snapshot.currentAgent.role)}`}</Text>

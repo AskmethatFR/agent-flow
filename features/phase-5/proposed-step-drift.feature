@@ -27,7 +27,7 @@ Feature: A step the agent adds after the plan started is listed to decide
     Then the To decide queue lists no added_step item
     And the plan lists "s1" and "s1.rework-1"
 
-  @scenario:S4 @wip
+  @scenario:S4
   Scenario: The plan rail marks a proposed step Proposed
     Given a plan with steps "s1" in progress and the proposed step "s3" titled "Refactor the logger"
     When I open the panel
