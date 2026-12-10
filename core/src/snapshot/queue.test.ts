@@ -31,6 +31,7 @@ describe('queueOf', () => {
         options: [],
         blocking: true,
         waitingTime: { milliseconds: 38 * 60_000, label: '38 min' },
+        origin: 'request',
       },
     ])
     expect(omittedRequests).toBe(0)
@@ -295,6 +296,47 @@ describe('queueOf', () => {
 
     expect(queue.map(({ id }) => id)).toEqual(Array.from({ length: carried }, (_, index) => `r-${index + 1}`))
     expect(omittedRequests).toBe(omitted)
+  })
+
+  const reservedError = (location: number) => ({
+    file: 'requests.jsonl',
+    location,
+    field: 'id',
+    message: 'uses the reserved prefix drift:',
+  })
+
+  it('refuses a request whose id starts with drift:, lists the requests around it and counts it nowhere', () => {
+    const requests = [requestLine({ id: 'r-1' }), requestLine({ id: 'drift:added_step:0123' }), requestLine({ id: 'r-2' })].join('\n')
+
+    const { queue, omittedRequests, errors } = queueOf(requests, noAnswers, now)
+
+    expect(queue.map(({ id }) => id)).toEqual(['r-1', 'r-2'])
+    expect(omittedRequests).toBe(0)
+    expect(errors).toEqual([reservedError(2)])
+  })
+
+  it.each([['drift'], ['Drift:x'], ['a-drift:x']])('lists a request whose id is %s, which is not the reserved prefix', (id) => {
+    const { queue, errors } = queueOf(requestLine({ id }), noAnswers, now)
+
+    expect(queue.map((request) => request.id)).toEqual([id])
+    expect(errors).toEqual([])
+  })
+
+  it(`keeps at most ${MAX_ERRORS} errors on requests.jsonl, after its line errors, and one notice`, () => {
+    const lines = ['{', ...Array.from({ length: MAX_ERRORS + 5 }, (_, index) => requestLine({ id: `drift:${index}` }))]
+
+    const { queue, errors } = queueOf(lines.join('\n'), noAnswers, now)
+
+    expect(queue).toEqual([])
+    expect(errors).toHaveLength(MAX_ERRORS + 1)
+    expect(errors[0]).toEqual({ file: 'requests.jsonl', location: 1, field: null, message: 'is not valid JSON' })
+    expect(errors[1]).toEqual(reservedError(2))
+    expect(errors[MAX_ERRORS]).toEqual({
+      file: 'requests.jsonl',
+      location: null,
+      field: null,
+      message: `too many errors, only the first ${MAX_ERRORS} are shown`,
+    })
   })
 
   it('does not count the answered requests toward the cap', () => {

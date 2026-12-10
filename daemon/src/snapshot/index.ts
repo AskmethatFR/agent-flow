@@ -15,4 +15,5 @@ export const getSnapshot = createGetSnapshot({
   now: () => new Date(),
   ciStatus: createGhRunner(execFile, resolveGh(process.env)),
   home: homedir(),
+  env: process.env,
 })

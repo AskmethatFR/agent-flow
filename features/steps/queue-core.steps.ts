@@ -136,6 +136,7 @@ Then(
       text: 'Which table?',
       options: [],
       blocking: true,
+      origin: 'request',
     })
   },
 )

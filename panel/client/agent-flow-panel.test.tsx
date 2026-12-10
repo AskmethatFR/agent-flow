@@ -25,6 +25,7 @@ const queued = (id: string, text: string, waitingTime: { milliseconds: number; l
   options: [],
   blocking: true,
   waitingTime,
+  origin: 'request',
 })
 
 const snapshotReply = (overrides: Record<string, unknown> = {}) => ({
@@ -872,6 +873,14 @@ describe('AgentFlowPanel to decide queue', () => {
     await panel.unmount()
   })
 
+  it('labels a detected drift item Detected, with its options and no Blocking marker', async () => {
+    const item = { ...queued('drift:added_step:00', 'Refactor the logger'), type: 'added_step', step: 's3', options: ['Approve', 'Reject'], blocking: false, origin: 'detected' }
+    const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [item] }))
+
+    expect(panel.texts()).toEqual(['To decide', 'Detected: Refactor the logger', 'Type: added_step', 'Step: s3', 'Approve', 'Reject', 'Send', '#42', 'Add login', 'No steps yet.'])
+    await panel.unmount()
+  })
+
   it('says there is nothing to decide when the queue is empty', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [] }))
 
@@ -887,13 +896,34 @@ describe('AgentFlowPanel to decide queue', () => {
     await panel.unmount()
   })
 
-  it.each([false, true])('lists the requests and says neither message, whatever the unreadable flag (%s)', async (requestsUnreadable) => {
+  // Security round F3: an unreadable flag shows its notice even when the queue lists items (the true row moved below).
+  it('lists the requests and says neither message when the requests are readable', async () => {
     const panel = await renderPanel(async () =>
-      snapshotReply({ steps: [], queue: [queued('r-1', 'Which table?', waiting)], requestsUnreadable }),
+      snapshotReply({ steps: [], queue: [queued('r-1', 'Which table?', waiting)], requestsUnreadable: false }),
     )
 
     expect(panel.texts()).toContain('Request: Which table?')
     expect(panel.texts().some((text) => text === 'Requests cannot be read' || text === 'Nothing to decide.')).toBe(false)
+    await panel.unmount()
+  })
+
+  it('says the requests cannot be read above the items it still lists when the snapshot flags them unreadable', async () => {
+    const item = { ...queued('drift:added_step:00', 'Refactor the logger'), type: 'added_step', step: 's3', options: ['Approve', 'Reject'], blocking: false, origin: 'detected' }
+    const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [item], requestsUnreadable: true }))
+
+    expect(panel.texts()).toEqual([
+      'To decide',
+      'Requests cannot be read',
+      'Detected: Refactor the logger',
+      'Type: added_step',
+      'Step: s3',
+      'Approve',
+      'Reject',
+      'Send',
+      '#42',
+      'Add login',
+      'No steps yet.',
+    ])
     await panel.unmount()
   })
 

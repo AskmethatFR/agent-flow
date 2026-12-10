@@ -80,29 +80,34 @@ const finishing: Transition = {
 
 const reworkPattern = /^\.rework-([1-9][0-9]{0,8})$/
 
-const reworkNumber = (parentId: string, candidate: Step): number => {
+const reworkNumber = (parentId: string, candidate: Pick<Step, 'id'>): number => {
   if (!candidate.id.startsWith(parentId)) return 0
   const digits = reworkPattern.exec(candidate.id.slice(parentId.length))?.[1]
   return digits === undefined ? 0 : Number(digits)
 }
 
-const isReworkInProgress = (parent: Step, candidate: Step): boolean => {
+const reworkTitle = (title: string, number: number): string => `${title} (rework ${number})`
+
+// The number of the rework this lifecycle made of parent, read from candidate's id and title; 0 when
+// candidate is not one (an id that is not a rework gives 0 whatever the title). The drift detector uses
+// it too (core/src/drift/proposed-steps.ts).
+export const reworkNumberOf = (parent: Pick<Step, 'id' | 'title'>, candidate: Pick<Step, 'id' | 'title'>): number => {
   const number = reworkNumber(parent.id, candidate)
-  return (
-    candidate.status === 'in_progress' &&
-    number > 0 &&
-    candidate.role === parent.role &&
-    candidate.origin === 'proposed' &&
-    candidate.title === `${parent.title} (rework ${number})`
-  )
+  return candidate.title === reworkTitle(parent.title, number) ? number : 0
 }
+
+const isReworkInProgress = (parent: Step, candidate: Step): boolean =>
+  candidate.status === 'in_progress' &&
+  reworkNumberOf(parent, candidate) > 0 &&
+  candidate.role === parent.role &&
+  candidate.origin === 'proposed'
 
 const reworkInProgressIndex = (steps: readonly Step[], parent: Step): number =>
   steps.findIndex((candidate) => isReworkInProgress(parent, candidate))
 
 const reworkOf = (parent: Step, number: number, at: string): Step => ({
   id: `${parent.id}.rework-${number}`,
-  title: `${parent.title} (rework ${number})`,
+  title: reworkTitle(parent.title, number),
   role: parent.role,
   status: 'in_progress',
   origin: 'proposed',
