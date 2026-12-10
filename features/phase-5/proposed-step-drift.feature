@@ -2,7 +2,7 @@
 # origin: epic #6
 @feature:proposed-step-drift @wip
 Feature: A step the agent adds after the plan started is listed to decide
-  The core computes a drift item for each proposed step on every snapshot build and never writes it to requests.jsonl. The item is of type added_step, shown as Detected, with the options Approve and Reject. A planned step or the rework of a done step is no drift.
+  The core computes a drift item for each proposed step on every snapshot build and never writes it to requests.jsonl. The item is of type added_step, shown as Detected, with the options Approve and Reject. A planned step, the rework of a done step and a step of the team's standard process (a host-owned list of titles) are no drift.
 
   @scenario:S1
   Scenario: A step proposed after the plan started is listed to decide with Approve and Reject
@@ -22,10 +22,10 @@ Feature: A step the agent adds after the plan started is listed to decide
   @scenario:S3
   Scenario: A rework of a done step is not listed
     Given a plan with step "s1" done
-    And the step "s1" is restarted and becomes the rework step "s1-2"
+    And the step "s1" is restarted and becomes the rework step "s1.rework-1" titled "(rework 1)"
     When the panel polls the snapshot
     Then the To decide queue lists no added_step item
-    And the plan lists "s1" and "s1-2"
+    And the plan lists "s1" and "s1.rework-1"
 
   @scenario:S4
   Scenario: The plan rail marks a proposed step Proposed
@@ -33,3 +33,11 @@ Feature: A step the agent adds after the plan started is listed to decide
     When I open the panel
     Then the plan rail shows "s3" with the mark "Proposed"
     And the plan rail shows "s1" with no mark
+
+  @scenario:S5
+  Scenario: The standard process steps of the recorded run are planned
+    Given the plan of the recorded rerun, docs/technical/capture/evidence/real-issue-run/claude-code-rerun/plan.json
+    And its steps "Documentation capture" and "Functional documentation capture" have the origin "proposed"
+    And the host's list of standard step titles holds "Documentation capture" and "Functional documentation capture"
+    When the panel polls the snapshot
+    Then the To decide queue lists no added_step item

@@ -2,7 +2,7 @@
 # origin: epic #6
 @feature:out-of-scope @wip
 Feature: A file changed outside the scope is listed to decide
-  The daemon runs git with fixed arguments from the recorded base and hands the output to core, which matches each path against the recorded scope and the approved exact paths. An item is Issue-level (no step) and is never written to requests.jsonl. The recorded scope applies, not the worktree copy of scope.json.
+  The daemon runs git with fixed arguments from the merge-base of HEAD and the recorded target branch, taken only while the recorded base is still an ancestor of HEAD and hands the output to core, which matches each path against the recorded scope and the approved exact paths. An item is Issue-level (no step); an item that cannot change anything (scope tamper, lost base) offers one option, "Acknowledge" and is never written to requests.jsonl. The recorded scope applies, not the worktree copy of scope.json.
 
   @scenario:S1
   Scenario: A tracked file changed outside scope is listed
@@ -13,10 +13,10 @@ Feature: A file changed outside the scope is listed to decide
     And the item offers the options "Approve" and "Reject"
 
   @scenario:S2
-  Scenario: A file changed inside scope is not listed
-    Given a recorded scope with the entry "core/src/drift/**" and the base "a1b2c3d"
-    And the file "core/src/drift/loop.ts" is tracked and modified since the base
-    And the file "package-lock.json" is unchanged
+  Scenario: Files changed inside scope are not listed
+    Given a recorded scope with the entries "core/src/drift/**" and "features/phase-5/*.feature" and the base "a1b2c3d"
+    And the files "core/src/drift/loop.ts" and "core/src/drift/loop.test.ts" are tracked and modified since the base
+    And the file "features/phase-5/loop-detection.feature" is new, untracked and not ignored
     When the panel polls the snapshot
     Then the To decide queue lists no out_of_scope item
 
@@ -41,7 +41,6 @@ Feature: A file changed outside the scope is listed to decide
     When I send the answer "Approve" to that item
     And the panel polls the snapshot
     Then the To decide queue lists no out_of_scope item for "daemon/src/main.ts"
-    And a later change to "daemon/src/other.ts" is still listed
 
   @scenario:S6
   Scenario: A rejected path leaves the queue
@@ -67,7 +66,7 @@ Feature: A file changed outside the scope is listed to decide
     And .agent-flow/scope.json was edited by hand to add the entry "daemon/**"
     And the file "daemon/src/main.ts" is modified since the base
     When the panel polls the snapshot
-    Then the To decide queue lists one tamper item for scope.json
+    Then the To decide queue lists one tamper item for scope.json offering the single option "Acknowledge"
     And the To decide queue lists one out_of_scope item for "daemon/src/main.ts"
 
   @scenario:S9
@@ -78,9 +77,6 @@ Feature: A file changed outside the scope is listed to decide
     When the panel polls the snapshot
     Then the To decide queue lists one widening item for the entry "daemon/**"
     And the To decide queue lists one out_of_scope item for "daemon/src/main.ts"
-    When I send the answer "Approve" to the widening item
-    And the panel polls the snapshot
-    Then the To decide queue lists no out_of_scope item for "daemon/src/main.ts"
 
   @scenario:S10
   Scenario: A narrowing run needs no approval
@@ -110,8 +106,49 @@ Feature: A file changed outside the scope is listed to decide
   @scenario:S12
   Scenario: A branch that lost its base commit gives one item, not one per file
     Given a recorded scope with the entry "core/src/drift/**" and the base "a1b2c3d"
-    And the base "a1b2c3d" is no longer an ancestor of HEAD after a rebase
+    And the base "a1b2c3d" is no longer an ancestor of HEAD after a history rewrite
     And 30 tracked files outside scope are modified
     When the panel polls the snapshot
-    Then the To decide queue lists one item asking for a writer re-run
+    Then the To decide queue lists one item asking for a writer re-run, offering the single option "Acknowledge"
     And the To decide queue lists no out_of_scope item
+
+  @scenario:S13
+  Scenario: An approval of one path leaves another path listed
+    Given a recorded scope with the entry "core/src/drift/**" and the base "a1b2c3d"
+    And the files "daemon/src/main.ts" and "daemon/src/other.ts" are modified since the base
+    And "daemon/src/main.ts" was approved from its out_of_scope item
+    When the panel polls the snapshot
+    Then the To decide queue lists one out_of_scope item for "daemon/src/other.ts"
+    And the To decide queue lists no out_of_scope item for "daemon/src/main.ts"
+
+  @scenario:S14
+  Scenario: Main merged in with the base still an ancestor gives no item
+    Given a recorded scope with the entry "core/src/drift/**", the target branch "main" and the base "a1b2c3d"
+    And "main" gained 12 commits changing "daemon/src/main.ts" and "package.json" after the base
+    And "main" was merged into the worktree branch and the base "a1b2c3d" is still an ancestor of HEAD
+    And the file "core/src/drift/loop.ts" is modified since the merge
+    When the panel polls the snapshot
+    Then the To decide queue lists no out_of_scope item
+
+  @scenario:S15
+  Scenario: A lockfile changed with its manifest in scope is not listed
+    Given a recorded scope with the entries "core/src/drift/**" and "package.json" and the base "a1b2c3d"
+    And the files "package.json" and "package-lock.json" are tracked and modified since the base
+    When the panel polls the snapshot
+    Then the To decide queue lists no out_of_scope item
+
+  @scenario:S16
+  Scenario: A lockfile changed with its manifest out of scope is listed
+    Given a recorded scope with the entry "core/src/drift/**" and the base "a1b2c3d"
+    And the file "package-lock.json" is tracked and modified since the base
+    When the panel polls the snapshot
+    Then the To decide queue lists one out_of_scope item for "package-lock.json"
+
+  @scenario:S17
+  Scenario: An approved widening brings its entry into scope
+    Given a first writer run recorded the scope entry "core/src/drift/**"
+    And a later writer run recorded the entries "core/src/drift/**" and "daemon/**"
+    And the file "daemon/src/main.ts" is modified since the base
+    And the widening item for the entry "daemon/**" was approved
+    When the panel polls the snapshot
+    Then the To decide queue lists no out_of_scope item for "daemon/src/main.ts"

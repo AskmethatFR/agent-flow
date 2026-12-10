@@ -30,19 +30,18 @@ Feature: The same failure three runs in a row marks the step Looping
 
   @scenario:S4
   Scenario Outline: Other sequences are no loop
-    Given a plan with steps "s2" and "s3" in progress
-    And the captured runs on <step> are <runs>
+    Given a plan with step "s2" in progress
+    And the captured runs on "s2" are <runs>
     When I open the panel
     Then the plan rail shows no "Looping" mark
 
-    # F1 and F2 stand for two different messages of the same test; "other test run" is a run with no failure of that test.
+    # F1 and F2 stand for two different messages of the same test; "other test run" is a run with no failure of that test (absence resets, ruling Q3).
     Examples:
-      | step | runs                                        |
-      | s2   | fail F1, fail F1                            |
-      | s2   | fail F1, fail F1, pass, fail F1             |
-      | s2   | fail F1, fail F1, fail F2                   |
-      | s2   | fail F1, fail F1, other test run, fail F1   |
-      | s3   | fail F1 on s2, fail F1 on s3, fail F1 on s2 |
+      | runs                                      |
+      | fail F1, fail F1                          |
+      | fail F1, fail F1, pass, fail F1           |
+      | fail F1, fail F1, fail F2                 |
+      | fail F1, fail F1, other test run, fail F1 |
 
   @scenario:S5
   Scenario Outline: Messages that differ only in noise count as the same
@@ -51,6 +50,7 @@ Feature: The same failure three runs in a row marks the step Looping
     When I open the panel
     Then the plan rail shows "s2" with the mark "Looping"
 
+    # The step decodes the \u001b escapes of the table into the ESC character before it writes the report.
     Examples:
       | first                      | second                    | third                      |
       | "boom at /tmp/a1/x.ts:12"  | "boom at /tmp/b2/x.ts:98" | "boom at /tmp/c3/x.ts:7"   |
@@ -64,3 +64,10 @@ Feature: The same failure three runs in a row marks the step Looping
     And three captured cucumber-js runs on "s2" in which the scenario "features/phase-4/queue-core.feature:S4" fails with the same message
     When I open the panel
     Then the plan rail shows "s2" with the mark "Looping"
+
+  @scenario:S7
+  Scenario: Failures on different steps do not add up
+    Given a plan with steps "s2" and "s3" in progress
+    And the same test fails with the same message on "s2", then on "s3", then on "s2"
+    When I open the panel
+    Then the plan rail shows no "Looping" mark
