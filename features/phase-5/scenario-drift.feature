@@ -3,7 +3,7 @@
 # Fixture files named below are created by each scenario's Given in a temporary git repository; they are not files of this repository.
 @feature:scenario-drift @wip
 Feature: A changed existing scenario is listed to decide
-  The daemon diffs the .feature files from the merge-base of HEAD and the recorded target branch (the recorded base must still be an ancestor of HEAD) and hands the bounded output to core, which compares scenarios by their id. A changed step, a deleted scenario or a scenario newly tagged @wip is an out_of_spec item. A new scenario, or a change that keeps the meaning, is no drift.
+  The daemon diffs the .feature files from the merge-base of HEAD and the recorded target ref (the remote-tracking ref of the PR's base branch, for example origin/main; the recorded base must still be an ancestor of HEAD) and hands the bounded output to core, which compares scenarios by their id. A changed step, a deleted scenario or a scenario newly tagged @wip is an out_of_spec item. A new scenario, or a change that keeps the meaning, is no drift.
 
   @scenario:S1
   Scenario: A changed step in an existing scenario is listed
@@ -44,8 +44,9 @@ Feature: A changed existing scenario is listed to decide
 
   @scenario:S5
   Scenario: Main merged in with the base still an ancestor gives no item
-    Given a recorded target branch "main" and a recorded base where "features/phase-9/sample.feature" has the scenario "S4"
-    And "main" gained commits that changed the step of "S4" and added the scenario "S6" after the base
-    And "main" was merged into the worktree branch and the base is still an ancestor of HEAD
+    Given a recorded target ref "origin/main" and a recorded base where "features/phase-9/sample.feature" has the scenario "S4"
+    And "origin/main" gained commits that changed the step of "S4" and added the scenario "S6" after the recorded base
+    And "origin/main" was merged into the agent's branch while the local branch "main" did not move
+    And the recorded base is still an ancestor of HEAD
     When the panel polls the snapshot
     Then the To decide queue lists no out_of_spec item

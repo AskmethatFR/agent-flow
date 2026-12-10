@@ -2,7 +2,7 @@
 # origin: epic #6
 @feature:scope-writer @wip
 Feature: The scope writer writes scope.json from the issue's Touches and records each run
-  The confined writer agent-flow-scope reads the bound issue's "## Touches" section, writes scope.json, and records each run in host state, outside the worktree: when, the invoking role as the host saw it (the agent type in the hook payload, never an agent-supplied name), the base commit, the target branch and the scope text. Only a host-observed pm role or the main session may run it.
+  The confined writer agent-flow-scope reads the bound issue's "## Touches" section, writes scope.json, and records each run in host state, outside the worktree: when, the invoking role as the host saw it (the agent type in the hook payload, never an agent-supplied name), the recorded base commit (the ancestry anchor), the target ref and the scope text. Only a host-observed pm role or the main session may run it.
 
   @scenario:S1
   Scenario: The writer writes scope.json from the bound issue's Touches
@@ -42,10 +42,10 @@ Feature: The scope writer writes scope.json from the issue's Touches and records
     And no gh call is made
 
   @scenario:S5
-  Scenario: Each writer run is recorded outside the worktree with its base commit and target branch
-    Given a worktree at commit "a1b2c3d" on a branch whose target branch is "main", bound to issue 42 with a valid "## Touches" section
+  Scenario: Each writer run is recorded outside the worktree with its recorded base and target ref
+    Given a worktree at commit "a1b2c3d" on a branch whose PR base is "main", bound to issue 42 with a valid "## Touches" section
     When the pm role runs agent-flow-scope on the worktree
-    Then the host state outside the worktree holds one scope run with the invoker "pm", the base "a1b2c3d", the target branch "main", the time of the run and the scope text
+    Then the host state outside the worktree holds one scope run with the invoker "pm", the recorded base "a1b2c3d", the target ref "origin/main" (the remote-tracking ref of the PR's base branch, not the local "main"), the time of the run and the scope text
 
   @scenario:S6
   Scenario Outline: An implementing agent or the architect cannot run the writer in Claude Code
@@ -79,12 +79,13 @@ Feature: The scope writer writes scope.json from the issue's Touches and records
     And the scope run records the invoker "pm"
 
   @scenario:S9
-  Scenario: A second run adds a second record and the first base stays the diff base
+  Scenario: A second run adds a second record and the first recorded base stays the ancestry anchor
     Given a first writer run recorded at commit "a1b2c3d"
     And the worktree is now at commit "e4f5a6b"
     When the pm role runs agent-flow-scope on the worktree
     Then the host state holds two scope runs
-    And the diff base is "a1b2c3d"
+    And the recorded base is "a1b2c3d"
+    And the diff origin is computed from the merge-base with the recorded target ref
 
   @scenario:S10
   Scenario: The main session can run it

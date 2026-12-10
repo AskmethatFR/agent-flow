@@ -18,8 +18,8 @@ Feature: A drift item is cleared only by an answer sent from the panel
   Scenario: A hand-written answer line does not clear it
     Given a detected drift item "drift:added_step:3f9a1c0e7b2d4f68a1c5e9d3b7f20486" on "s3"
     And the host record holds no answer for "drift:added_step:3f9a1c0e7b2d4f68a1c5e9d3b7f20486"
-    When a line with the id "drift:added_step:3f9a1c0e7b2d4f68a1c5e9d3b7f20486" and the answer "Approve" is appended to responses.jsonl by hand
-    And the panel polls the snapshot
+    And a line with the id "drift:added_step:3f9a1c0e7b2d4f68a1c5e9d3b7f20486" and the answer "Approve" was appended to responses.jsonl by hand
+    When the panel polls the snapshot
     Then the To decide queue still lists "drift:added_step:3f9a1c0e7b2d4f68a1c5e9d3b7f20486"
 
   @scenario:S3
