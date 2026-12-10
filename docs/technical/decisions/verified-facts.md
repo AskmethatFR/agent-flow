@@ -151,7 +151,7 @@ Core takes the report as text and the step as an id. It opens no file and does n
 | Why that suffix | vitest marks a suite failed when any child fails, so a red run always counts its file and describe blocks as failed suites (`node_modules/vitest/dist/chunks/run.BPv-BBRv.js:4116`), and `success` needs both counts at 0 (`cli-api.De07GUeT.js:9315`). A suffix on every red run would hide "3 of 5 passed"; the suffix only shows a red run the counts read as all passed (an import error, a failing hook) | |
 | cucumber-js | an array of features, each with `elements[]`, each with `steps[]`, each with a string `result.status`. A scenario passes when every step, hidden hooks included, is `passed`; total is the number of elements. Any structural deviation refuses the whole report | `test-report.ts:28-45` |
 | Fact | the #109 `SnapshotFact`, unchanged: `origin: 'verified'`, `source: 'vitest'` or `'cucumber-js'`, counts in `label`. Listed after the step's declared facts, in input order | `verifiedFactOf`, `toSnapshotStep`, `snapshot.ts` |
-| Failure text | never read: neither `failureMessages` nor `error_message` reaches a fact or an error. No fingerprint is built (story 5) | `test-report.ts:21-45` |
+| Failure text | never read: neither `failureMessages` nor `error_message` reaches a fact or an error. No fingerprint is built (story 5). Superseded by [[verified-fact-2]]: the capture now reads `failureMessages` in memory to build a fingerprint; the text still reaches no fact and no error | `test-report.ts:21-45` |
 | Instant | none on the fact; the run-end instant is the capture instant (#112) | |
 
 Frozen surface of #110: 4 elements declared, 4 `required_by_hypothesis: false`, none frozen. Numeric counts on `SnapshotFact`: dropped (the label carries them). The sixth `.agent-flow` file: deferred to #112. The fingerprint field: deferred to Phase 5 story 5. The per-step omitted-facts field: deferred to #112 (Consequences), delivered by #124 (S10).
@@ -298,7 +298,7 @@ S4 asks the writer to "prefer the tool result's own stdout". The evidence rules 
 
 The table is refined by S13: `at` is checked as a shape, `attachment: "role"` needs a non-null `role`, and the count and pairing rules are enforced in a fixed order.
 
-No other field (the validator refuses extras, as `core/schemas/decisions.schema.json:7` does): no failure message, no file `source`, no stdout, no command, no session or agent id. A line is about 190 bytes:
+No other field (the validator refuses extras, as `core/schemas/decisions.schema.json:7` does): no failure message, no file `source`, no stdout, no command, no session or agent id. (Superseded in part by [[verified-fact-2]]: a vitest or cucumber-js line may also carry a capped `failures` list of test ids and fingerprints, still no failure message.) A line is about 190 bytes:
 
 ```
 {"at":"2026-11-23T12:00:00.000Z","tool":"vitest","step":"1","attachment":"role","role":"dev-a","roleFrom":"agent","passed":1791,"total":1791,"failedSuites":0}

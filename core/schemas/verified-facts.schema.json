@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:agent-flow:schema:verified-fact:1",
+  "$id": "urn:agent-flow:schema:verified-fact:2",
   "title": "verified-facts.jsonl",
-  "description": "one line per observed tool run; checked in code, not in this schema: vitest and cucumber-js lines carry passed, total and failedSuites as safe non-negative integers and no detected or surviving, stryker lines carry detected and surviving as safe non-negative integers and no passed, total or failedSuites; passed never exceeds total, and detected and surviving are never both 0; attachment is unattached exactly when step is null, roleFrom is null exactly when role is null, and attachment role needs a role",
+  "description": "one line per observed tool run; checked in code, not in this schema: vitest and cucumber-js lines carry passed, total and failedSuites as safe non-negative integers and no detected or surviving, stryker lines carry detected and surviving as safe non-negative integers and no passed, total or failedSuites; passed never exceeds total, and detected and surviving are never both 0; attachment is unattached exactly when step is null, roleFrom is null exactly when role is null, and attachment role needs a role; verified-fact:2 adds the optional failures, failures only on vitest and cucumber-js lines, at most 20 failures, each test id at most 512 characters as written in the line (JSON-escaped, quotes excluded), each with a fingerprint of its failure message, never the message text; a line without failures stays a valid verified-fact:1 line",
   "type": "object",
   "required": ["at", "tool", "step", "attachment", "role", "roleFrom"],
   "additionalProperties": false,
@@ -20,6 +20,18 @@
     "total": {},
     "failedSuites": {},
     "detected": {},
-    "surviving": {}
+    "surviving": {},
+    "failures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["test", "fingerprint"],
+        "additionalProperties": false,
+        "properties": {
+          "test": { "type": "string", "minLength": 1 },
+          "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{32}$" }
+        }
+      }
+    }
   }
 }

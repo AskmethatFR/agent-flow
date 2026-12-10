@@ -27,6 +27,8 @@ type FactCaptureWorld = {
   stdout: string
   stderr: string
   agentFlowBefore?: readonly string[] | null
+  // The failures a red report must leave on its line; none on a line of a green report.
+  expectedFailures?: readonly { readonly test: string; readonly fingerprint: string }[]
 }
 
 const attachedVitestLine = JSON.stringify({
@@ -397,6 +399,9 @@ When(
       failureMessages: [reportFailureText],
     }
     writeReport(this, passed, total, [failedAssertion], reportFailureText)
+    // verified-fact:2 (slice S21): the failed test is kept as its id and the fingerprint of its message.
+    const fingerprint = createHash('sha256').update(reportFailureText).digest('hex').slice(0, 32)
+    this.expectedFailures = [{ test: 'tests/a.test.ts > a fails', fingerprint }]
     spawnHook(this, agentType, command, outcome, freshRunDuration)
   },
 )
@@ -497,6 +502,7 @@ Then(
       passed,
       total,
       failedSuites,
+      ...(this.expectedFailures === undefined ? {} : { failures: this.expectedFailures }),
     })
   },
 )

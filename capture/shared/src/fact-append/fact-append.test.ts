@@ -20,10 +20,10 @@ import {
 } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, win32 } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
-import { createFactAppender } from './fact-append'
+import { createFactAppender, relativeFileOf } from './fact-append'
 import { appendFact as appendFactOf } from './index'
 import type { ObservedRun } from './index'
 
@@ -104,6 +104,94 @@ describe('appendFact', () => {
     expect(readFileSync(factsPath, 'utf8')).toBe(
       `${JSON.stringify({ at, tool: 'vitest', step: '2', attachment: 'role', role: 'qa', roleFrom: 'host', passed: 4, total: 5, failedSuites: 1 })}\n`,
     )
+  })
+
+  // verified-fact:2 (slice S21): the fingerprint is the first 128 bits of the SHA-256 of the message, in hex.
+  it('appends each failed test with the fingerprint of its message and never the message', () => {
+    const message = 'AssertionError: expected 2 to be 3'
+    const failed = { fullName: 'counts three', status: 'failed', failureMessages: [message] }
+    writeFileSync(
+      join(worktree, 'reports', 'vitest', 'vitest.json'),
+      JSON.stringify({
+        numTotalTests: 5,
+        numPassedTests: 4,
+        numFailedTestSuites: 1,
+        testResults: [{ name: 'core/src/drift/loop.test.ts', assertionResults: [failed] }],
+      }),
+    )
+    expect(appendFact(worktree, { agentType: 'qa', at })).toEqual({ accepted: true })
+    const fingerprint = createHash('sha256').update(message).digest('hex').slice(0, 32)
+    const failures = [{ test: 'core/src/drift/loop.test.ts > counts three', fingerprint }]
+    expect(readFileSync(factsPath, 'utf8')).toBe(
+      `${JSON.stringify({ at, tool: 'vitest', step: '2', attachment: 'role', role: 'qa', roleFrom: 'host', passed: 4, total: 5, failedSuites: 1, failures })}\n`,
+    )
+  })
+
+  // Security F1 on #235 (CWE-200): vitest writes a suite name as an absolute path; the line and its
+  // host record keep it relative to the worktree, and drop a test whose file is outside it.
+  const writeRedReport = (...names: string[]): void =>
+    writeFileSync(
+      join(worktree, 'reports', 'vitest', 'vitest.json'),
+      JSON.stringify({
+        numTotalTests: 5,
+        numPassedTests: 4,
+        numFailedTestSuites: 1,
+        testResults: names.map((name) => ({
+          name,
+          assertionResults: [{ fullName: 'counts three', status: 'failed', failureMessages: ['boom'] }],
+        })),
+      }),
+    )
+
+  const recordPathOf = (): string => {
+    const folder = createHash('sha256').update(worktree).digest('hex')
+    return join(home, '.local', 'state', 'agent-flow', 'worktrees', folder, 'verified-facts.jsonl')
+  }
+
+  it('keeps a suite name under the worktree as a path relative to it, in the line and in its host record', () => {
+    writeRedReport(join(worktree, 'core', 'src', 'x.test.ts'))
+    expect(appendFact(worktree, { agentType: 'qa', at })).toEqual({ accepted: true })
+    for (const path of [factsPath, recordPathOf()]) {
+      const text = readFileSync(path, 'utf8')
+      expect(JSON.parse(text).failures).toEqual([{ test: 'core/src/x.test.ts > counts three', fingerprint: expect.any(String) }])
+      expect(text).not.toContain(root)
+    }
+  })
+
+  it.each([
+    ['an absolute path outside the worktree', () => join(root, 'outside', 'x.test.ts')],
+    ['a relative path leaving the worktree', () => join('..', 'outside', 'x.test.ts')],
+    ['the worktree itself', () => worktree],
+    ['the folder holding the worktree', () => root],
+    ['an empty name', () => ''],
+  ])('drops a failed test whose suite name is %s, keeping the others and the counts', (_case, nameOf) => {
+    writeRedReport(nameOf(), join(worktree, 'a.test.ts'))
+    expect(appendFact(worktree, { agentType: 'qa', at })).toEqual({ accepted: true })
+    const text = readFileSync(factsPath, 'utf8')
+    expect(JSON.parse(text)).toMatchObject({ passed: 4, total: 5, failures: [{ test: 'a.test.ts > counts three' }] })
+    expect(text).not.toContain(root)
+    expect(text).not.toContain('outside')
+  })
+
+  // Security F2 on #235 (CWE-200): a test named from __filename carries a machine path in its name.
+  it.each([
+    ['the worktree path', () => `reads ${join(worktree, 'core', 'x.test.ts')}`],
+    ['the home path', () => `reads ${join(home, 'notes.txt')}`],
+  ])('drops a failed test whose name holds %s, keeping the others', (_case, fullNameOf) => {
+    const failed = (fullName: string) => ({ fullName, status: 'failed', failureMessages: ['boom'] })
+    writeFileSync(
+      join(worktree, 'reports', 'vitest', 'vitest.json'),
+      JSON.stringify({
+        numTotalTests: 5,
+        numPassedTests: 3,
+        numFailedTestSuites: 1,
+        testResults: [{ name: 'a.test.ts', assertionResults: [failed(fullNameOf()), failed('counts three')] }],
+      }),
+    )
+    expect(appendFact(worktree, { agentType: 'qa', at })).toEqual({ accepted: true })
+    const text = readFileSync(factsPath, 'utf8')
+    expect(JSON.parse(text).failures).toEqual([{ test: 'a.test.ts > counts three', fingerprint: expect.any(String) }])
+    expect(text).not.toContain(root)
   })
 
   it('marks the line only-step, keeping the host role, when the only step in progress is another role', () => {
@@ -754,5 +842,19 @@ describe('appendFact report freshness', () => {
     expect(appendFact(worktree, runOf(...outside(mtime, ctime)))).toEqual(stale)
     expect(existsSync(factsPath)).toBe(false)
     expect(appendFact(worktree, runOf(...inside(mtime, ctime)))).toEqual({ accepted: true })
+  })
+})
+
+// Security F3 on #235 (CWE-200): on Windows, path.relative across drives returns the absolute path
+// itself, which starts with a drive letter, not with "..". Node's own win32 path module drives it.
+describe('relativeFileOf on Windows paths', () => {
+  it.each([
+    ['a file on another drive', 'D:\\Users\\dev\\w\\a.test.ts', undefined],
+    ['a file above the worktree', 'C:\\Users\\dev\\a.test.ts', undefined],
+    // Dev-lead F1: the id always uses '/', as vitest names, the ADR and the feature ids do.
+    ['a file under the worktree', 'C:\\Users\\dev\\w\\core\\a.test.ts', 'core/a.test.ts'],
+    ['a relative name', 'core\\a.test.ts', 'core/a.test.ts'],
+  ])('maps %s', (_case, file, expected) => {
+    expect(relativeFileOf('C:\\Users\\dev\\w', win32)(file)).toBe(expected)
   })
 })
