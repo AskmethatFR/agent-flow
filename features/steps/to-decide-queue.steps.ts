@@ -10,12 +10,12 @@ import type { PanelWorld } from '../support/panel-host.ts'
 
 // A line of requests.jsonl: a request object, or raw text that is not a request.
 type Line = Record<string, unknown> | string
-type QueueWorld = PanelWorld & { requests?: Line[] }
+export type QueueWorld = PanelWorld & { requests?: Line[] }
 
 const issue = '#178'
 const minute = 60_000
 
-const requestOf = (id: string, type: string, step: string, text: string, at: string): Record<string, unknown> => ({
+export const requestOf = (id: string, type: string, step: string, text: string, at: string): Record<string, unknown> => ({
   id,
   at,
   step,
@@ -25,13 +25,13 @@ const requestOf = (id: string, type: string, step: string, text: string, at: str
   blocking: true,
 })
 
-const raise = (world: QueueWorld, request: Line): void => {
+export const raise = (world: QueueWorld, request: Line): void => {
   world.requests = [...(world.requests ?? []), request]
   writeRequests(world, world.requests)
 }
 
 // The rows of the "To decide" section: between its heading and the issue line of the plan below it.
-const queueTexts = (world: PanelWorld): string[] => {
+export const queueTexts = (world: PanelWorld): string[] => {
   const start = world.texts.indexOf('To decide')
   assert.ok(start >= 0, `no To decide section in ${JSON.stringify(world.texts)}`)
   const end = world.texts.indexOf(issue)
@@ -41,7 +41,7 @@ const queueTexts = (world: PanelWorld): string[] => {
 
 // The request texts of the queue, in the order shown: the rows labelled "Request: ", label removed.
 // Each request raised by id carries the text "Request <id>"; "Requests not shown: N" and the other rows carry no such label.
-const requestLabel = 'Request: '
+export const requestLabel = 'Request: '
 const requestTexts = (world: PanelWorld): string[] =>
   queueTexts(world)
     .filter((row) => row.startsWith(requestLabel))
@@ -89,7 +89,7 @@ When('an answer to {string} is written and the panel polls', async function (thi
 Then(
   'the To decide queue shows {string} with type {string}, step {string} and waiting time {string}',
   function (this: QueueWorld, text: string, type: string, step: string, waiting: string) {
-    assert.deepEqual(queueTexts(this), [`Request: ${text}`, `Type: ${type}`, `Step: ${step}`, waiting, 'Blocking'], JSON.stringify(this.texts))
+    assert.deepEqual(queueTexts(this), [`Request: ${text}`, `Type: ${type}`, `Step: ${step}`, waiting, 'Blocking', 'Send'], JSON.stringify(this.texts))
   },
 )
 

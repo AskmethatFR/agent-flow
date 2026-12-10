@@ -5,6 +5,52 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { answerWith, answeredAt, idleRead, responsesPath } from './answer-delivery-world'
 import type { AnswerDeliveryWorld, OwnRead } from './answer-delivery-world'
+import { queueTexts, raise, requestLabel, requestOf } from './to-decide-queue.steps.ts'
+import type { QueueWorld } from './to-decide-queue.steps.ts'
+
+// The panel steps (S1, S23): the panel opened on a worktree, the daemon answering the panel at the RPC boundary.
+Given(
+  'a pending request {string} on {string} with text {string} and no options',
+  function (this: QueueWorld, id: string, step: string, text: string): void {
+    raise(this, requestOf(id, 'question', step, text, '2026-11-02T10:00:00Z'))
+  },
+)
+
+Given('the daemon replies answered and not delivered', function (this: QueueWorld): void {
+  this.answerReply = { kind: 'answered', delivered: false }
+})
+
+When('I send the answer {string} to {string}', async function (this: QueueWorld, answer: string, id: string): Promise<void> {
+  await this.panel.changeText(`answer-${id}`, answer)
+  await this.panel.pressId(`send-${id}`)
+  this.texts = this.panel.texts()
+})
+
+Then(
+  'the daemon receives the answer {string} for {string}',
+  function (this: QueueWorld, answer: string, id: string): void {
+    assert.deepEqual(this.answers, [{ workspaceId: 'w1', requestId: id, answer }])
+  },
+)
+
+// The rows of one request: from its "Request: " row to the next request's, or to the end of the queue.
+const rowsOf = (world: QueueWorld, id: string): string[] => {
+  const request = world.requests?.find((line) => typeof line !== 'string' && line.id === id)
+  assert.ok(request !== undefined && typeof request !== 'string', `no request ${id} was raised`)
+  const rows = queueTexts(world)
+  const start = rows.indexOf(`${requestLabel}${String(request.text)}`)
+  assert.ok(start >= 0, `no row for ${id} in ${JSON.stringify(world.texts)}`)
+  const next = rows.findIndex((row, index) => index > start && row.startsWith(requestLabel))
+  return rows.slice(start, next < 0 ? undefined : next)
+}
+
+Then('the panel shows {string} under {string}', function (this: QueueWorld, message: string, id: string): void {
+  assert.ok(rowsOf(this, id).includes(message), JSON.stringify(this.texts))
+})
+
+Then('the panel does not show {string}', function (this: QueueWorld, message: string): void {
+  assert.ok(!this.texts.includes(message), JSON.stringify(this.texts))
+})
 
 // Steps of answer-request.feature; the fakes and the shared steps (worktree, request, clock line, sends) are #177's.
 const hostAgentOf = (world: AnswerDeliveryWorld, id: string, own?: OwnRead): void => {

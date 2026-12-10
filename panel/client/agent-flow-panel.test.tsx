@@ -844,6 +844,7 @@ describe('AgentFlowPanel to decide queue', () => {
       'Step: s4',
       '38 min',
       'Blocking',
+      'Send',
       '#42',
       'Add login',
       'No steps yet.',
@@ -867,7 +868,7 @@ describe('AgentFlowPanel to decide queue', () => {
   it('shows no waiting line for a request with no waiting time', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [queued('r-1', 'No instant')] }))
 
-    expect(panel.texts()).toEqual(['To decide', 'Request: No instant', 'Type: question', 'Step: s4', 'Blocking', '#42', 'Add login', 'No steps yet.'])
+    expect(panel.texts()).toEqual(['To decide', 'Request: No instant', 'Type: question', 'Step: s4', 'Blocking', 'Send', '#42', 'Add login', 'No steps yet.'])
     await panel.unmount()
   })
 
@@ -928,6 +929,7 @@ describe('AgentFlowPanel to decide queue', () => {
       'Step: s4',
       '38 min',
       'Blocking',
+      'Send',
       'Requests not shown: 3',
       '#42',
       'Add login',
@@ -949,9 +951,11 @@ describe('AgentFlowPanel to decide queue', () => {
       'Step: s4',
       '38 min',
       'Blocking',
+      'Send',
       'Request: FYI only',
       'Type: question',
       'Step: s4',
+      'Send',
     ])
     expect(panel.styleOf('Blocking')).toEqual({ color: '#08f' })
     expect(panel.styleOf('Request: Approve the rollout?')).toEqual({ color: '#fff' })
@@ -978,6 +982,7 @@ describe('AgentFlowPanel to decide queue', () => {
       'Step: s4',
       '38 min',
       'Blocking',
+      'Send',
       'No steps yet.',
       'Snapshot errors',
       'plan.json · malformed',
@@ -1066,5 +1071,69 @@ describe('AgentFlowPanel current agent', () => {
       expect(panel.texts()).not.toContain('running')
       await panel.unmount()
     })
+  })
+})
+
+describe('AgentFlowPanel answer form', () => {
+  const queue = [queued('r-1', 'Which database?'), queued('r-2', 'Which port?')]
+
+  // The host serves the snapshot and answers each answer call with `reply`, recording every call.
+  const hostAnswering = (reply: unknown) => {
+    const calls: { method: string; input: unknown }[] = []
+    const invoke = async (method: string, input: unknown) => {
+      calls.push({ method, input })
+      return method === 'get-snapshot' ? snapshotReply({ steps: [], queue }) : reply
+    }
+    return { calls, invoke }
+  }
+
+  const sendAnswer = async (panel: Awaited<ReturnType<typeof renderPanel>>, requestId: string, answer: string) => {
+    await panel.changeText(`answer-${requestId}`, answer)
+    await panel.pressId(`send-${requestId}`)
+  }
+
+  // The rows of one request, from its own row to the next request's.
+  const rowsOf = (texts: string[], text: string): string[] => {
+    const start = texts.indexOf(`Request: ${text}`)
+    const next = texts.findIndex((row, index) => index > start && row.startsWith('Request: '))
+    return texts.slice(start, next < 0 ? texts.indexOf('#42') : next)
+  }
+
+  it('sends the typed answer exactly, for its own request, in the panel workspace', async () => {
+    const { calls, invoke } = hostAnswering({ kind: 'answered', delivered: true })
+    const panel = await renderPanel(invoke, { workspaceId: 'w7' })
+
+    await sendAnswer(panel, 'r-2', '  Use 5432  ')
+
+    expect(calls.filter(({ method }) => method === 'answer-request')).toEqual([
+      { method: 'answer-request', input: { workspaceId: 'w7', requestId: 'r-2', answer: '  Use 5432  ' } },
+    ])
+    await panel.unmount()
+  })
+
+  it.each([
+    [true, 'Answer sent.', 'Answer saved. The agent was not woken.'],
+    [false, 'Answer saved. The agent was not woken.', 'Answer sent.'],
+  ])('on an answered reply delivered %s, shows "%s" under that request only, and not "%s"', async (delivered, shown, absent) => {
+    const panel = await renderPanel(hostAnswering({ kind: 'answered', delivered }).invoke)
+
+    await sendAnswer(panel, 'r-2', 'Use 5432')
+
+    const texts = panel.texts()
+    expect(rowsOf(texts, 'Which port?')).toContain(shown)
+    expect(texts.filter((text) => text === shown)).toHaveLength(1)
+    expect(texts).not.toContain(absent)
+    expect(panel.styleOf(shown)).toEqual({ color: '#fff' })
+    await panel.unmount()
+  })
+
+  it('says neither message on a refused reply', async () => {
+    const panel = await renderPanel(hostAnswering({ kind: 'refused', reason: 'invalid-answer' }).invoke)
+
+    await sendAnswer(panel, 'r-1', 'Use Postgres')
+
+    expect(panel.texts()).not.toContain('Answer sent.')
+    expect(panel.texts()).not.toContain('Answer saved. The agent was not woken.')
+    await panel.unmount()
   })
 })

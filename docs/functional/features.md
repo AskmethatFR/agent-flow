@@ -11,6 +11,7 @@ links:
   - "queue-core"
   - "request-capture"
   - "answer-delivery"
+  - "answer-request"
 answers:
   - "Which roles log decisions, in which runtimes, and what does each logged line carry?"
   - "Which data contracts under .agent-flow/ are frozen and validated?"
@@ -37,6 +38,7 @@ answers:
   - "How does a role raise a blocking request, what is refused, and what does the role do after the command succeeds?"
   - "Which requests are in the To decide queue, in which order, and what happens when requests.jsonl or responses.jsonl is missing or unusable?"
   - "Where is a human answer saved, and what is the waiting agent sent?"
+  - "How does a human answer a request from the panel, and what does the panel say once it is sent?"
   - "What does the panel's To decide section show for each pending request, and when does it read Nothing to decide?"
 decided_in:
   - "#21"
@@ -275,6 +277,19 @@ then sends the idle agent on that worktree one fixed message that holds no answe
 
 Acceptance: `answer-delivery` S1-S12 (`features/phase-4/answer-delivery.feature`);
 the technical decision is in [[answer-delivery]].
+
+### Capability: answer a request from the panel
+
+Each request of the To decide queue has an answer field and a Send button. The
+answer is sent exactly as typed; the daemon saves it, then wakes the idle agent.
+
+| Situation | Behaviour | Outcome |
+|---|---|---|
+| An answer sent and a wake handed to the host | "Answer sent." shows under the request. | The answer is in `responses.jsonl` exactly as typed, padding, quotes and non-ASCII kept. |
+| An answer saved with no wake (no agent, or one that cannot be woken) | "Answer saved. The agent was not woken." shows under the request, never "Answer sent." | The agent reads the answer on its next wake or poll. |
+
+Acceptance: `answer-request` S1, S2, S3, S23 (`features/phase-4/answer-request.feature`);
+the technical decision is in [[answer-request]].
 
 ### Capability: the To decide queue in the panel
 

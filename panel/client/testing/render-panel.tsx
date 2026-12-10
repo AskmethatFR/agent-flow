@@ -53,6 +53,8 @@ export type RenderedPanel = {
   surface(): unknown
   rootPadding(): unknown
   press(content: string): Promise<void>
+  changeText(testID: string, text: string): Promise<void>
+  pressId(testID: string): Promise<void>
   update(workspaceId: string): Promise<void>
   unmount(): Promise<void>
 }
@@ -91,6 +93,18 @@ export const renderPanel = async (
         node.findAll((child) => hostType(child) === 'Text' && child.children.join('') === content).length > 0
       const pressable = renderer.root.findAll((node) => hostType(node) === 'Pressable' && holdsContent(node))[0]
       if (pressable === undefined) throw new Error(`no pressable holds "${content}"`)
+      await act(async () => {
+        ;(pressable.props.onPress as () => void)()
+      })
+    },
+    changeText: async (testID, text) => {
+      const field = renderer.root.find((node) => (node.type as string) === 'TextInput' && node.props.testID === testID)
+      await act(async () => {
+        ;(field.props.onChangeText as (text: string) => void)(text)
+      })
+    },
+    pressId: async (testID) => {
+      const pressable = renderer.root.find((node) => (node.type as string) === 'Pressable' && node.props.testID === testID)
       await act(async () => {
         ;(pressable.props.onPress as () => void)()
       })
