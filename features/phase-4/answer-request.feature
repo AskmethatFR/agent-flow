@@ -41,6 +41,46 @@ Feature: The human answers a request from the panel and the answer reaches the a
     And exactly one send is recorded, to "agent-1"
     And responses.jsonl already held the answer line when the send ran
 
+  @scenario:S4
+  Scenario: A request lists its offered options
+    Given a plan with step "s4" in progress
+    And a pending request "r-2" on "s4" with the options "Option A" and "Option B"
+    When I open the panel
+    Then the request "r-2" offers the options "Option A" and "Option B"
+
+  @scenario:S5
+  Scenario: A request without options offers only the answer field
+    Given a plan with step "s4" in progress
+    And a pending request "r-1" on "s4" with text "Which database?" and no options
+    When I open the panel
+    Then the request "r-1" offers no option and an answer field
+
+  @scenario:S6
+  Scenario: A chosen option is sent exactly as offered
+    Given a plan with step "s4" in progress
+    And a pending request "r-2" on "s4" with the options "Option A" and "Option B"
+    And I have opened the panel
+    When I send the option "Option B" to "r-2"
+    Then the daemon receives the answer "Option B" for "r-2"
+
+  @scenario:S7
+  Scenario: A typed answer replaces a chosen option
+    Given a plan with step "s4" in progress
+    And a pending request "r-2" on "s4" with the options "Option A" and "Option B"
+    And I have opened the panel
+    And I have chosen the option "Option B" of "r-2"
+    When I send the answer "Something else" to "r-2"
+    Then the daemon receives the answer "Something else" for "r-2" and no other answer
+
+  @scenario:S8
+  Scenario: A typed answer is kept when the panel polls
+    Given a plan with step "s4" in progress
+    And a pending request "r-1" on "s4" with text "Which database?" and no options
+    And I have opened the panel
+    And I have typed "Use Pos" in the answer of "r-1"
+    When the panel polls
+    Then the answer field of "r-1" still shows "Use Pos"
+
   @scenario:S9
   Scenario Outline: An answer of exactly 64 KiB characters is saved whatever its bytes
     Given a worktree whose responses.jsonl already has 2 lines

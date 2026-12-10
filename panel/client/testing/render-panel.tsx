@@ -54,6 +54,7 @@ export type RenderedPanel = {
   rootPadding(): unknown
   press(content: string): Promise<void>
   changeText(testID: string, text: string): Promise<void>
+  valueOf(testID: string): string
   pressId(testID: string): Promise<void>
   update(workspaceId: string): Promise<void>
   unmount(): Promise<void>
@@ -103,6 +104,8 @@ export const renderPanel = async (
         ;(field.props.onChangeText as (text: string) => void)(text)
       })
     },
+    valueOf: (testID) =>
+      renderer.root.find((node) => (node.type as string) === 'TextInput' && node.props.testID === testID).props.value as string,
     pressId: async (testID) => {
       const pressable = renderer.root.find((node) => (node.type as string) === 'Pressable' && node.props.testID === testID)
       await act(async () => {

@@ -24,14 +24,14 @@ export const QueueList = ({ queue, omittedRequests, requestsUnreadable, send, te
     {queue.length === 0 ? (
       <Text style={{ color: textColor }}>{requestsUnreadable ? 'Requests cannot be read' : 'Nothing to decide.'}</Text>
     ) : null}
-    {queue.map(({ id, text, type, step, waitingTime, blocking }) => (
+    {queue.map(({ id, text, type, step, options, waitingTime, blocking }) => (
       <View key={id}>
         <Text style={{ color: textColor }}>{`Request: ${toDisplayText(text)}`}</Text>
         <Text style={{ color: textColor }}>{`Type: ${toDisplayText(type)}`}</Text>
         <Text style={{ color: textColor }}>{`Step: ${toDisplayText(step)}`}</Text>
         {waitingTime === null ? null : <Text style={{ color: textColor }}>{toDisplayText(waitingTime.label)}</Text>}
         {blocking === true ? <Text style={{ color: accentColor }}>Blocking</Text> : null}
-        <AnswerForm requestId={id} send={send} textColor={textColor} accentColor={accentColor} />
+        <AnswerForm requestId={id} options={options} send={send} textColor={textColor} accentColor={accentColor} />
       </View>
     ))}
     {omittedRequests === 0 ? null : <Text style={{ color: textColor }}>{`Requests not shown: ${omittedRequests}`}</Text>}

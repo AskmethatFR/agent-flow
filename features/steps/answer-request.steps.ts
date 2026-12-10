@@ -1,5 +1,7 @@
 import { Given, Then, When } from '@cucumber/cucumber'
 import assert from 'node:assert/strict'
+import { mock } from 'node:test'
+import { act } from 'react-test-renderer'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,6 +18,13 @@ Given(
   },
 )
 
+Given(
+  'a pending request {string} on {string} with the options {string} and {string}',
+  function (this: QueueWorld, id: string, step: string, first: string, second: string): void {
+    raise(this, { ...requestOf(id, 'question', step, `Request ${id}`, '2026-11-02T10:00:00Z'), options: [first, second] })
+  },
+)
+
 Given('the daemon replies answered and not delivered', function (this: QueueWorld): void {
   this.answerReply = { kind: 'answered', delivered: false }
 })
@@ -24,6 +33,39 @@ When('I send the answer {string} to {string}', async function (this: QueueWorld,
   await this.panel.changeText(`answer-${id}`, answer)
   await this.panel.pressId(`send-${id}`)
   this.texts = this.panel.texts()
+})
+
+When('I send the option {string} to {string}', async function (this: QueueWorld, option: string, id: string): Promise<void> {
+  await this.panel.press(option)
+  await this.panel.pressId(`send-${id}`)
+  this.texts = this.panel.texts()
+})
+
+Given('I have chosen the option {string} of {string}', async function (this: QueueWorld, option: string, _id: string): Promise<void> {
+  await this.panel.press(option)
+})
+
+Given('I have typed {string} in the answer of {string}', async function (this: QueueWorld, text: string, id: string): Promise<void> {
+  await this.panel.changeText(`answer-${id}`, text)
+})
+
+When('the panel polls', async function (this: QueueWorld): Promise<void> {
+  await act(async () => {
+    mock.timers.tick(2_000)
+  })
+  this.texts = this.panel.texts()
+})
+
+// "No other answer" is the same deepEqual as the plain step: this.answers holds every answer the daemon received.
+Then(
+  'the daemon receives the answer {string} for {string} and no other answer',
+  function (this: QueueWorld, answer: string, id: string): void {
+    assert.deepEqual(this.answers, [{ workspaceId: 'w1', requestId: id, answer }])
+  },
+)
+
+Then('the answer field of {string} still shows {string}', function (this: QueueWorld, id: string, text: string): void {
+  assert.equal(this.panel.valueOf(`answer-${id}`), text)
 })
 
 Then(
@@ -43,6 +85,24 @@ const rowsOf = (world: QueueWorld, id: string): string[] => {
   const next = rows.findIndex((row, index) => index > start && row.startsWith(requestLabel))
   return rows.slice(start, next < 0 ? undefined : next)
 }
+
+// What a request offers is what follows its Blocking marker (raised blocking) up to the Send button.
+const offeredBy = (world: QueueWorld, id: string): string[] => {
+  const rows = rowsOf(world, id)
+  return rows.slice(rows.indexOf('Blocking') + 1, rows.indexOf('Send'))
+}
+
+Then(
+  'the request {string} offers the options {string} and {string}',
+  function (this: QueueWorld, id: string, first: string, second: string): void {
+    assert.deepEqual(offeredBy(this, id), [first, second], JSON.stringify(this.texts))
+  },
+)
+
+Then('the request {string} offers no option and an answer field', function (this: QueueWorld, id: string): void {
+  assert.deepEqual(offeredBy(this, id), [], JSON.stringify(this.texts))
+  assert.equal(this.panel.valueOf(`answer-${id}`), '')
+})
 
 Then('the panel shows {string} under {string}', function (this: QueueWorld, message: string, id: string): void {
   assert.ok(rowsOf(this, id).includes(message), JSON.stringify(this.texts))

@@ -1078,11 +1078,11 @@ describe('AgentFlowPanel answer form', () => {
   const queue = [queued('r-1', 'Which database?'), queued('r-2', 'Which port?')]
 
   // The host serves the snapshot and answers each answer call with `reply`, recording every call.
-  const hostAnswering = (reply: unknown) => {
+  const hostAnswering = (reply: unknown, served: () => unknown[] = () => queue) => {
     const calls: { method: string; input: unknown }[] = []
     const invoke = async (method: string, input: unknown) => {
       calls.push({ method, input })
-      return method === 'get-snapshot' ? snapshotReply({ steps: [], queue }) : reply
+      return method === 'get-snapshot' ? snapshotReply({ steps: [], queue: served() }) : reply
     }
     return { calls, invoke }
   }
@@ -1135,5 +1135,80 @@ describe('AgentFlowPanel answer form', () => {
     expect(panel.texts()).not.toContain('Answer sent.')
     expect(panel.texts()).not.toContain('Answer saved. The agent was not woken.')
     await panel.unmount()
+  })
+
+  describe('with options', () => {
+    const withOptions = { ...queued('r-1', 'Which database?'), options: ['Option A', 'Option B'] }
+    const answers = (calls: { method: string; input: unknown }[]) =>
+      calls.filter(({ method }) => method === 'answer-request').map(({ input }) => (input as { answer: string }).answer)
+
+    it('offers each option of its request and none to a request without options', async () => {
+      const panel = await renderPanel(hostAnswering({ kind: 'answered', delivered: true }, () => [withOptions, queued('r-2', 'Which port?')]).invoke)
+
+      const texts = panel.texts()
+      expect(rowsOf(texts, 'Which database?')).toEqual(expect.arrayContaining(['Option A', 'Option B']))
+      expect(rowsOf(texts, 'Which port?')).not.toContain('Option A')
+      await panel.unmount()
+    })
+
+    it('fills the answer field when an option is chosen, and sends it exactly as offered', async () => {
+      const { calls, invoke } = hostAnswering({ kind: 'answered', delivered: true }, () => [withOptions])
+      const panel = await renderPanel(invoke)
+
+      await panel.press('Option B')
+      expect(panel.valueOf('answer-r-1')).toBe('Option B')
+      await panel.pressId('send-r-1')
+
+      expect(answers(calls)).toEqual(['Option B'])
+      await panel.unmount()
+    })
+
+    it('shows an option without its control and bidi characters but sends the raw option', async () => {
+      const hostile = '‮evil\u0007'
+      const { calls, invoke } = hostAnswering({ kind: 'answered', delivered: true }, () => [{ ...withOptions, options: [hostile] }])
+      const panel = await renderPanel(invoke)
+
+      expect(rowsOf(panel.texts(), 'Which database?')).toContain('evil')
+      expect(panel.texts()).not.toContain(hostile)
+      await panel.press('evil')
+      await panel.pressId('send-r-1')
+
+      expect(answers(calls)).toEqual([hostile])
+      await panel.unmount()
+    })
+
+    it('sends only the typed answer when it replaces a chosen option', async () => {
+      const { calls, invoke } = hostAnswering({ kind: 'answered', delivered: true }, () => [withOptions])
+      const panel = await renderPanel(invoke)
+
+      await panel.press('Option A')
+      await panel.changeText('answer-r-1', 'Use Postgres')
+      await panel.pressId('send-r-1')
+
+      expect(answers(calls)).toEqual(['Use Postgres'])
+      await panel.unmount()
+    })
+  })
+
+  describe('across polls', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('keeps a typed draft with its own request when the queue order changes between polls', async () => {
+      let flipped = false
+      const panel = await renderPanel(hostAnswering({ kind: 'answered', delivered: true }, () => (flipped ? [...queue].reverse() : queue)).invoke)
+      await panel.changeText('answer-r-1', 'Use Postgres')
+
+      flipped = true
+      await settle(2_000)
+
+      expect(panel.valueOf('answer-r-1')).toBe('Use Postgres')
+      expect(panel.valueOf('answer-r-2')).toBe('')
+      await panel.unmount()
+    })
   })
 })
