@@ -10,7 +10,7 @@ import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc.ts'
 import { renderPanel } from '../../panel/client/testing/render-panel.tsx'
 import type { RenderedPanel } from '../../panel/client/testing/render-panel.tsx'
 
-type Handler = (input: unknown, context: { paseo: { workspaces: unknown; agents: unknown } }) => Promise<unknown>
+export type Handler = (input: unknown, context: { paseo: { workspaces: unknown; agents: unknown } }) => Promise<unknown>
 
 export type PanelWorld = {
   root: string
@@ -29,7 +29,13 @@ export type PanelWorld = {
   answerPending?: boolean
   // The snapshot call fails as an unreachable server would.
   snapshotUnreachable?: boolean
+  // Daemon handlers of the scenario's own, by RPC name, in place of the plugin's and the answer double.
+  daemon?: Readonly<Record<string, Handler>>
+  // The id the panel shows for each id a scenario names, when they differ (drift-approval: a computed drift id).
+  itemIds?: ReadonlyMap<string, string>
 }
+
+export const itemIdOf = (world: PanelWorld, id: string): string => world.itemIds?.get(id) ?? id
 
 const workspaceId = 'w1'
 
@@ -120,6 +126,7 @@ const hostInvoke = (world: PanelWorld) => {
     }),
   }
   handlers.set(answerRequestRpc.name, answerDaemon(world))
+  for (const [name, handler] of Object.entries(world.daemon ?? {})) handlers.set(name, handler)
   return async (method: string, input: unknown) => {
     if (method === getSnapshotRpc.name && world.snapshotUnreachable) throw new Error('the server did not answer')
     return handlers.get(method)!(input, { paseo: { workspaces, agents } })
@@ -136,6 +143,12 @@ const openWith = async (world: PanelWorld, invoke: Invoke): Promise<void> => {
 }
 
 export const openPanel = (world: PanelWorld): Promise<void> => openWith(world, hostInvoke(world))
+
+// The panel a step acts on: the one the scenario opened, else one opened now (drift-approval S3 never opens it).
+export const openedPanel = async (world: PanelWorld): Promise<RenderedPanel> => {
+  if (world.panel === undefined) await openPanel(world)
+  return world.panel
+}
 
 export const openPanelOnReply = (world: PanelWorld, reply: unknown): Promise<void> => {
   const parsed = getSnapshotRpc.output.parse(reply)

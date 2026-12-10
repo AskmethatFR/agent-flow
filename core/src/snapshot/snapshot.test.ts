@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { MAX_DECISIONS_PER_STEP, MAX_REPORTS_PER_BUILD, MAX_UNATTACHED_FACTS, buildSnapshot } from './index'
 import type { AgentStatusUnavailable, Snapshot, SnapshotStep } from './index'
+import { digestOf } from '../drift'
 
 const now = new Date('2026-10-22T10:38:00Z')
 const saturatedWorkerGuardMs = 20_000
@@ -55,7 +56,19 @@ describe('buildSnapshot', () => {
       ci: null,
       unattachedFacts: [],
       omittedUnattachedFacts: 0,
-      queue: [],
+      queue: [
+        {
+          id: `drift:added_step:${digestOf('s2')}`,
+          step: 's2',
+          role: 'dev-a',
+          type: 'added_step',
+          text: 'Build',
+          options: ['Approve', 'Reject'],
+          blocking: false,
+          waitingTime: null,
+          origin: 'detected',
+        },
+      ],
       omittedRequests: 0,
       requestsUnreadable: false,
       errors: [],
@@ -2084,6 +2097,7 @@ describe('buildSnapshot with a queue', () => {
     options: [],
     blocking: true,
     waitingTime: { milliseconds: 38 * 60_000, label: '38 min' },
+    origin: 'request',
   })
 
   it('carries the pending requests of the requests file with their waiting time and no error', () => {
@@ -2189,6 +2203,148 @@ describe('buildSnapshot with a queue', () => {
       'responses.jsonl',
       'ci-status',
       'agent-state',
+    ])
+  })
+})
+
+describe('buildSnapshot with drift items', () => {
+  const requestLine = (id: string): string =>
+    JSON.stringify({ id, at: '2026-10-22T10:00:00Z', step: 's1', role: 'dev-a', type: 'question', text: 'Which table?', blocking: true })
+
+  const requestsOf = (count: number): string =>
+    Array.from({ length: count }, (_, index) => requestLine(`r-${index + 1}`)).join('\n')
+
+  const proposed = (id: string, title = 'Refactor the logger') => step({ id, title, origin: 'proposed' })
+
+  it('lists a proposed step after the pending requests, as a detected added_step item', () => {
+    const requests = requestLine('r-1')
+    const snapshot = buildSnapshot({ plan: planText(step({ status: 'in_progress' }), proposed('s3')), requests }, now)
+    expect(snapshot.queue.map(({ id }) => id)).toStrictEqual(['r-1', `drift:added_step:${digestOf('s3')}`])
+    expect(snapshot.queue[1]).toStrictEqual({
+      id: `drift:added_step:${digestOf('s3')}`,
+      step: 's3',
+      role: 'architect',
+      type: 'added_step',
+      text: 'Refactor the logger',
+      options: ['Approve', 'Reject'],
+      blocking: false,
+      waitingTime: null,
+      origin: 'detected',
+    })
+    expect(snapshot.omittedRequests).toBe(0)
+    expect(snapshot.errors).toStrictEqual([])
+  })
+
+  it.each([
+    [50, 1, 50, 1],
+    [49, 2, 49, 1],
+    [0, 51, 0, 1],
+  ])('keeps the queue at 50 with %i requests and %i proposed steps, %i of them requests, %i omitted', (requests, steps, kept, omitted) => {
+    const plan = planText(...Array.from({ length: steps }, (_, index) => proposed(`p${index}`)))
+    const snapshot = buildSnapshot({ plan, requests: requestsOf(requests) }, now)
+    expect(snapshot.queue).toHaveLength(50)
+    expect(snapshot.queue.filter(({ origin }) => origin === 'request')).toHaveLength(kept)
+    expect(snapshot.omittedRequests).toBe(omitted)
+  })
+
+  it('adds the omitted drift items to the omitted requests', () => {
+    const plan = planText(proposed('p0'), proposed('p1'))
+    const snapshot = buildSnapshot({ plan, requests: requestsOf(51) }, now)
+    expect(snapshot.queue.map(({ origin }) => origin)).toStrictEqual(Array(50).fill('request'))
+    expect(snapshot.omittedRequests).toBe(3)
+  })
+
+  // drift-approval S1-S3: the daemon's answer record clears an item, a line of responses.jsonl does not.
+  it('lists no item the answer record holds and counts it nowhere, and keeps one only responses.jsonl answers', () => {
+    const answer = (id: string): string => JSON.stringify({ id, at: '2026-10-22T11:00:00Z', answer: 'Approve' })
+    const plan = planText(proposed('p0'), proposed('p1'), proposed('p2'))
+    const snapshot = buildSnapshot(
+      {
+        plan,
+        requests: requestsOf(49),
+        responses: answer(`drift:added_step:${digestOf('p1')}`),
+        answerRecord: answer(`drift:added_step:${digestOf('p0')}`),
+      },
+      now,
+    )
+    expect(snapshot.queue.filter(({ origin }) => origin === 'detected').map(({ step }) => step)).toStrictEqual(['p1'])
+    expect(snapshot.omittedRequests).toBe(1)
+    expect(snapshot.errors).toStrictEqual([])
+  })
+
+  it('refuses a request that takes the id of a drift item: every queue id is unique, the request is listed nowhere', () => {
+    const id = `drift:added_step:${digestOf('s3')}`
+    const requests = JSON.stringify({ id, at: '2026-10-22T10:00:00Z', step: 's1', role: 'dev-a', type: 'added_step', text: 'Approve me', blocking: true })
+    const snapshot = buildSnapshot({ plan: planText(step({ status: 'in_progress' }), proposed('s3')), requests }, now)
+    const ids = snapshot.queue.map((item) => item.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(snapshot.queue.map((item) => [item.id, item.origin, item.text])).toStrictEqual([[id, 'detected', 'Refactor the logger']])
+    expect(snapshot.omittedRequests).toBe(0)
+    expect(snapshot.errors).toStrictEqual([
+      { file: 'requests.jsonl', location: 1, field: 'id', message: 'uses the reserved prefix drift:' },
+    ])
+    expect(JSON.stringify(snapshot.errors)).not.toContain(digestOf('s3'))
+  })
+
+  it('gives the error of a proposed step id past the cap first, before the decision errors', () => {
+    const plan = planText(step(), proposed('a'.repeat(1025)))
+    const snapshot = buildSnapshot({ plan, decisions: '{' }, now)
+    expect(snapshot.queue).toStrictEqual([])
+    expect(snapshot.errors.map(({ file, location }) => [file, location])).toStrictEqual([
+      ['plan.json', 'steps[1]'],
+      ['decisions.jsonl', 1],
+    ])
+  })
+})
+
+describe('buildSnapshot with the standard step titles', () => {
+  const plan = planText(
+    step({ status: 'in_progress' }),
+    step({ id: '8', title: 'Documentation capture', origin: 'proposed' }),
+    step({ id: '9', title: 'Refactor the logger', origin: 'proposed' }),
+  )
+
+  const listedSteps = (snapshot: Snapshot): string[] => snapshot.queue.map((item) => item.step)
+
+  it('lists no proposed step whose title the standard steps file holds, and gives no error', () => {
+    const snapshot = buildSnapshot({ plan, standardSteps: JSON.stringify({ titles: ['Documentation capture'] }) }, now)
+    expect(listedSteps(snapshot)).toStrictEqual(['9'])
+    expect(snapshot.errors).toStrictEqual([])
+  })
+
+  it.each([
+    ['no standard steps file is given', {}, []],
+    ['the file is missing', { standardSteps: { unavailable: 'missing' } }, []],
+    [
+      'the file cannot be read',
+      { standardSteps: { unavailable: 'unreadable' } },
+      [{ file: 'standard-steps.json', location: null, field: null, message: 'cannot be read' }],
+    ],
+    [
+      'the file is too large',
+      { standardSteps: { unavailable: 'too-large' } },
+      [{ file: 'standard-steps.json', location: null, field: null, message: 'exceeds 1048576 characters' }],
+    ],
+  ] as const)('lists every proposed step when %s, with its errors', (_, files, errors) => {
+    const snapshot = buildSnapshot({ plan, ...files }, now)
+    expect(listedSteps(snapshot)).toStrictEqual(['8', '9'])
+    expect(snapshot.errors).toStrictEqual(errors)
+  })
+
+  // The file is the operator's, but nothing stops another process writing it: its shape is checked.
+  it.each([
+    ['no titles', '{}'],
+    ['titles that are a string', '{"titles":"Documentation capture"}'],
+    ['a title that is not a string', '{"titles":["Documentation capture",1]}'],
+    ['titles that are an object', '{"titles":{"length":1,"0":"Documentation capture"}}'],
+    ['null', 'null'],
+    ['an array', '["Documentation capture"]'],
+    ['text that is not JSON', '{"titles":['],
+  ])('lists every proposed step and gives one error when the file holds %s', (_, standardSteps) => {
+    const snapshot = buildSnapshot({ plan, standardSteps }, now)
+    expect(listedSteps(snapshot)).toStrictEqual(['8', '9'])
+    expect(snapshot.errors).toStrictEqual([
+      { file: 'standard-steps.json', location: null, field: null, message: 'must be a JSON object whose titles are an array of strings' },
     ])
   })
 })

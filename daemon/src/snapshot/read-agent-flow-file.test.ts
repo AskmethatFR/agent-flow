@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
-import { readAgentFlowFile, readHostRecord } from './read-agent-flow-file'
+import { readAgentFlowFile, readAnswerRecord, readHostRecord, readStandardSteps } from './read-agent-flow-file'
 import type { ReadIo } from './read-agent-flow-file'
 
 const cap = 4 * MAX_TEXT_LENGTH
@@ -471,6 +471,34 @@ describe('readAgentFlowFile', () => {
       expect(readHostRecord(realIo, home(), worktree)).toEqual({ unavailable: 'unreadable' })
     })
 
+    // drift-approval.md: the answer record sits beside the capture record, in the same host state folder.
+    it("returns the text of the worktree's answer record, not its capture record nor another worktree's", () => {
+      const worktree = worktreeNamed('a')
+      withRecord(worktree, 'capture line\n')
+      writeFileSync(join(stateFolderOf(home(), worktree), 'answers.jsonl'), 'answer of a\n')
+      const other = worktreeNamed('b')
+      withRecord(other, 'capture line\n')
+      writeFileSync(join(stateFolderOf(home(), other), 'answers.jsonl'), 'answer of b\n')
+      expect(readAnswerRecord(realIo, home(), worktree)).toBe('answer of a\n')
+    })
+
+    // An agent writes anywhere in its worktree: a host state folder there is not the host's (drift-approval.md).
+    it('refuses both records as unreadable when the host state folder lies inside the real worktree', () => {
+      const worktree = worktreeNamed('a')
+      const inside = join(worktree, 'home')
+      withRecord(worktree, 'capture line\n', inside)
+      writeFileSync(join(stateFolderOf(inside, worktree), 'answers.jsonl'), 'answer line\n')
+      expect(readHostRecord(realIo, inside, worktree)).toEqual({ unavailable: 'unreadable' })
+      expect(readAnswerRecord(realIo, inside, worktree)).toEqual({ unavailable: 'unreadable' })
+    })
+
+    it("reads the record of a home beside the worktree whose path only starts with the worktree's", () => {
+      const worktree = worktreeNamed('a')
+      const beside = join(root, 'a-home')
+      withRecord(worktree, 'capture line\n', beside)
+      expect(readHostRecord(realIo, beside, worktree)).toBe('capture line\n')
+    })
+
     it('reads a record of MAX_TEXT_LENGTH bytes whole and refuses one byte more as too-large', () => {
       const worktree = worktreeNamed('a')
       withRecord(worktree, Buffer.alloc(MAX_TEXT_LENGTH, 0x61))
@@ -478,6 +506,108 @@ describe('readAgentFlowFile', () => {
       expect(typeof text === 'string' && text.length).toBe(MAX_TEXT_LENGTH)
       withRecord(worktree, Buffer.alloc(MAX_TEXT_LENGTH + 1, 0x61))
       expect(readHostRecord(realIo, home(), worktree)).toEqual({ unavailable: 'too-large' })
+    })
+  })
+
+  describe('the standard steps file', () => {
+    const home = (): string => join(root, 'home')
+    const configHome = (): string => join(root, 'config')
+    const worktree = (): string => join(root, 'worktree')
+    const withStandardSteps = (folder: string, text: string | Buffer): void => {
+      mkdirSync(join(folder, 'agent-flow'), { recursive: true })
+      writeFileSync(join(folder, 'agent-flow', 'standard-steps.json'), text)
+    }
+
+    it('reads agent-flow/standard-steps.json under XDG_CONFIG_HOME', () => {
+      withStandardSteps(configHome(), '{"titles":["Documentation capture"]}')
+      withStandardSteps(join(home(), '.config'), 'the default folder')
+      expect(readStandardSteps(realIo, { XDG_CONFIG_HOME: configHome() }, home(), worktree())).toBe(
+        '{"titles":["Documentation capture"]}',
+      )
+    })
+
+    // The XDG Base Directory spec: a relative XDG_CONFIG_HOME is invalid and is ignored.
+    it.each([
+      ['unset', {}],
+      ['empty', { XDG_CONFIG_HOME: '' }],
+      ['relative', { XDG_CONFIG_HOME: 'config' }],
+    ])('reads it under <home>/.config when XDG_CONFIG_HOME is %s', (_, env) => {
+      withStandardSteps(join(home(), '.config'), '{"titles":[]}')
+      expect(readStandardSteps(realIo, env, home(), worktree())).toBe('{"titles":[]}')
+    })
+
+    it('resolves a linked config home to its real path first', () => {
+      withStandardSteps(join(root, 'real-config'), '{"titles":[]}')
+      symlinkSync(join(root, 'real-config'), configHome())
+      expect(readStandardSteps(realIo, { XDG_CONFIG_HOME: configHome() }, home(), worktree())).toBe('{"titles":[]}')
+    })
+
+    it('refuses a relative home as unreadable when XDG_CONFIG_HOME is unset, before resolving any path', () => {
+      const resolved: string[] = []
+      const spying: ReadIo = {
+        ...realIo,
+        realpathSync: ((path: fs.PathLike) => {
+          resolved.push(String(path))
+          return fs.realpathSync(path)
+        }) as ReadIo['realpathSync'],
+      }
+      expect(readStandardSteps(spying, {}, 'home', worktree())).toEqual({ unavailable: 'unreadable' })
+      expect(resolved).toEqual([])
+    })
+
+    it.each([
+      ['the config home', () => {}],
+      ['the agent-flow folder', () => mkdirSync(configHome())],
+      ['the file', () => mkdirSync(join(configHome(), 'agent-flow'), { recursive: true })],
+    ])('reports a missing file as missing when %s does not exist', (_name, prepare) => {
+      prepare()
+      expect(readStandardSteps(realIo, { XDG_CONFIG_HOME: configHome() }, home(), worktree())).toEqual({ unavailable: 'missing' })
+    })
+
+    it('reports a linked agent-flow folder as unreadable', () => {
+      withStandardSteps(join(root, 'outside'), '{"titles":["Forged"]}')
+      mkdirSync(configHome())
+      symlinkSync(join(root, 'outside', 'agent-flow'), join(configHome(), 'agent-flow'))
+      expect(readStandardSteps(realIo, { XDG_CONFIG_HOME: configHome() }, home(), worktree())).toEqual({ unavailable: 'unreadable' })
+    })
+
+    // An agent can write anywhere in its worktree: a config folder there is not the operator's.
+    it.each([
+      ['a folder of the worktree', () => join(worktree(), '.config')],
+      ['a link to a folder of the worktree', () => {
+        mkdirSync(join(worktree(), '.config'), { recursive: true })
+        symlinkSync(join(worktree(), '.config'), configHome())
+        return configHome()
+      }],
+    ])('reports the file as unreadable when the config home is %s', (_, configHomeOf) => {
+      withStandardSteps(join(worktree(), '.config'), '{"titles":["Forged"]}')
+      expect(readStandardSteps(realIo, { XDG_CONFIG_HOME: configHomeOf() }, home(), worktree())).toEqual({
+        unavailable: 'unreadable',
+      })
+    })
+
+    it('reports the file as unreadable when its agent-flow folder is the worktree itself', () => {
+      const agentFlowWorktree = join(root, 'agent-flow')
+      withStandardSteps(root, '{"titles":["Forged"]}')
+      expect(readStandardSteps(realIo, { XDG_CONFIG_HOME: root }, home(), agentFlowWorktree)).toEqual({
+        unavailable: 'unreadable',
+      })
+    })
+
+    it('reads the file when the config home only shares a name prefix with the worktree', () => {
+      withStandardSteps(`${worktree()}-config`, '{"titles":[]}')
+      expect(readStandardSteps(realIo, { XDG_CONFIG_HOME: `${worktree()}-config` }, home(), worktree())).toBe(
+        '{"titles":[]}',
+      )
+    })
+
+    it('reads a file of MAX_TEXT_LENGTH bytes whole and refuses one byte more as too-large', () => {
+      const env = { XDG_CONFIG_HOME: configHome() }
+      withStandardSteps(configHome(), Buffer.alloc(MAX_TEXT_LENGTH, 0x61))
+      const text = readStandardSteps(realIo, env, home(), worktree())
+      expect(typeof text === 'string' && text.length).toBe(MAX_TEXT_LENGTH)
+      withStandardSteps(configHome(), Buffer.alloc(MAX_TEXT_LENGTH + 1, 0x61))
+      expect(readStandardSteps(realIo, env, home(), worktree())).toEqual({ unavailable: 'too-large' })
     })
   })
 
