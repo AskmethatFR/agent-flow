@@ -1,6 +1,7 @@
 import { delimiter } from 'node:path'
 import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
 import type { ContractError } from '@agent-flow/core/contracts'
+import { GIT_CHANGES_FILE } from '@agent-flow/core/drift'
 import { absolutePathEntries } from './ci-status'
 import type { ExecFile } from './ci-status'
 
@@ -71,7 +72,7 @@ const unavailableMessages: Record<GitChangesUnavailable['unavailable'], string> 
 
 // Fixed text: git's own message may echo a path, so it is never shown.
 export const gitChangesErrorOf = ({ unavailable }: GitChangesUnavailable): ContractError => ({
-  file: 'git-changes',
+  file: GIT_CHANGES_FILE,
   location: null,
   field: null,
   message: unavailableMessages[unavailable],

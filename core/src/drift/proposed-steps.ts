@@ -1,15 +1,7 @@
 import type { PlanStep } from '../contracts/plan'
 import { reworkNumberOf } from '../lifecycle/step-lifecycle'
+import type { DriftCandidate } from './drift-candidate'
 
-// What a detector found, before drift.ts gives it an id: the subject is what the id is a digest of. An issue-level
-// candidate has no step (Q8) and no location.
-export type DriftCandidate = {
-  readonly kind: string
-  readonly subject: string
-  readonly location: string | null
-  readonly step: PlanStep | null
-  readonly text: string
-}
 
 // The rework the step lifecycle creates when a done step restarts: its id and title as reworkNumberOf
 // reads them, and the role of its done parent. The parent id is what precedes the last ".rework-"; an id

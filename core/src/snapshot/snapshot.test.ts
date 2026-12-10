@@ -2308,7 +2308,7 @@ describe('buildSnapshot with the changes git lists', () => {
       scope: JSON.stringify({ issue: '#225', paths }),
     })}\n`
   const plan = planText(step({ id: 's3', origin: 'proposed' }))
-  const outOfScopeIds = (snapshot: Snapshot): string[] =>
+  const outOfScopeTexts = (snapshot: Snapshot): string[] =>
     snapshot.queue.filter(({ type }) => type === 'out_of_scope').map(({ text }) => text)
 
   it('lists each changed path outside the recorded scope after the added_step items, issue-level', () => {
@@ -2325,13 +2325,13 @@ describe('buildSnapshot with the changes git lists', () => {
   })
 
   it('lists nothing out of scope without a recorded scope, or without the changes git lists', () => {
-    expect(outOfScopeIds(buildSnapshot({ plan, gitChanges: 'daemon/src/main.ts\0' }, now))).toStrictEqual([])
-    expect(outOfScopeIds(buildSnapshot({ plan, scopeRuns: scopeRuns('core/**') }, now))).toStrictEqual([])
+    expect(outOfScopeTexts(buildSnapshot({ plan, gitChanges: 'daemon/src/main.ts\0' }, now))).toStrictEqual([])
+    expect(outOfScopeTexts(buildSnapshot({ plan, scopeRuns: scopeRuns('core/**') }, now))).toStrictEqual([])
   })
 
   it('lists nothing out of scope and gives the record error when the record cannot be trusted', () => {
     const snapshot = buildSnapshot({ plan, scopeRuns: 'not json\n', gitChanges: 'daemon/src/main.ts\0' }, now)
-    expect(outOfScopeIds(snapshot)).toStrictEqual([])
+    expect(outOfScopeTexts(snapshot)).toStrictEqual([])
     expect(snapshot.errors).toStrictEqual([{ file: 'scope-runs', location: 1, field: null, message: 'is not valid JSON' }])
   })
 

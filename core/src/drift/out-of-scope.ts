@@ -1,10 +1,13 @@
 import type { ContractError } from '../contracts/contract-error'
-import type { DriftCandidate } from './proposed-steps'
+import type { DriftCandidate } from './drift-candidate'
 import { inScope } from './scope-match'
 import type { ScopeRecord } from './scope-record'
 
 // The most paths read from one git output (design section 6, the file cap).
 export const MAX_CHANGED_FILES = 1000
+
+// The file every error about the paths git lists is reported under, in core and in the daemon's runner.
+export const GIT_CHANGES_FILE = 'git-changes'
 
 export type ChangedPaths = { readonly paths: readonly string[]; readonly errors: readonly ContractError[] }
 
@@ -17,7 +20,7 @@ export const changedPathsOf = (output: string): ChangedPaths => {
     paths: paths.slice(0, MAX_CHANGED_FILES),
     errors: [
       {
-        file: 'git-changes',
+        file: GIT_CHANGES_FILE,
         location: null,
         field: null,
         message: `lists more than ${MAX_CHANGED_FILES} files, only the first ${MAX_CHANGED_FILES} are read`,

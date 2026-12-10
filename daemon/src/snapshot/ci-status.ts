@@ -62,9 +62,12 @@ export const ciStatusOf = async (source: CiStatusSource, worktree: string): Prom
 }
 
 export const absolutePathEntries = (path: string | undefined): string[] =>
-  path === undefined ? [] : path.split(delimiter).flatMap((entry) => (isAbsolute(entry) ? [entry] : []))
+  // Stryker disable next-line StringLiteral: equivalent, any other fallback is one relative entry, which is dropped
+  (path ?? '').split(delimiter).flatMap((entry) => (isAbsolute(entry) ? [entry] : []))
 
 // Both calls may throw, the stat too when the file vanishes after its access check: either way it is no executable.
+// The result is set in the try, not returned from the catch: a catch returning false has an equivalent mutant (an
+// empty catch returns undefined, as falsy), and Stryker's next-line comment cannot reach the catch line alone.
 const isExecutableFile = (path: string): boolean => {
   let executable = false
   try {

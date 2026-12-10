@@ -8,7 +8,8 @@ import type { AgentFlowFile } from '../snapshot/agent-flow-file'
 import type { QueuedRequest } from '../snapshot/queued-request'
 import { digestOf } from './digest'
 import { proposedStepsOf } from './proposed-steps'
-import type { DriftCandidate } from './proposed-steps'
+import type { DriftCandidate } from './drift-candidate'
+import { GIT_CHANGES_FILE } from './out-of-scope'
 import { standardTitlesOf } from './standard-steps'
 
 // The most UTF-8 bytes of a subject handed to digestOf (the #215 security review): a subject past it
@@ -22,7 +23,6 @@ export type Drift = { readonly items: readonly QueuedRequest[]; readonly errors:
 
 const planFile = 'plan.json'
 const recordFile = 'answer-record'
-const gitChangesFile = 'git-changes'
 
 const utf8 = new TextEncoder()
 
@@ -84,12 +84,13 @@ export const driftOf = (
   const answered =
     typeof answerRecord === 'string' ? responseIdsOf(readJsonl(responsesContract, answerRecord).records) : null
   const proposed = listedOf(proposedStepsOf(steps, standardTitles), planFile, answered)
-  const changed = listedOf(issueLevel, gitChangesFile, answered)
+  const changed = listedOf(issueLevel, GIT_CHANGES_FILE, answered)
   const recordErrors = typeof answerRecord === 'string' ? [] : unavailableErrors(recordFile, answerRecord)
   return { items: [...proposed.items, ...changed.items], errors: [...proposed.errors, ...changed.errors, ...recordErrors] }
 }
 
-// An answer may name only an item the worktree lists now, read as the snapshot reads it (the #219 security review).
+// An answer may name only an item the worktree lists now (the #219 security review): the plan-step items, read as the
+// snapshot reads them. Out-of-scope items are not checked here, so an answer to one is refused until S13 lets it count.
 // A plan that cannot be read lists none.
 export const isListedDriftId = (plan: AgentFlowFile, standardSteps: AgentFlowFile, id: string): boolean => {
   const read = readPlanFile(plan)

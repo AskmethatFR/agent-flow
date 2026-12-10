@@ -13,6 +13,15 @@ export type ScopeRecordRead = { readonly record: ScopeRecord | null; readonly er
 
 type ScopeRun = { readonly base: string; readonly target: string; readonly scope: string }
 
+// A full object name, SHA-1 or SHA-256: the recorded base, which the detector may pass to git (design section 6,
+// "base is only hex from the record"). The writer checks HEAD with it, this reader every recorded base.
+export const COMMIT_PATTERN = '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+
+// The writer's branch filter, unanchored, not git's ref-name validation: letters, digits, _ . / - only, starting with
+// a letter, digit or _, with no "..", no trailing "/" and no ".lock" ending. The branch name goes into the ref name
+// the detector passes to git, so it can never read as an option.
+export const BRANCH_NAME = String.raw`(?!.*\.\.)(?!.*\.lock$)\w[\w./-]*(?<!/)`
+
 // Each line is validated again before it is trusted (scope-runs.md, Consequences): the base is only hex, and the
 // target is a remote-tracking ref of origin under the writer's branch filter, so neither can read as a git option.
 const scopeRunsContract: JsonlContract = {
@@ -24,8 +33,8 @@ const scopeRunsContract: JsonlContract = {
     properties: {
       at: { type: 'string' },
       invoker: { enum: ['pm', 'main'] },
-      base: { type: 'string', pattern: '^(?:[0-9a-f]{40}|[0-9a-f]{64})$' },
-      target: { type: 'string', pattern: '^origin/(?!.*\\.\\.)(?!.*\\.lock$)\\w[\\w./-]*(?<!/)$' },
+      base: { type: 'string', pattern: COMMIT_PATTERN },
+      target: { type: 'string', pattern: `^origin/${BRANCH_NAME}$` },
       scope: { type: 'string' },
     },
   },

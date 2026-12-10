@@ -45,7 +45,9 @@ export const QueueList = ({ queue, omittedRequests, requestsUnreadable, answers,
         />
       </View>
     ))}
-    {answers.last === null || queue.map(({ id }) => id).includes(answers.last.requestId) ? null : (
+    {
+      // Stryker disable next-line OptionalChaining: equivalent, answers.last is not null past the || guard; TypeScript needs ?. in the callback
+      answers.last === null || queue.some(({ id }) => id === answers.last?.requestId) ? null : (
       <>
         <Text style={{ color: textColor }}>{`Last answer to: ${toDisplayText(answers.last.requestText)}`}</Text>
         <Text style={{ color: textColor }}>{replyText(answers.last.reply)}</Text>
