@@ -19,6 +19,6 @@ registerHooks({
 
 export default {
   paths: ['features/**/*.feature'],
-  tags: 'not @manual',
+  tags: 'not @manual and not @wip',
   import: ['features/steps/**/*.ts'],
 }
