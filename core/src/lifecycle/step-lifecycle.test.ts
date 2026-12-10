@@ -528,22 +528,22 @@ describe('createPlan', () => {
     expect(validatePlan(result.plan)).toEqual({ accepted: true })
   })
 
-  it.each(['1', '9', '10', '1234567890'])('accepts the issue number %s', (issue) => {
+  it.each(['1', '9', '10', '123456789'])('accepts the issue number %s', (issue) => {
     expect(createPlan(issue, 'T')).toEqual({ accepted: true, plan: seeded(`#${issue}`, 'T') })
   })
 
-  it.each(['', '0', '01', '-1', '7a', 'a7', ' 78', '78 ', '78\n', '#78', '1.5', '12345678901', '٣'])(
+  it.each(['', '0', '01', '-1', '7a', 'a7', ' 78', '78 ', '78\n', '#78', '1.5', '1234567890', '12345678901', '٣'])(
     'refuses the issue %j',
     (issue) => {
       expect(createPlan(issue, 'T')).toEqual(
-        refusal(null, 'issue', 'must be a number of 1 to 10 digits without leading zero'),
+        refusal(null, 'issue', 'must be a number of 1 to 9 digits without leading zero'),
       )
     },
   )
 
   it('refuses an issue that is not text', () => {
     expect(createPlan(78 as unknown as string, 'T')).toEqual(
-      refusal(null, 'issue', 'must be a number of 1 to 10 digits without leading zero'),
+      refusal(null, 'issue', 'must be a number of 1 to 9 digits without leading zero'),
     )
   })
 
@@ -570,7 +570,7 @@ describe('planNamesIssue', () => {
   }
   const planWithIssue = (issue: string): string => JSON.stringify({ issue, title: 'T', steps: [] })
 
-  it.each(['1', '9', '10', '78', '1234567890'])('is true for a plan created for the issue %s', (issue) => {
+  it.each(['1', '9', '10', '78', '123456789'])('is true for a plan created for the issue %s', (issue) => {
     expect(planNamesIssue(planOf(issue), issue)).toBe(true)
   })
 

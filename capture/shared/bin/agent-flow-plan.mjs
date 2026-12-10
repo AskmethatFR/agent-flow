@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 process.env.TSX_DISABLE_CACHE = '1'
@@ -8,4 +9,4 @@ register({ tsconfig: fileURLToPath(new URL('../../../tsconfig.json', import.meta
 
 const { runPlanCommand } = await import('../src/plan-seed/command.ts')
 
-process.exitCode = runPlanCommand(process.argv.slice(2), (text) => process.stderr.write(text))
+process.exitCode = runPlanCommand(process.argv.slice(2), (text) => process.stderr.write(text), homedir())

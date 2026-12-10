@@ -203,7 +203,7 @@ Already landed ahead of their slices: S4's reader rule (the requests reader refu
 | git in the agent's repo | config that runs code (`fsmonitor`, `filter.*`, `diff.external`, textconv), replace refs; the target ref is read from host state, never from git config | fixed args, `--no-ext-diff --no-textconv`, `-c core.fsmonitor=false`, `GIT_NO_REPLACE_OBJECTS=1`, attribute isolation (needs a git-version spike), minimal env (`ci-status.ts:94` passes the full env today), absolute PATH, timeout; base is only hex from the record |
 | `.feature` diff | parser DoS | bounded, linear-time parse |
 | `scope.json` | widening, tampering | the record is the source; native T5 matcher, never a glob engine |
-| issue body | prompt injection | fixed `gh` args, number from the binding, bounded ([[scope-origin]]) |
+| issue body | prompt injection; a read pointed at another repository | fixed `gh` args, number from the binding, bounded ([[scope-origin]]). `gh` picks the repository from the worktree's git remotes and from `GH_REPO`/`GH_HOST` of the inherited environment, so whoever controls those can point the read elsewhere: accepted under Q1 |
 | host-state writes | links | `hostStateFolder`, mode 0700 |
 | `responses.jsonl` | forged approval, id reuse | record check, reserved prefix, "already answered" checked against the record |
 | test reports | message text, hostile test ids | fingerprints only ([[verified-facts]]), ReDoS check |

@@ -23,7 +23,7 @@ afterEach(() => {
   rmSync(hostileCwd, { recursive: true, force: true })
 })
 
-describe.each(['agent-flow-plan', 'agent-flow-decision', 'agent-flow-check', 'agent-flow-request'])(
+describe.each(['agent-flow-plan', 'agent-flow-decision', 'agent-flow-check', 'agent-flow-request', 'agent-flow-scope'])(
   '%s launcher',
   (name) => {
     it(

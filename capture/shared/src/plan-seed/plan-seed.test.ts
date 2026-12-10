@@ -22,7 +22,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { validatePlan } from '@agent-flow/core/contracts'
 import { seedPlan } from './index'
-import { createPlanSeeder } from './plan-seed'
+import { createPlanSeeder, isTakenSlotRefusal } from './plan-seed'
 import type { PlanSeederIo } from './plan-seed'
 
 const issue = '78'
@@ -405,5 +405,18 @@ describe('seedPlan', () => {
       expect(result).toEqual(refused('cannot be written'))
       expect(() => readFileSync(target)).toThrow()
     })
+  })
+})
+
+describe('isTakenSlotRefusal', () => {
+  const error = (message: string) => ({ file: 'plan.json', location: null, field: null, message })
+
+  it.each(['already exists', 'bound to another issue'])('is true for the refusal %s', (message) => {
+    expect(isTakenSlotRefusal({ accepted: false, errors: [error(message)] })).toBe(true)
+  })
+
+  it('is false for another refusal or an acceptance', () => {
+    expect(isTakenSlotRefusal({ accepted: false, errors: [error('cannot be written')] })).toBe(false)
+    expect(isTakenSlotRefusal({ accepted: true })).toBe(false)
   })
 })

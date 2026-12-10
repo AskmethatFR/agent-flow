@@ -27,8 +27,8 @@ body:
   - type: textarea
     id: scope
     attributes:
-      label: Expected scope paths
-      description: Files or directories this slice is expected to touch (feeds scope.json).
+      label: Touches
+      description: Backticked paths or globs this slice is expected to touch, one bullet each (agent-flow-scope writes scope.json from them).
   - type: textarea
     id: depends
     attributes:
