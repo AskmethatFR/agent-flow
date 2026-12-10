@@ -1,6 +1,6 @@
 # context: Phase 5 drift detection, a drift item is settled only by an answer the daemon recorded
 # origin: epic #6
-@feature:drift-approval @wip
+@feature:drift-approval
 Feature: A drift item is cleared only by an answer sent from the panel
   An answer counts for a drift item only when the daemon's host record, kept outside the worktree, holds it. A line written by hand in responses.jsonl clears nothing. The reserved id prefix "drift:" is refused in requests.jsonl, so an agent request cannot launder an approval.
 
@@ -31,7 +31,7 @@ Feature: A drift item is cleared only by an answer sent from the panel
     And the host record holds the answer "Reject" for "drift:added_step:3f9a1c0e7b2d4f68a1c5e9d3b7f20486"
     And the next poll no longer lists "drift:added_step:3f9a1c0e7b2d4f68a1c5e9d3b7f20486"
 
-  @scenario:S4
+  @scenario:S4 @wip
   Scenario: A request line with a reserved drift id is refused and not listed
     Given a plan with step "s2" in progress
     And requests.jsonl holds a line with the id "drift:out_of_scope:aa11bb22cc33dd44ee55ff6600778899" and the type "question"

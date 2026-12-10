@@ -5,7 +5,7 @@ import { agentStatusOf } from './agent-status'
 import type { AgentSource } from './agent-status'
 import { ciStatusErrorOf, ciStatusOf } from './ci-status'
 import type { CiStatusSource } from './ci-status'
-import { readAgentFlowFile, readHostRecord, readStandardSteps } from './read-agent-flow-file'
+import { readAgentFlowFile, readAnswerRecord, readHostRecord, readStandardSteps } from './read-agent-flow-file'
 import type { ReadIo } from './read-agent-flow-file'
 import { realPathOf, worktreeRootOf } from './worktree-root'
 import type { WorktreeBearing } from './worktree-root'
@@ -82,6 +82,7 @@ export const createGetSnapshot =
       unattachedEntries: verifiedFacts.unattached,
       requests,
       responses,
+      answerRecord: readAnswerRecord(io, home, realWorktree),
       ...('status' in ci ? { ciStatus: ci.status } : {}),
       ...(env === undefined ? {} : { standardSteps: readStandardSteps(io, env, home, realWorktree) }),
     }

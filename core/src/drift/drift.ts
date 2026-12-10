@@ -1,6 +1,10 @@
 import { capErrors } from '../contracts/contract-error'
 import type { ContractError } from '../contracts/contract-error'
+import { readJsonl } from '../contracts/jsonl'
 import type { PlanStep } from '../contracts/plan'
+import { responsesContract } from '../contracts/responses'
+import { unavailableErrors } from '../snapshot/agent-flow-file'
+import type { AgentFlowFile } from '../snapshot/agent-flow-file'
 import type { QueuedRequest } from '../snapshot/queued-request'
 import { digestOf } from './digest'
 import { proposedStepsOf } from './proposed-steps'
@@ -15,6 +19,7 @@ export const DRIFT_ID_PREFIX = 'drift:'
 export type Drift = { readonly items: readonly QueuedRequest[]; readonly errors: readonly ContractError[] }
 
 const planFile = 'plan.json'
+const recordFile = 'answer-record'
 
 const utf8 = new TextEncoder()
 
@@ -30,18 +35,31 @@ const refusalOf = (subject: string): string | null => {
   return null
 }
 
+// The ids the daemon's answer record holds: only an answer sent from the panel clears an item, never a line of
+// responses.jsonl (drift-approval.md).
+const recordedIdsOf = (record: string): ReadonlySet<string> =>
+  new Set(readJsonl(responsesContract, record).records.map(({ record: line }) => (line as { id: string }).id))
+
 // Drift items are computed on every snapshot build and never written (drift-detection.md section 1, Q4).
-export const driftOf = (steps: readonly PlanStep[], standardTitles: ReadonlySet<string> = new Set()): Drift => {
+export const driftOf = (
+  steps: readonly PlanStep[],
+  standardTitles: ReadonlySet<string> = new Set(),
+  answerRecord: AgentFlowFile = { unavailable: 'missing' },
+): Drift => {
   const items: QueuedRequest[] = []
   const refused: ContractError[] = []
+  // A record that is not text answers nothing.
+  const answered = typeof answerRecord === 'string' ? recordedIdsOf(answerRecord) : null
   for (const { kind, subject, location, step } of proposedStepsOf(steps, standardTitles)) {
     const refusal = refusalOf(subject)
     if (refusal !== null) {
       refused.push({ file: planFile, location, field: 'id', message: refusal })
       continue
     }
+    const id = `${DRIFT_ID_PREFIX}${kind}:${digestOf(subject)}`
+    if (answered?.has(id)) continue
     items.push({
-      id: `${DRIFT_ID_PREFIX}${kind}:${digestOf(subject)}`,
+      id,
       step: step.id,
       role: step.role,
       type: kind,
@@ -52,5 +70,6 @@ export const driftOf = (steps: readonly PlanStep[], standardTitles: ReadonlySet<
       origin: 'detected',
     })
   }
-  return { items, errors: capErrors(planFile, refused) }
+  const recordErrors = typeof answerRecord === 'string' ? [] : unavailableErrors(recordFile, answerRecord)
+  return { items, errors: [...capErrors(planFile, refused), ...recordErrors] }
 }

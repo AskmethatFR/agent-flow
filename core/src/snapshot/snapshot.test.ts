@@ -2254,6 +2254,24 @@ describe('buildSnapshot with drift items', () => {
     expect(snapshot.omittedRequests).toBe(3)
   })
 
+  // drift-approval S1-S3: the daemon's answer record clears an item, a line of responses.jsonl does not.
+  it('lists no item the answer record holds and counts it nowhere, and keeps one only responses.jsonl answers', () => {
+    const answer = (id: string): string => JSON.stringify({ id, at: '2026-10-22T11:00:00Z', answer: 'Approve' })
+    const plan = planText(proposed('p0'), proposed('p1'), proposed('p2'))
+    const snapshot = buildSnapshot(
+      {
+        plan,
+        requests: requestsOf(49),
+        responses: answer(`drift:added_step:${digestOf('p1')}`),
+        answerRecord: answer(`drift:added_step:${digestOf('p0')}`),
+      },
+      now,
+    )
+    expect(snapshot.queue.filter(({ origin }) => origin === 'detected').map(({ step }) => step)).toStrictEqual(['p1'])
+    expect(snapshot.omittedRequests).toBe(1)
+    expect(snapshot.errors).toStrictEqual([])
+  })
+
   it('refuses a request that takes the id of a drift item: every queue id is unique, the request is listed nowhere', () => {
     const id = `drift:added_step:${digestOf('s3')}`
     const requests = JSON.stringify({ id, at: '2026-10-22T10:00:00Z', step: 's1', role: 'dev-a', type: 'added_step', text: 'Approve me', blocking: true })

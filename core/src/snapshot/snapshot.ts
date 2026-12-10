@@ -57,6 +57,8 @@ export type SnapshotFiles = {
   readonly responses?: AgentFlowFile
   // The operator's standard-steps.json, outside every worktree (drift-items.md, R-C).
   readonly standardSteps?: AgentFlowFile
+  // The daemon's record of the drift answers sent from the panel, outside the worktree (drift-approval.md).
+  readonly answerRecord?: AgentFlowFile
 }
 
 export type FactEntries = {
@@ -606,7 +608,7 @@ export const buildSnapshot = (
   const current = currentStepOf(plan.steps)
   // Drift items follow the requests, as an undated request does, inside the same cap of 50.
   const standard = standardTitlesOf(files.standardSteps ?? missingFile)
-  const drift = driftOf(plan.steps, standard.titles)
+  const drift = driftOf(plan.steps, standard.titles, files.answerRecord)
   const shownDrift = drift.items.slice(0, MAX_QUEUED_REQUESTS - queue.length)
   return {
     issue: plan.issue,

@@ -137,6 +137,33 @@ describe('driftOf', () => {
     expect(driftOf([step('a'.repeat(1025), 'planned')])).toEqual({ items: [], errors: [] })
   })
 
+  // The answer record: the lines the daemon wrote when the panel answered a drift item (drift-approval S1-S3).
+  const answerLine = (id: string, answer = 'Approve'): string => JSON.stringify({ id, at: '2026-12-10T10:00:00.000Z', answer })
+
+  it('lists no item whose id the answer record holds, and lists the others', () => {
+    const record = `${answerLine(`drift:added_step:${digestOf('s3')}`)}\n${answerLine('r-1')}\n`
+    expect(driftOf([step('s3', 'proposed'), step('s4', 'proposed')], new Set(), record)).toEqual({
+      items: [addedStep('s4')],
+      errors: [],
+    })
+  })
+
+  it('clears no item with a record line that fails the responses contract', () => {
+    const id = `drift:added_step:${digestOf('s3')}`
+    const record = `${answerLine(id, '')}\n${JSON.stringify({ id, answer: 'Approve' })}\n`
+    expect(driftOf([step('s3', 'proposed')], new Set(), record)).toEqual({ items: [addedStep('s3')], errors: [] })
+  })
+
+  it.each([
+    ['unreadable', 'cannot be read'],
+    ['too-large', 'exceeds 1048576 characters'],
+  ] as const)('lists every item and gives one error when the record is %s', (unavailable, message) => {
+    expect(driftOf([step('s3', 'proposed')], new Set(), { unavailable })).toEqual({
+      items: [addedStep('s3')],
+      errors: [{ file: 'answer-record', location: null, field: null, message }],
+    })
+  })
+
   it(`keeps at most ${MAX_ERRORS} errors and one notice`, () => {
     const steps = Array.from({ length: MAX_ERRORS + 2 }, (_, index) => step(`${index}`.padEnd(1025, 'a'), 'proposed'))
     const { errors } = driftOf(steps)
