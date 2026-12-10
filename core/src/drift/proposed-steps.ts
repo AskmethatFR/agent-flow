@@ -1,13 +1,7 @@
 import type { PlanStep } from '../contracts/plan'
 import { reworkNumberOf } from '../lifecycle/step-lifecycle'
+import type { DriftCandidate } from './drift-candidate'
 
-// What a detector found, before drift.ts gives it an id: the subject is what the id is a digest of.
-export type DriftCandidate = {
-  readonly kind: string
-  readonly subject: string
-  readonly location: string
-  readonly step: PlanStep
-}
 
 // The rework the step lifecycle creates when a done step restarts: its id and title as reworkNumberOf
 // reads them, and the role of its done parent. The parent id is what precedes the last ".rework-"; an id
@@ -26,7 +20,7 @@ export const proposedStepsOf = (steps: readonly PlanStep[], standardTitles: Read
   const byId = new Map(steps.map((step) => [step.id, step]))
   return steps.flatMap((step, index) =>
     step.origin === 'proposed' && !isRework(step, byId) && !standardTitles.has(step.title)
-      ? [{ kind: 'added_step', subject: step.id, location: `steps[${index}]`, step }]
+      ? [{ kind: 'added_step', subject: step.id, location: `steps[${index}]`, step, text: step.title }]
       : [],
   )
 }

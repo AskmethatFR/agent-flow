@@ -61,25 +61,32 @@ export const ciStatusOf = async (source: CiStatusSource, worktree: string): Prom
   }
 }
 
-const absolutePathEntries = (path: string | undefined): string[] =>
+export const absolutePathEntries = (path: string | undefined): string[] =>
+  // Stryker disable next-line StringLiteral: equivalent, any other fallback is one relative entry, which is dropped
   (path ?? '').split(delimiter).flatMap((entry) => (isAbsolute(entry) ? [entry] : []))
 
+// Both calls may throw, the stat too when the file vanishes after its access check: either way it is no executable.
+// The result is set in the try, not returned from the catch: a catch returning false has an equivalent mutant (an
+// empty catch returns undefined, as falsy), and Stryker's next-line comment cannot reach the catch line alone.
 const isExecutableFile = (path: string): boolean => {
+  let executable = false
   try {
     accessSync(path, constants.X_OK)
-    return statSync(path).isFile()
-  } catch {
-    return false
-  }
+    executable = statSync(path).isFile()
+  } catch {}
+  return executable
 }
 
-export const resolveGh = (env: NodeJS.ProcessEnv): string | null => {
+// The first executable of that name in an absolute PATH entry: a relative entry would resolve in the daemon's cwd.
+export const resolveOnPath = (env: NodeJS.ProcessEnv, name: string): string | null => {
   for (const directory of absolutePathEntries(env.PATH)) {
-    const candidate = join(directory, 'gh')
+    const candidate = join(directory, name)
     if (isExecutableFile(candidate)) return candidate
   }
   return null
 }
+
+export const resolveGh = (env: NodeJS.ProcessEnv): string | null => resolveOnPath(env, 'gh')
 
 export const createGhRunner =
   (execFile: ExecFile, gh: string | null, env: NodeJS.ProcessEnv = process.env): CiStatusSource =>

@@ -33,7 +33,8 @@ const TimeSpentSchema = z.object({ milliseconds: z.number(), label: z.string() }
 
 const QueuedRequestSchema = z.object({
   id: z.string(),
-  step: z.string(),
+  // null for an issue-level drift item (Q8): not additive, a client reading a string breaks on it.
+  step: z.string().nullable(),
   role: z.string(),
   type: z.string(),
   text: z.string(),

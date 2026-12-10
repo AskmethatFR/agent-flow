@@ -1,0 +1,79 @@
+import { delimiter } from 'node:path'
+import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
+import type { ContractError } from '@agent-flow/core/contracts'
+import { GIT_CHANGES_FILE } from '@agent-flow/core/drift'
+import { absolutePathEntries } from './ci-status'
+import type { ExecFile } from './ci-status'
+
+export type GitChangesUnavailable = { readonly unavailable: 'git-missing' | 'git-failed' }
+
+export type GitChangesRead = { readonly changes: string } | GitChangesUnavailable
+
+// The target is a ref name core validated from the host's run record (scope-record.ts), never one git config gives.
+export type GitChangesSource = (worktree: string, target: string) => Promise<GitChangesRead>
+
+const GIT_TIMEOUT_MS = 10_000
+
+// Design section 6: fixed arguments, -z paths, no fsmonitor hook, external diff or textconv program, no optional
+// lock on the agent's index. --merge-base diffs the worktree from merge-base(HEAD, target) (R-A, R-E); the full
+// remote-tracking ref name is never shadowed by a local branch named like it.
+const argsOf = (target: string): string[] => [
+  '--no-optional-locks',
+  '-c',
+  'core.fsmonitor=false',
+  'diff',
+  '--name-only',
+  '-z',
+  '--no-ext-diff',
+  '--no-textconv',
+  '--no-renames',
+  // A submodule whose commit moved is listed; its work tree is never inspected.
+  '--ignore-submodules=dirty',
+  '--merge-base',
+  `refs/remotes/${target}`,
+  '--',
+]
+
+const failureOf = (error: { code?: unknown }): GitChangesUnavailable =>
+  ({ unavailable: error.code === 'ENOENT' ? 'git-missing' : 'git-failed' })
+
+// shortcut: filter and diff attributes of the agent's repository still apply (design section 6, attribute
+// isolation waits on a git-version spike); add it once the spike names the git versions that support it.
+export const createGitRunner =
+  (execFile: ExecFile, git: string | null, env: NodeJS.ProcessEnv = process.env): GitChangesSource =>
+  (worktree, target) =>
+    new Promise((resolve) => {
+      if (git === null) {
+        resolve({ unavailable: 'git-missing' })
+        return
+      }
+      const options = {
+        cwd: worktree,
+        timeout: GIT_TIMEOUT_MS,
+        maxBuffer: MAX_TEXT_LENGTH,
+        encoding: 'utf8' as const,
+        // A minimal environment: no HOME, so no global git config, and no GIT_* variable the daemon inherited.
+        // GIT_NO_LAZY_FETCH: a partial clone never fetches a missing object through the repository's transport config.
+        env: { PATH: absolutePathEntries(env.PATH).join(delimiter), GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' },
+      }
+      try {
+        execFile(git, argsOf(target), options, (error, stdout) => {
+          resolve(error === null ? { changes: stdout } : failureOf(error))
+        })
+      } catch {
+        resolve({ unavailable: 'git-failed' })
+      }
+    })
+
+const unavailableMessages: Record<GitChangesUnavailable['unavailable'], string> = {
+  'git-missing': 'git is not installed',
+  'git-failed': 'cannot be read from git',
+}
+
+// Fixed text: git's own message may echo a path, so it is never shown.
+export const gitChangesErrorOf = ({ unavailable }: GitChangesUnavailable): ContractError => ({
+  file: GIT_CHANGES_FILE,
+  location: null,
+  field: null,
+  message: unavailableMessages[unavailable],
+})

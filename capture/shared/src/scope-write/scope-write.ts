@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { validateScope } from '@agent-flow/core/contracts'
 import type { ValidationResult } from '@agent-flow/core/contracts'
-import { touchesOf } from '@agent-flow/core/drift'
+import { BRANCH_NAME, COMMIT_PATTERN, touchesOf } from '@agent-flow/core/drift'
 import { replaceAtomically } from '../shared/atomic-write'
 import type { ReplaceIo } from '../shared/atomic-write'
 import { appendLine } from '../shared/confined-append'
@@ -41,12 +41,10 @@ const refuseTarget = refusalFor('target ref')
 const unreadTarget = refuseTarget('cannot be read')
 const filteredTarget = refuseTarget('names a branch the filter refuses')
 
-// A full object name, SHA-1 or SHA-256: the recorded base the detector passes to git (design section 6, "base is
-// only hex from the record").
-const commitPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
-// A filter, not git's ref-name validation: letters, digits, _ . / - only, starting with a letter, digit or _, with
-// no "..", no trailing "/" and no ".lock" ending. The branch name goes into a ref name the detector passes to git.
-const branchPattern = /^(?!.*\.\.)(?!.*\.lock$)\w[\w./-]*(?<!\/)$/
+// The patterns the detector's reader checks each recorded run against (core/src/drift/scope-record.ts). Both are
+// ASCII-only, so the u flag the reader's schema adds changes nothing.
+const commitPattern = new RegExp(COMMIT_PATTERN)
+const branchPattern = new RegExp(`^${BRANCH_NAME}$`)
 // A mark older than this was left by a call that never ran the writer (a grep naming it, a denied call); one newer
 // than the run's clock by more than the skew is no mark of this run.
 const markLifetimeMs = 30_000

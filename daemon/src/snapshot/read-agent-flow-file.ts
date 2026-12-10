@@ -39,9 +39,11 @@ type FileName =
   | 'responses.jsonl'
   | 'standard-steps.json'
   | 'answers.jsonl'
+  | 'scope-runs.jsonl'
 
 const readLimits: Record<FileName, number> = {
   'answers.jsonl': MAX_TEXT_LENGTH,
+  'scope-runs.jsonl': MAX_TEXT_LENGTH,
   'plan.json': 4 * MAX_TEXT_LENGTH,
   'decisions.jsonl': 4 * MAX_TEXT_LENGTH,
   'verified-facts.jsonl': MAX_TEXT_LENGTH,
@@ -157,3 +159,7 @@ export const readHostRecord = (io: ReadIo, home: string, realWorktree: string): 
 // The record the daemon keeps of the drift answers sent from the panel (drift-approval.md).
 export const readAnswerRecord = (io: ReadIo, home: string, realWorktree: string): AgentFlowFile =>
   readHostStateFile(io, home, realWorktree, 'answers.jsonl')
+
+// The scope writer's runs (scope-runs.md): the recorded base, the target ref and the scope in force.
+export const readScopeRuns = (io: ReadIo, home: string, realWorktree: string): AgentFlowFile =>
+  readHostStateFile(io, home, realWorktree, 'scope-runs.jsonl')
