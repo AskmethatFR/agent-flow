@@ -6,8 +6,15 @@ export {}
 // PreToolUse the same clock is the start of the run. The host state goes under the home of the user.
 const startedAt = new Date()
 try {
-  const { captureFact, readBoundedInput } = await import('./index')
+  const { captureFact, readBoundedInput, scopeRefusalOf } = await import('./index')
+  const input = readBoundedInput(0)
+  // #223: exit 2 blocks the call and shows stderr; it comes before any run mark, as a blocked call never ends.
+  const refusal = scopeRefusalOf(input)
+  if (refusal !== undefined) {
+    process.stderr.write(refusal)
+    process.exit(2)
+  }
   const { homedir } = await import('node:os')
-  captureFact(readBoundedInput(0), process.env.CLAUDE_PROJECT_DIR, () => startedAt, homedir())
+  captureFact(input, process.env.CLAUDE_PROJECT_DIR, () => startedAt, homedir())
 } catch {}
 process.exit(0)

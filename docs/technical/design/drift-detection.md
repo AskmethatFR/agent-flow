@@ -126,7 +126,7 @@ Not rendered here: the node ids are plain and every label is quoted, so it shoul
 | reads, wiring | `read-agent-flow-file.ts:34-42,99-105`, `get-snapshot.ts:64-85` | itself |
 | answer record | `answer-request.ts:147-156`, `append-response.ts` | `fact-append.ts:162-167` |
 | writer | `capture/shared/src/scope-write/*`, `bin/agent-flow-scope.mjs`, `plan-seed.ts:31-47` | `host-state.ts`, atomic write |
-| invoker guard | Claude Code hook, `capture/opencode/src/rule-guard/rule-guard.ts` | `fact-append.ts:33-40` |
+| invoker guard | `capture/claude-code/src/scope-guard/scope-guard.ts` (run by the PreToolUse Bash hook `fact-capture/hook.ts`), `capture/opencode/src/rule-guard/rule-guard.ts` | `fact-append.ts:33-40` |
 | fingerprints | `fact-append.ts:149-157`, `verified-facts.schema.json`, `contracts/verified-facts.ts` | core reader |
 | panel | `snapshot-rpc.ts:34-57`, `queue-list.tsx:28-44`, `plan-rail.tsx:27-35` | `toDisplayText` |
 
@@ -148,8 +148,8 @@ There is no S10: the `slice.yml:30` relabel is folded into S6. Sec = security re
 | S5 | 3 | Rail shows "Proposed" | junior | no | 15 | S1 | `plan-rail`* |
 | S6 | 1 | Writer writes scope from Touches; relabel. Q5: the binding is written once by the operator's `agent-flow-plan` | senior | yes | 45 | none | `touches`, `scope-write`, `plan-seed`, bin, `slice.yml` |
 | S7 | 1 | Bad entry, no Touches (Q7) or no binding refuses the write | mid | yes | 25 | S6 | `touches`, `scope-write` |
-| S8 | 1 | Each run is recorded with its host-observed invoker, recorded base and target ref (`origin/<PR base>`) | senior | yes | 30 | S6, S9 | `scope-write` |
-| S9 | 1 | Only a host-observed pm or the main session can run the writer (Q6): the hook hands the invoker over | senior | yes | 60 | S6 | hook, `rule-guard` |
+| S8 | 1 | The hook hands the invoker over to the writer run through a host-state mark keyed by the worktree; each run is recorded with its host-observed invoker, recorded base and target ref (`origin/<PR base>`) | senior | yes | 30 | S6, S9 | hook, `scope-write` |
+| S9 | 1 | Only a host-observed pm or the main session can run the writer (Q6) | senior | yes | 60 | S6 | hook, `rule-guard` |
 | S11 | 2 | A tracked file outside scope is listed, Issue-level (Q8: nullable step); diffs from the merge-base with the recorded target ref; lockfile rule; owns a BDD double routing by command (gh rollup, git passthrough) | senior | yes | 55 | S3, S8 | `scope-match`, `scope-record`, `out-of-scope`, `git-changes`, `get-snapshot`*, `snapshot-rpc`*, `queue-list`*, `cucumber.js`*, `child-process-double.ts`* |
 | S12 | 2 | Untracked file listed; gitignored ones not | mid | yes | 20 | S11 | `git-changes`, `out-of-scope` |
 | S13 | 2 | Approved path not listed again; Reject does not widen | mid | no | 20 | S11 | `out-of-scope` |
@@ -233,7 +233,7 @@ Kill bar (ruled): zero flagged items on normal runs; a type above it is dropped.
 | R-E | Which ref is recorded | The remote-tracking ref of the PR's base branch (`origin/main`), not the local `main`; the merge-base is computed at each poll from that ref. | S8 (`scope-writer/S5`), S11 (`out-of-scope/S14`) |
 | R-F | Round-one extra changes | Confirmed: S0 digest slice, S8 after S9, one Acknowledge option for tamper and lost-base items, S11 BDD double, S26 live re-run of #77. | S0, S8, S11, S14, S17, S26 |
 | Q5 | Issue binding | The operator's `agent-flow-plan` writes it once. | S6 |
-| Q6 | Who may run `agent-flow-scope`? | A host-observed `pm` and the main session; OpenCode in the same story. | S9 |
+| Q6 | Who may run `agent-flow-scope`? | A host-observed `pm` and the main session; OpenCode in the same story. | S9. Limit (OpenCode): a session the rule guard never saw created (a subagent resumed after a restart, or a first call racing its `session.created`) counts as the main session and may run the writer. |
 | Q7 | No `## Touches` section | The write is refused. | S7 |
 | Q8 | Step for issue-wide items | Nullable, shown as "Issue-level". | S11 |
 | Bar | Kill bar | Zero flagged items on normal runs; a type above it is dropped. | S26 |
@@ -248,7 +248,7 @@ All rows are ruled; for rows after Q4 the Effect column names the slice that car
 |---|---|
 | Open point 2: item kinds beyond `added_step`, `out_of_scope`, `out_of_spec`: scope tamper (S14), widening (S15), lost base (S17) have no named `<kind>` | features say "tamper item", "widening item", "item asking for a writer re-run"; the `drift:<kind>` names are to be fixed in S14, S15, S17 |
 | Open point 1: source of the standard step titles | no source found in this repo (R-C); S1 names the host-owned list before it lands |
-| S8 after S9 | the host sees the role only in the hook payload (`fact-append.ts:36-40`); the writer run through Bash has no payload, so the hook must hand the invoker over first. Kept as two slices, S8 depends on S9 |
+| S8 after S9 | the host sees the role only in the hook payload (`fact-append.ts:36-40`); the writer run through Bash has no payload, so the hook must hand the invoker over. The hand-over moved from S9 to S8 (ruling on #223: a host-state mark keyed by the worktree, which S8's writer reads, so mark and reader land together); S8 still follows S9, whose guard decides who may run the writer before any run is recorded |
 | S18 after S17 | `git-changes.ts` has one editor at a time; D therefore waits for S17 as well as S11 |
 | Lane of S5 | lane A (section 4) |
 | Item kinds with one option | tamper (S14) and lost base (S17) offer "Acknowledge" only; Approve/Reject stay for items whose answer changes something |

@@ -47,7 +47,7 @@ Feature: The scope writer writes scope.json from the issue's Touches and records
     When the pm role runs agent-flow-scope on the worktree
     Then the host state outside the worktree holds one scope run with the invoker "pm", the recorded base "a1b2c3d", the target ref "origin/main" (the remote-tracking ref of the PR's base branch, not the local "main"), the time of the run and the scope text
 
-  @scenario:S6 @wip
+  @scenario:S6
   Scenario Outline: An implementing agent or the architect cannot run the writer in Claude Code
     Given a Claude Code session whose agent type the hook sees as <agent_type>
     When that session runs agent-flow-scope
@@ -62,7 +62,7 @@ Feature: The scope writer writes scope.json from the issue's Touches and records
       | "agentic-team:dev-junior" |
       | "agentic-team:architect"  |
 
-  @scenario:S7 @wip
+  @scenario:S7
   Scenario: An implementing agent or the architect cannot run the writer in OpenCode
     Given an OpenCode session whose agent type the rule guard sees as "dev-junior"
     When that session runs agent-flow-scope
