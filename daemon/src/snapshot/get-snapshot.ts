@@ -1,11 +1,14 @@
 import { z } from 'zod'
+import { scopeRecordOf } from '@agent-flow/core/drift'
 import { buildSnapshot, factEntriesOf } from '@agent-flow/core/snapshot'
 import type { Snapshot } from '@agent-flow/core/snapshot'
 import { agentStatusOf } from './agent-status'
 import type { AgentSource } from './agent-status'
 import { ciStatusErrorOf, ciStatusOf } from './ci-status'
 import type { CiStatusSource } from './ci-status'
-import { readAgentFlowFile, readAnswerRecord, readHostRecord, readStandardSteps } from './read-agent-flow-file'
+import { gitChangesErrorOf } from './git-changes'
+import type { GitChangesRead, GitChangesSource } from './git-changes'
+import { readAgentFlowFile, readAnswerRecord, readHostRecord, readScopeRuns, readStandardSteps } from './read-agent-flow-file'
 import type { ReadIo } from './read-agent-flow-file'
 import { realPathOf, worktreeRootOf } from './worktree-root'
 import type { WorktreeBearing } from './worktree-root'
@@ -28,6 +31,8 @@ export type GetSnapshotDeps = {
   readonly home: string
   // The environment that locates the operator's standard-steps.json (XDG_CONFIG_HOME); without it none is read.
   readonly env?: Readonly<Record<string, string | undefined>>
+  // Lists the paths changed since the merge-base of HEAD and the recorded target ref; without it none is listed.
+  readonly gitChanges?: GitChangesSource
 }
 
 const input = z.strictObject({ workspaceId: z.string().min(1).max(256) })
@@ -47,8 +52,17 @@ const lookupOf = async (
   }
 }
 
+// Asked only once the host's run record names a target ref; a runner that throws or rejects reads as a git failure.
+const gitChangesOf = async (source: GitChangesSource, worktree: string, target: string): Promise<GitChangesRead> => {
+  try {
+    return await source(worktree, target)
+  } catch {
+    return { unavailable: 'git-failed' }
+  }
+}
+
 export const createGetSnapshot =
-  ({ io, now, ciStatus, home, env }: GetSnapshotDeps) =>
+  ({ io, now, ciStatus, home, env, gitChanges }: GetSnapshotDeps) =>
   async (
     request: unknown,
     workspaces: WorkspaceSource,
@@ -71,9 +85,12 @@ export const createGetSnapshot =
       readAgentFlowFile(io, realWorktree, 'verified-facts.jsonl'),
       readHostRecord(io, home, realWorktree),
     )
-    const [agentStatus, ci] = await Promise.all([
+    const scopeRuns = readScopeRuns(io, home, realWorktree)
+    const { record } = scopeRecordOf(scopeRuns)
+    const [agentStatus, ci, git] = await Promise.all([
       agentStatusOf(agents, io, realWorktree),
       ciStatusOf(ciStatus, realWorktree),
+      record === null || gitChanges === undefined ? null : gitChangesOf(gitChanges, realWorktree, record.target),
     ])
     const files = {
       plan,
@@ -85,10 +102,13 @@ export const createGetSnapshot =
       answerRecord: readAnswerRecord(io, home, realWorktree),
       ...('status' in ci ? { ciStatus: ci.status } : {}),
       ...(env === undefined ? {} : { standardSteps: readStandardSteps(io, env, home, realWorktree) }),
+      scopeRuns,
+      ...(git !== null && 'changes' in git ? { gitChanges: git.changes } : {}),
     }
     const snapshot = buildSnapshot(files, now(), agentStatus)
-    return {
-      kind: 'snapshot',
-      snapshot: 'status' in ci ? snapshot : { ...snapshot, errors: [...snapshot.errors, ciStatusErrorOf(ci)] },
-    }
+    const hostErrors = [
+      ...('status' in ci ? [] : [ciStatusErrorOf(ci)]),
+      ...(git === null || 'changes' in git ? [] : [gitChangesErrorOf(git)]),
+    ]
+    return { kind: 'snapshot', snapshot: { ...snapshot, errors: [...snapshot.errors, ...hostErrors] } }
   }

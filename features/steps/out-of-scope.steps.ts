@@ -1,0 +1,242 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import * as fs from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
+import { act } from 'react-test-renderer'
+import { After, Before, Given, Then } from '@cucumber/cucumber'
+import { createGetSnapshot, createGhRunner, createGitRunner, resolveOnPath } from '@agent-flow/daemon/snapshot'
+import type { AgentSource, WorkspaceSource } from '@agent-flow/daemon/snapshot'
+import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc.ts'
+import { execFile, gitCalls } from '../support/child-process-double.ts'
+import { stepOf } from '../support/panel-host.ts'
+import type { PanelWorld } from '../support/panel-host.ts'
+
+// #225 out-of-scope (S1, S2, S14-S16): the worktree is a real git repository whose origin/main is a remote-tracking
+// ref; the scope writer's run is recorded in the host state of this scenario's home; the daemon runs git through the
+// child-process double, which passes git through and answers gh with a passing rollup.
+type OutOfScopeWorld = PanelWorld & {
+  sandbox: string
+  home: string
+  commits: Record<string, string>
+  // The fields the shared queue steps of proposed-step-drift.steps.ts read.
+  issue: string
+  itemStepRow?: number
+  // The daemon's reply to the panel's last snapshot call: git runs for real, so the reply comes after real I/O.
+  pending?: Promise<unknown>
+}
+
+const issue = '#225'
+
+// Every file a scenario names, tracked at the recorded base; .agent-flow/ is ignored, as in this repository.
+const trackedFiles = [
+  '.gitignore',
+  'core/src/drift/loop.ts',
+  'core/src/drift/loop.test.ts',
+  'core/package.json',
+  'daemon/src/main.ts',
+  'package.json',
+  'package-lock.json',
+]
+
+const git = (world: OutOfScopeWorld, ...args: string[]): { status: number | null; stdout: string } => {
+  const run = spawnSync(
+    'git',
+    ['-c', 'user.name=Agent Flow', '-c', 'user.email=agent-flow@example.invalid', '-c', 'commit.gpgsign=false', ...args],
+    { cwd: world.root, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } },
+  )
+  return { status: run.status, stdout: run.stdout.trim() }
+}
+
+const gitOk = (world: OutOfScopeWorld, ...args: string[]): string => {
+  const run = git(world, ...args)
+  assert.equal(run.status, 0, `git ${args.join(' ')}`)
+  return run.stdout
+}
+
+const write = (world: OutOfScopeWorld, path: string, text: string): void => {
+  mkdirSync(join(world.root, path, '..'), { recursive: true })
+  writeFileSync(join(world.root, path), text)
+}
+
+const hostFolderOf = (world: OutOfScopeWorld): string =>
+  join(world.home, '.local/state/agent-flow/worktrees', createHash('sha256').update(world.root).digest('hex'))
+
+Before({ tags: '@feature:out-of-scope' }, function (this: OutOfScopeWorld) {
+  this.sandbox = realpathSync(mkdtempSync(join(tmpdir(), 'out-of-scope-')))
+  this.home = join(this.sandbox, 'home')
+  this.root = join(this.sandbox, 'worktree')
+  this.issue = issue
+  this.commits = {}
+  mkdirSync(this.home)
+  mkdirSync(this.root)
+  gitCalls.length = 0
+  const getSnapshot = createGetSnapshot({
+    io: fs,
+    now: () => new Date(),
+    ciStatus: createGhRunner(execFile, resolveOnPath(process.env, 'gh')),
+    home: this.home,
+    gitChanges: createGitRunner(execFile, resolveOnPath(process.env, 'git')),
+  })
+  this.daemon = {
+    [getSnapshotRpc.name]: (input, { paseo }) => {
+      this.pending = getSnapshot(input, paseo.workspaces as WorkspaceSource, paseo.agents as AgentSource)
+      return this.pending
+    },
+  }
+})
+
+// Only the folder this scenario created; panel-host.ts removes the worktree inside it.
+After({ tags: '@feature:out-of-scope' }, function (this: OutOfScopeWorld) {
+  rmSync(this.sandbox, { recursive: true, force: true })
+})
+
+// The feature names the recorded base by a label; it is a real commit of the sandbox repository, and the target ref
+// points at it, as it does when the writer first runs on a fresh branch.
+const recordScope = (world: OutOfScopeWorld, entries: string[], base: string, target = 'origin/main'): void => {
+  gitOk(world, 'init', '-q', '-b', 'work')
+  for (const path of trackedFiles) write(world, path, path === '.gitignore' ? '.agent-flow/\n' : `${path} at the base\n`)
+  gitOk(world, 'add', '-A')
+  gitOk(world, 'commit', '-q', '-m', base)
+  world.commits[base] = gitOk(world, 'rev-parse', 'HEAD')
+  gitOk(world, 'branch', 'main')
+  gitOk(world, 'update-ref', `refs/remotes/${target}`, 'HEAD')
+  const scope = `${JSON.stringify({ issue, paths: entries }, null, 2)}\n`
+  const run = { at: '2026-12-10T09:00:00.000Z', invoker: 'pm', base: world.commits[base], target, scope }
+  mkdirSync(hostFolderOf(world), { recursive: true, mode: 0o700 })
+  writeFileSync(join(hostFolderOf(world), 'scope-runs.jsonl'), `${JSON.stringify(run)}\n`, { mode: 0o600 })
+  mkdirSync(join(world.root, '.agent-flow'))
+  const plan = { issue, title: 'Out of scope', steps: [stepOf('s1', 'Implement', 'in_progress', '2026-12-10T09:00:00Z')] }
+  writeFileSync(join(world.root, '.agent-flow', 'plan.json'), JSON.stringify(plan))
+}
+
+Given(
+  'a recorded scope with the entry {string} and the recorded base {string}',
+  function (this: OutOfScopeWorld, entry: string, base: string) {
+    recordScope(this, [entry], base)
+  },
+)
+
+Given(
+  'a recorded scope with the entries {string} and {string} and the recorded base {string}',
+  function (this: OutOfScopeWorld, first: string, second: string, base: string) {
+    recordScope(this, [first, second], base)
+  },
+)
+
+Given(
+  'a recorded scope with the entry {string}, the target ref {string} and the recorded base {string}',
+  function (this: OutOfScopeWorld, entry: string, target: string, base: string) {
+    recordScope(this, [entry], base, target)
+  },
+)
+
+const modify = (world: OutOfScopeWorld, path: string): void => {
+  assert.equal(git(world, 'ls-files', '--error-unmatch', path).status, 0, `${path} is not tracked`)
+  write(world, path, `${path} modified by the agent\n`)
+}
+
+Given('the file {string} is tracked and modified since the recorded base', function (this: OutOfScopeWorld, path: string) {
+  modify(this, path)
+})
+
+Given(
+  'the files {string} and {string} are tracked and modified since the recorded base',
+  function (this: OutOfScopeWorld, first: string, second: string) {
+    modify(this, first)
+    modify(this, second)
+  },
+)
+
+Given('the file {string} is new, untracked and not ignored', function (this: OutOfScopeWorld, path: string) {
+  write(this, path, `${path}, new\n`)
+  assert.equal(gitOk(this, 'status', '--porcelain', '--', path), `?? ${path}`)
+})
+
+Given(
+  '{string} gained {int} commits changing {string} and {string} after the recorded base',
+  function (this: OutOfScopeWorld, target: string, count: number, first: string, second: string) {
+    gitOk(this, 'switch', '-q', '-c', 'upstream', `refs/remotes/${target}`)
+    for (let index = 0; index < count; index += 1) {
+      write(this, index % 2 === 0 ? first : second, `upstream change ${index}\n`)
+      gitOk(this, 'commit', '-q', '-am', `upstream ${index}`)
+    }
+    gitOk(this, 'update-ref', `refs/remotes/${target}`, 'HEAD')
+    gitOk(this, 'switch', '-q', 'work')
+  },
+)
+
+Given(
+  "{string} was merged into the agent's branch while the local branch {string} did not move",
+  function (this: OutOfScopeWorld, target: string, local: string) {
+    const before = gitOk(this, 'rev-parse', local)
+    gitOk(this, 'merge', '-q', '--no-edit', `refs/remotes/${target}`)
+    assert.equal(gitOk(this, 'rev-parse', local), before)
+    assert.notEqual(gitOk(this, 'rev-parse', `refs/remotes/${target}`), before)
+  },
+)
+
+Given('the recorded base {string} is still an ancestor of HEAD', function (this: OutOfScopeWorld, base: string) {
+  assert.equal(git(this, 'merge-base', '--is-ancestor', this.commits[base] as string, 'HEAD').status, 0)
+})
+
+Given('the file {string} is modified since the merge', function (this: OutOfScopeWorld, path: string) {
+  modify(this, path)
+})
+
+// The panel shows the daemon's reply once git answered: the wait runs inside act so the panel renders it.
+const settled = async (world: OutOfScopeWorld): Promise<string[]> => {
+  await act(async () => {
+    await world.pending
+    await setImmediate()
+  })
+  world.texts = world.panel.texts()
+  assert.ok(!world.texts.includes('Snapshot errors'), JSON.stringify(world.texts))
+  const start = world.texts.indexOf('To decide')
+  const end = world.texts.indexOf(issue)
+  assert.ok(start >= 0 && end > start, `no To decide section above the plan in ${JSON.stringify(world.texts)}`)
+  return world.texts.slice(start + 1, end)
+}
+
+// The one git call of the poll ran in the worktree and diffed from the merge-base of HEAD and the recorded target ref,
+// named as the remote-tracking ref so no local branch can stand in for it.
+Then('the daemon diffs from the merge-base of HEAD and the recorded target ref', async function (this: OutOfScopeWorld) {
+  await settled(this)
+  assert.equal(gitCalls.length, 1, JSON.stringify(gitCalls))
+  const [call] = gitCalls
+  assert.equal(call?.cwd, this.root)
+  const { args } = call as { args: readonly string[] }
+  assert.deepEqual(args.slice(args.indexOf('--merge-base'), args.indexOf('--merge-base') + 2), ['--merge-base', 'refs/remotes/origin/main'])
+  assert.ok(!args.includes(this.commits['a1b2c3d'] as string), 'the recorded base is never the diff origin')
+})
+
+const outOfScopeRows = (rows: readonly string[]): number[] =>
+  rows.flatMap((row, index) => (row === 'Type: out_of_scope' ? [index] : []))
+
+Then(
+  'the To decide queue lists one out_of_scope item for {string} with origin {string} and no step, shown as {string}',
+  async function (this: OutOfScopeWorld, path: string, origin: string, step: string) {
+    const rows = await settled(this)
+    const [typeRow, ...others] = outOfScopeRows(rows)
+    assert.ok(typeRow !== undefined && others.length === 0, JSON.stringify(rows))
+    assert.deepEqual(rows.slice(typeRow - 1, typeRow + 2), [`${origin}: ${path}`, 'Type: out_of_scope', `Step: ${step}`])
+    this.itemStepRow = typeRow + 1
+  },
+)
+
+Then('the To decide queue lists one out_of_scope item for {string}', async function (this: OutOfScopeWorld, path: string) {
+  const rows = await settled(this)
+  const typeRows = outOfScopeRows(rows)
+  assert.equal(typeRows.length, 1, JSON.stringify(rows))
+  assert.equal(rows[(typeRows[0] as number) - 1], `Detected: ${path}`)
+})
+
+// git ran, the panel shows no error, and no item is listed out of scope.
+Then('the To decide queue lists no out_of_scope item', async function (this: OutOfScopeWorld) {
+  const rows = await settled(this)
+  assert.equal(gitCalls.length, 1, JSON.stringify(gitCalls))
+  assert.deepEqual(outOfScopeRows(rows), [], JSON.stringify(rows))
+})

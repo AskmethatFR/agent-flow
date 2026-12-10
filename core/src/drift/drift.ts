@@ -8,6 +8,7 @@ import type { AgentFlowFile } from '../snapshot/agent-flow-file'
 import type { QueuedRequest } from '../snapshot/queued-request'
 import { digestOf } from './digest'
 import { proposedStepsOf } from './proposed-steps'
+import type { DriftCandidate } from './proposed-steps'
 import { standardTitlesOf } from './standard-steps'
 
 // The most UTF-8 bytes of a subject handed to digestOf (the #215 security review): a subject past it
@@ -21,6 +22,7 @@ export type Drift = { readonly items: readonly QueuedRequest[]; readonly errors:
 
 const planFile = 'plan.json'
 const recordFile = 'answer-record'
+const gitChangesFile = 'git-changes'
 
 const utf8 = new TextEncoder()
 
@@ -36,40 +38,52 @@ const refusalOf = (subject: string): string | null => {
   return null
 }
 
-// Drift items are computed on every snapshot build and never written (drift-detection.md section 1, Q4).
-export const driftOf = (
-  steps: readonly PlanStep[],
-  standardTitles: ReadonlySet<string> = new Set(),
-  answerRecord: AgentFlowFile = { unavailable: 'missing' },
-): Drift => {
+type Listed = { readonly items: readonly QueuedRequest[]; readonly errors: readonly ContractError[] }
+
+// The candidates of one source, its refusals capped under its file: an issue-level candidate has no step (Q8), so
+// no step id and no role.
+const listedOf = (candidates: readonly DriftCandidate[], file: string, answered: ReadonlySet<string> | null): Listed => {
   const items: QueuedRequest[] = []
   const refused: ContractError[] = []
-  // The ids the daemon's answer record holds: only an answer sent from the panel clears an item, never a line of
-  // responses.jsonl (drift-approval.md). A record that is not text answers nothing.
-  const answered =
-    typeof answerRecord === 'string' ? responseIdsOf(readJsonl(responsesContract, answerRecord).records) : null
-  for (const { kind, subject, location, step } of proposedStepsOf(steps, standardTitles)) {
+  for (const { kind, subject, location, step, text } of candidates) {
     const refusal = refusalOf(subject)
     if (refusal !== null) {
-      refused.push({ file: planFile, location, field: 'id', message: refusal })
+      refused.push({ file, location, field: 'id', message: refusal })
       continue
     }
     const id = `${DRIFT_ID_PREFIX}${kind}:${digestOf(subject)}`
     if (answered?.has(id)) continue
     items.push({
       id,
-      step: step.id,
-      role: step.role,
+      step: step?.id ?? null,
+      role: step?.role ?? '',
       type: kind,
-      text: step.title,
+      text,
       options: ['Approve', 'Reject'],
       blocking: false,
       waitingTime: null,
       origin: 'detected',
     })
   }
+  return { items, errors: capErrors(file, refused) }
+}
+
+// Drift items are computed on every snapshot build and never written (drift-detection.md section 1, Q4). The
+// issue-level candidates (out-of-scope.ts) come from the paths git lists.
+export const driftOf = (
+  steps: readonly PlanStep[],
+  standardTitles: ReadonlySet<string> = new Set(),
+  answerRecord: AgentFlowFile = { unavailable: 'missing' },
+  issueLevel: readonly DriftCandidate[] = [],
+): Drift => {
+  // The ids the daemon's answer record holds: only an answer sent from the panel clears an item, never a line of
+  // responses.jsonl (drift-approval.md). A record that is not text answers nothing.
+  const answered =
+    typeof answerRecord === 'string' ? responseIdsOf(readJsonl(responsesContract, answerRecord).records) : null
+  const proposed = listedOf(proposedStepsOf(steps, standardTitles), planFile, answered)
+  const changed = listedOf(issueLevel, gitChangesFile, answered)
   const recordErrors = typeof answerRecord === 'string' ? [] : unavailableErrors(recordFile, answerRecord)
-  return { items, errors: [...capErrors(planFile, refused), ...recordErrors] }
+  return { items: [...proposed.items, ...changed.items], errors: [...proposed.errors, ...changed.errors, ...recordErrors] }
 }
 
 // An answer may name only an item the worktree lists now, read as the snapshot reads it (the #219 security review).

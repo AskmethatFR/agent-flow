@@ -272,3 +272,13 @@ run state; let a refactor-on-green name its check. Also seen: the lane's
 cucumber reds of S14 and S15 are not in the log (same family as the earlier
 cucumber entry), and a `new-file-on-green` deny fires on a scratch probe outside
 the repo.
+
+## 2026-12-10 — Stryker cannot mutate `daemon/src/snapshot/ci-status.ts` with the repo config (observed on #225)
+
+`npx stryker run --mutate daemon/src/snapshot/ci-status.ts` (or any file whose
+related tests include `ci-status.test.ts`, such as `git-changes.ts`) stops in the
+initial test run: the `resolveGh` tests call `process.chdir()`, which vitest
+refuses in the worker threads Stryker uses by default. The lane ran Stryker with
+a temporary copy of `stryker.config.json` that adds `"vitest": {"pool": "forks"}`,
+which changes the runner only, not the mutants or the thresholds. Fix: add that
+setting to `stryker.config.json`.

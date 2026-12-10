@@ -61,25 +61,29 @@ export const ciStatusOf = async (source: CiStatusSource, worktree: string): Prom
   }
 }
 
-const absolutePathEntries = (path: string | undefined): string[] =>
-  (path ?? '').split(delimiter).flatMap((entry) => (isAbsolute(entry) ? [entry] : []))
+export const absolutePathEntries = (path: string | undefined): string[] =>
+  path === undefined ? [] : path.split(delimiter).flatMap((entry) => (isAbsolute(entry) ? [entry] : []))
 
+// Only the access check may throw: statSync then runs on a path that exists.
 const isExecutableFile = (path: string): boolean => {
   try {
     accessSync(path, constants.X_OK)
-    return statSync(path).isFile()
   } catch {
     return false
   }
+  return statSync(path).isFile()
 }
 
-export const resolveGh = (env: NodeJS.ProcessEnv): string | null => {
+// The first executable of that name in an absolute PATH entry: a relative entry would resolve in the daemon's cwd.
+export const resolveOnPath = (env: NodeJS.ProcessEnv, name: string): string | null => {
   for (const directory of absolutePathEntries(env.PATH)) {
-    const candidate = join(directory, 'gh')
+    const candidate = join(directory, name)
     if (isExecutableFile(candidate)) return candidate
   }
   return null
 }
+
+export const resolveGh = (env: NodeJS.ProcessEnv): string | null => resolveOnPath(env, 'gh')
 
 export const createGhRunner =
   (execFile: ExecFile, gh: string | null, env: NodeJS.ProcessEnv = process.env): CiStatusSource =>

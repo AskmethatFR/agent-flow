@@ -881,6 +881,15 @@ describe('AgentFlowPanel to decide queue', () => {
     await panel.unmount()
   })
 
+  // Q8: an issue-level item has no step; a path git lists is encoded like any other text.
+  it('shows an issue-level drift item as Issue-level, its path encoded', async () => {
+    const item = { ...queued('drift:out_of_scope:00', 'daemon/‮main.ts'), type: 'out_of_scope', step: null, role: '', options: ['Approve', 'Reject'], blocking: false, origin: 'detected' }
+    const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [item] }))
+
+    expect(panel.texts()).toEqual(['To decide', 'Detected: daemon/main.ts', 'Type: out_of_scope', 'Step: Issue-level', 'Approve', 'Reject', 'Send', '#42', 'Add login', 'No steps yet.'])
+    await panel.unmount()
+  })
+
   it('says there is nothing to decide when the queue is empty', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [] }))
 

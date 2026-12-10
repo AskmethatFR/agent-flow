@@ -9,6 +9,7 @@ import { createGetSnapshot } from './get-snapshot'
 import type { AgentEntry, AgentListOptions, AgentSource } from './agent-status'
 import type { WorkspaceReading, WorkspaceSource } from './get-snapshot'
 import type { CiStatusRead } from './ci-status'
+import type { GitChangesRead, GitChangesSource } from './git-changes'
 import type { ReadIo } from './read-agent-flow-file'
 
 const now = new Date('2026-11-01T10:00:00.000Z')
@@ -685,6 +686,106 @@ describe('getSnapshot', () => {
       const snapshot = await snapshotOf(worktree, agentsOf([running]))
       expect(snapshot.currentAgent).toEqual({ role: 'dev-a', state: 'running' })
       expect(snapshot.errors.map(({ file }) => file)).toEqual(['ci-status'])
+    })
+  })
+
+  // out-of-scope S1: the host's run record names the scope and the target ref; git lists what changed since the
+  // merge-base of HEAD and that ref.
+  describe('changes git lists', () => {
+    const base = 'a'.repeat(40)
+    let gitAsked: [string, string][]
+    let gitRead: () => Promise<GitChangesRead>
+
+    const scopeRunsPathOf = (worktree: string): string =>
+      join(homeOf(), '.local/state/agent-flow/worktrees', createHash('sha256').update(realpathSync(worktree)).digest('hex'), 'scope-runs.jsonl')
+
+    const writeScopeRuns = (worktree: string, text: string): void => {
+      mkdirSync(join(scopeRunsPathOf(worktree), '..'), { recursive: true })
+      writeFileSync(scopeRunsPathOf(worktree), text)
+    }
+
+    const scopeRun = (target = 'origin/main'): string =>
+      `${JSON.stringify({ at: '2026-11-01T09:00:00.000Z', invoker: 'pm', base, target, scope: JSON.stringify({ issue: '#1', paths: ['core/**'] }) })}\n`
+
+    const gitChanges: GitChangesSource = (worktree, target) => {
+      gitAsked.push([worktree, target])
+      return gitRead()
+    }
+
+    beforeEach(() => {
+      gitAsked = []
+      gitRead = async () => ({ changes: 'core/a.ts\0daemon/src/main.ts\0' })
+      handler = createGetSnapshot({ io, now: () => now, ciStatus, home: homeOf(), gitChanges })
+    })
+
+    const snapshotOf = async (worktree: string) => {
+      const reply = await getSnapshot({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }))
+      if (reply.kind !== 'snapshot') throw new Error('expected a snapshot')
+      return reply.snapshot
+    }
+
+    const outOfScope = (snapshot: { queue: readonly { type: string; text: string; step: string | null }[] }) =>
+      snapshot.queue.filter(({ type }) => type === 'out_of_scope').map(({ text, step }) => [text, step])
+
+    it('asks git once, from the resolved worktree, for the recorded target, and lists each path outside the scope', async () => {
+      const worktree = worktreeWith('a', planWith('#1', 'todo'))
+      writeScopeRuns(worktree, scopeRun('origin/release/2'))
+      const link = join(root, 'link')
+      symlinkSync(worktree, link)
+      const reply = await getSnapshot({ workspaceId: 'w1' }, sourceOf({ w1: at(link) }))
+      if (reply.kind !== 'snapshot') throw new Error('expected a snapshot')
+      expect(gitAsked).toEqual([[worktree, 'origin/release/2']])
+      expect(outOfScope(reply.snapshot)).toEqual([['daemon/src/main.ts', null]])
+      expect(reply.snapshot.errors).toEqual([])
+    })
+
+    it('asks git nothing and lists nothing while no scope run is recorded', async () => {
+      const snapshot = await snapshotOf(worktreeWith('a', planWith('#1', 'todo')))
+      expect(gitAsked).toEqual([])
+      expect(outOfScope(snapshot)).toEqual([])
+      expect(snapshot.errors).toEqual([])
+    })
+
+    it('asks git nothing and gives the record error when a recorded run cannot be trusted', async () => {
+      const worktree = worktreeWith('a', planWith('#1', 'todo'))
+      writeScopeRuns(worktree, scopeRun('main'))
+      const snapshot = await snapshotOf(worktree)
+      expect(gitAsked).toEqual([])
+      expect(snapshot.errors).toMatchObject([{ file: 'scope-runs', location: 1, field: 'target' }])
+    })
+
+    it('lists nothing out of scope when the daemon has no git runner', async () => {
+      handler = createGetSnapshot({ io, now: () => now, ciStatus, home: homeOf() })
+      const worktree = worktreeWith('a', planWith('#1', 'todo'))
+      writeScopeRuns(worktree, scopeRun())
+      const snapshot = await snapshotOf(worktree)
+      expect(outOfScope(snapshot)).toEqual([])
+      expect(snapshot.errors).toEqual([])
+    })
+
+    it.each<[string, () => Promise<GitChangesRead>, string]>([
+      ['git is missing', async () => ({ unavailable: 'git-missing' }), 'git is not installed'],
+      ['git fails', async () => ({ unavailable: 'git-failed' }), 'cannot be read from git'],
+      ['the runner rejects', () => Promise.reject(new Error('boom /secret/path')), 'cannot be read from git'],
+      [
+        'the runner throws synchronously',
+        () => {
+          throw new Error('boom /secret/path')
+        },
+        'cannot be read from git',
+      ],
+    ])('keeps the rest of the snapshot and adds one git-changes error when %s', async (_, read, message) => {
+      const worktree = worktreeWith('a', planWith('#1', 'todo'))
+      writeScopeRuns(worktree, scopeRun())
+      gitRead = async () => ({ changes: '' })
+      const baseline = await snapshotOf(worktree)
+      gitRead = read
+      const reply = await getSnapshot({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }))
+      expect(reply).toEqual({
+        kind: 'snapshot',
+        snapshot: { ...baseline, errors: [{ file: 'git-changes', location: null, field: null, message }] },
+      })
+      expect(JSON.stringify(reply)).not.toContain('secret')
     })
   })
 

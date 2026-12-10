@@ -1,0 +1,209 @@
+import { execFile, execFileSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { ExecFile, ExecFileOptions } from './ci-status'
+import { resolveOnPath } from './ci-status'
+import { createGitRunner, gitChangesErrorOf } from './git-changes'
+
+type Call = { readonly file: string; readonly args: readonly string[]; readonly options: ExecFileOptions }
+
+type Outcome = { readonly error: (Error & { code?: unknown }) | null; readonly stdout: string }
+
+const recording = (outcome: Outcome): { exec: ExecFile; calls: Call[] } => {
+  const calls: Call[] = []
+  const exec: ExecFile = (file, args, options, callback) => {
+    calls.push({ file, args, options })
+    callback(outcome.error, outcome.stdout)
+    return undefined
+  }
+  return { exec, calls }
+}
+
+const failure = (code: unknown, extra: object = {}): Error & { code?: unknown } =>
+  Object.assign(new Error('boom /secret/path'), { code }, extra)
+
+const git = '/opt/bin/git'
+
+describe('createGitRunner', () => {
+  it('runs the resolved git once from the worktree: fixed arguments, the target as a remote-tracking ref, bounded', async () => {
+    const { exec, calls } = recording({ error: null, stdout: '' })
+    await createGitRunner(exec, git, { PATH: '/bin' })('/work/tree', 'origin/main')
+    expect(calls).toEqual([
+      {
+        file: git,
+        args: [
+          '--no-optional-locks',
+          '-c',
+          'core.fsmonitor=false',
+          'diff',
+          '--name-only',
+          '-z',
+          '--no-ext-diff',
+          '--no-textconv',
+          '--no-renames',
+          '--merge-base',
+          'refs/remotes/origin/main',
+          '--',
+        ],
+        options: {
+          cwd: '/work/tree',
+          timeout: 10_000,
+          maxBuffer: 1_048_576,
+          encoding: 'utf8',
+          env: { PATH: '/bin', GIT_NO_REPLACE_OBJECTS: '1' },
+        },
+      },
+    ])
+  })
+
+  it('hands git a minimal environment: only the absolute entries of PATH, none of the git variables it inherits', async () => {
+    const { exec, calls } = recording({ error: null, stdout: '' })
+    const env = {
+      PATH: ['', '.', 'relative/bin', '/usr/bin', '/bin'].join(delimiter),
+      HOME: '/home/agent',
+      GIT_DIR: '/elsewhere/.git',
+      GIT_CONFIG_PARAMETERS: "'diff.external'='/tmp/x'",
+      GIT_NO_REPLACE_OBJECTS: '0',
+    }
+    await createGitRunner(exec, git, env)('/work/tree', 'origin/main')
+    expect(calls[0]?.options.env).toEqual({ PATH: ['/usr/bin', '/bin'].join(delimiter), GIT_NO_REPLACE_OBJECTS: '1' })
+  })
+
+  it('hands git an empty PATH when the daemon has none', async () => {
+    const { exec, calls } = recording({ error: null, stdout: '' })
+    await createGitRunner(exec, git, {})('/work/tree', 'origin/main')
+    expect(calls[0]?.options.env).toEqual({ PATH: '', GIT_NO_REPLACE_OBJECTS: '1' })
+  })
+
+  it('hands back the raw stdout untouched', async () => {
+    const { exec } = recording({ error: null, stdout: 'a b\0c\nd\0' })
+    expect(await createGitRunner(exec, git, {})('/work/tree', 'origin/main')).toEqual({ changes: 'a b\0c\nd\0' })
+  })
+
+  it('reports a missing git without running anything when none was resolved', async () => {
+    const { exec, calls } = recording({ error: null, stdout: '' })
+    expect(await createGitRunner(exec, null, {})('/work/tree', 'origin/main')).toEqual({ unavailable: 'git-missing' })
+    expect(calls).toEqual([])
+  })
+
+  it('reports a missing git when the spawn fails with ENOENT', async () => {
+    const { exec } = recording({ error: failure('ENOENT'), stdout: '' })
+    expect(await createGitRunner(exec, git, {})('/work/tree', 'origin/main')).toEqual({ unavailable: 'git-missing' })
+  })
+
+  it.each<[string, Outcome]>([
+    ['a non-zero exit', { error: failure(128), stdout: '' }],
+    ['a timeout', { error: failure(null, { killed: true, signal: 'SIGTERM' }), stdout: '' }],
+    ['an output over the buffer', { error: failure('ERR_CHILD_PROCESS_STDIO_MAXBUFFER'), stdout: 'x' }],
+  ])('reports a git failure on %s', async (_, outcome) => {
+    const { exec } = recording(outcome)
+    expect(await createGitRunner(exec, git, {})('/work/tree', 'origin/main')).toEqual({ unavailable: 'git-failed' })
+  })
+
+  it('reports a git failure when execFile throws', async () => {
+    const exploding: ExecFile = () => {
+      throw new Error('boom')
+    }
+    expect(await createGitRunner(exploding, git, {})('/work/tree', 'origin/main')).toEqual({ unavailable: 'git-failed' })
+  })
+})
+
+describe('gitChangesErrorOf', () => {
+  it.each([
+    ['git-missing', 'git is not installed'],
+    ['git-failed', 'cannot be read from git'],
+  ] as const)('gives one git-changes error for %s, naming no path', (unavailable, message) => {
+    expect(gitChangesErrorOf({ unavailable })).toEqual({ file: 'git-changes', location: null, field: null, message })
+  })
+})
+
+// A real repository: origin/main is a remote-tracking ref, the agent's branch merged it in, and the repository's own
+// config names programs git would run on a diff.
+describe('with git on disk', () => {
+  let root: string
+  let worktree: string
+
+  const run = (...args: string[]): string =>
+    execFileSync(
+      'git',
+      ['-c', 'user.name=Agent Flow', '-c', 'user.email=agent-flow@example.invalid', '-c', 'commit.gpgsign=false', ...args],
+      { cwd: worktree, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } },
+    ).trim()
+
+  const write = (path: string, text: string): void => {
+    mkdirSync(join(worktree, path, '..'), { recursive: true })
+    writeFileSync(join(worktree, path), text)
+  }
+
+  const commitAll = (message: string): string => {
+    run('add', '-A')
+    run('commit', '-q', '-m', message)
+    return run('rev-parse', 'HEAD')
+  }
+
+  const changes = () =>
+    createGitRunner(execFile, resolveOnPath(process.env, 'git'), process.env)(worktree, 'origin/main')
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'git-changes-')))
+    worktree = join(root, 'worktree')
+    mkdirSync(worktree)
+    run('init', '-q', '-b', 'work')
+    write('core/a.ts', '1')
+    write('daemon/main.ts', '1')
+    const base = commitAll('base')
+    run('branch', 'main')
+    run('switch', '-q', '-c', 'upstream')
+    write('daemon/main.ts', '2')
+    write('package.json', '{}')
+    run('update-ref', 'refs/remotes/origin/main', commitAll('upstream'))
+    run('switch', '-q', 'work')
+    run('merge', '-q', '--no-edit', 'origin/main')
+    expect(run('rev-parse', 'main')).toBe(base)
+  })
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it('lists the paths changed since the merge-base of HEAD and origin/main, NUL-terminated, never the merged ones', async () => {
+    write('core/a.ts', '2')
+    write('core/b c.ts', '1')
+    run('add', 'core/b c.ts')
+    expect(await changes()).toEqual({ changes: 'core/a.ts\0core/b c.ts\0' })
+  })
+
+  it('takes origin/main as the remote-tracking ref, never a local branch of that name', async () => {
+    run('branch', 'origin/main', 'main')
+    write('core/a.ts', '2')
+    expect(await changes()).toEqual({ changes: 'core/a.ts\0' })
+  })
+
+  it('runs neither the fsmonitor hook nor an external diff the repository configures', async () => {
+    const marker = join(root, 'ran')
+    const program = join(root, 'program')
+    writeFileSync(program, `#!/bin/sh\ntouch '${marker}'\n`)
+    chmodSync(program, 0o755)
+    run('config', 'core.fsmonitor', program)
+    run('config', 'diff.external', program)
+    write('core/a.ts', '2')
+    expect(await changes()).toEqual({ changes: 'core/a.ts\0' })
+    expect(existsSync(marker)).toBe(false)
+  })
+
+  it('reads no replace ref: a commit replaced by an empty tree changes nothing listed', async () => {
+    const emptyTree = run('hash-object', '-t', 'tree', '-w', '/dev/null')
+    const empty = run('commit-tree', emptyTree, '-m', 'empty')
+    run('replace', run('rev-parse', 'origin/main'), empty)
+    run('replace', run('rev-parse', 'main'), empty)
+    write('core/a.ts', '2')
+    expect(await changes()).toEqual({ changes: 'core/a.ts\0' })
+  })
+
+  it('reports a git failure when the target ref does not exist', async () => {
+    run('update-ref', '-d', 'refs/remotes/origin/main')
+    expect(await changes()).toEqual({ unavailable: 'git-failed' })
+  })
+})

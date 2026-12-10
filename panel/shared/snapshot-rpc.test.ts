@@ -84,6 +84,15 @@ describe('getSnapshotRpc', () => {
     expect(getSnapshotRpc.output.parse(refused)).toEqual(refused)
   })
 
+  // Q8: an issue-level drift item has no step; its role is empty.
+  it('accepts an issue-level queued item, whose step is null, and rejects a missing step', () => {
+    const issueLevel = { ...snapshot, queue: [{ ...snapshot.queue[1], step: null, role: '' }] }
+    expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot: issueLevel })).toEqual({ kind: 'snapshot', snapshot: issueLevel })
+    const { step: _, ...withoutStep } = snapshot.queue[1] as Snapshot['queue'][number]
+    const bad = { ...snapshot, queue: [withoutStep] }
+    expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: bad }).success).toBe(false)
+  })
+
   it.each([
     ['a missing origin', undefined],
     ['an unknown origin', 'agent'],
@@ -97,6 +106,14 @@ describe('getSnapshotRpc', () => {
     expect(parsed).toMatchObject({ snapshot: { steps: [{ decisions: snapshot.steps[0]?.decisions }] } })
     const bad = { ...snapshot, steps: [{ ...snapshot.steps[0], decisions: [{ title: 't', why: 'w', rejected: [], role: 'r', confidence: 'sure' }] }] }
     expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: bad }).success).toBe(false)
+  })
+
+  it.each(['high', 'medium', 'low'])('keeps a decision of confidence %s', (confidence) => {
+    const decision = { title: 't', why: 'w', rejected: [], role: 'r', confidence }
+    const withConfidence = { ...snapshot, steps: [{ ...snapshot.steps[0], decisions: [decision] }] }
+    expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot: withConfidence })).toMatchObject({
+      snapshot: { steps: [{ decisions: [decision] }] },
+    })
   })
 
   it('keeps the omitted decisions count of a step and rejects a step without it', () => {

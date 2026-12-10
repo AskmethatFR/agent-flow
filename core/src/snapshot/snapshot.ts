@@ -10,6 +10,8 @@ import { requestsContract } from '../contracts/requests'
 import { responseIdsOf, responsesContract } from '../contracts/responses'
 import { verifiedFactsContract } from '../contracts/verified-facts'
 import { DRIFT_ID_PREFIX, driftOf } from '../drift/drift'
+import { outOfScopeChangesOf } from '../drift/out-of-scope'
+import { scopeRecordOf } from '../drift/scope-record'
 import { standardTitlesOf } from '../drift/standard-steps'
 import { readPlanFile, unavailableError, unavailableErrors } from './agent-flow-file'
 import type { AgentFlowFile, FileUnavailable } from './agent-flow-file'
@@ -58,6 +60,10 @@ export type SnapshotFiles = {
   readonly standardSteps?: AgentFlowFile
   // The daemon's record of the drift answers sent from the panel, outside the worktree (drift-approval.md).
   readonly answerRecord?: AgentFlowFile
+  // The writer runs the host recorded (scope-runs.md), and the -z output of the git diff the daemon ran from the
+  // merge-base of HEAD and the recorded target ref; without both, no path is listed out of scope.
+  readonly scopeRuns?: AgentFlowFile
+  readonly gitChanges?: string
 }
 
 export type FactEntries = {
@@ -602,7 +608,9 @@ export const buildSnapshot = (
   const current = currentStepOf(plan.steps)
   // Drift items follow the requests, as an undated request does, inside the same cap of 50.
   const standard = standardTitlesOf(files.standardSteps ?? missingFile)
-  const drift = driftOf(plan.steps, standard.titles, files.answerRecord)
+  const { record, errors: scopeErrors } = scopeRecordOf(files.scopeRuns ?? missingFile)
+  const outOfScope = outOfScopeChangesOf(record, files.gitChanges)
+  const drift = driftOf(plan.steps, standard.titles, files.answerRecord, outOfScope.candidates)
   const shownDrift = drift.items.slice(0, MAX_QUEUED_REQUESTS - queue.length)
   return {
     issue: plan.issue,
@@ -618,6 +626,8 @@ export const buildSnapshot = (
     requestsUnreadable,
     errors: [
       ...standard.errors,
+      ...scopeErrors,
+      ...outOfScope.errors,
       ...drift.errors,
       ...errors,
       ...testReports.errors,

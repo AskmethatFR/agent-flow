@@ -2297,6 +2297,51 @@ describe('buildSnapshot with drift items', () => {
   })
 })
 
+// out-of-scope S1, S2, S15, S16: the scope of the host's run record against the paths git lists.
+describe('buildSnapshot with the changes git lists', () => {
+  const scopeRuns = (...paths: string[]): string =>
+    `${JSON.stringify({
+      at: '2026-12-10T10:00:00.000Z',
+      invoker: 'pm',
+      base: 'a'.repeat(40),
+      target: 'origin/main',
+      scope: JSON.stringify({ issue: '#225', paths }),
+    })}\n`
+  const plan = planText(step({ id: 's3', origin: 'proposed' }))
+  const outOfScopeIds = (snapshot: Snapshot): string[] =>
+    snapshot.queue.filter(({ type }) => type === 'out_of_scope').map(({ text }) => text)
+
+  it('lists each changed path outside the recorded scope after the added_step items, issue-level', () => {
+    const snapshot = buildSnapshot(
+      { plan, scopeRuns: scopeRuns('core/src/drift/**'), gitChanges: 'core/src/drift/loop.ts\0daemon/src/main.ts\0' },
+      now,
+    )
+    expect(snapshot.queue.map(({ type, step, text }) => [type, step, text])).toStrictEqual([
+      ['added_step', 's3', 'Design'],
+      ['out_of_scope', null, 'daemon/src/main.ts'],
+    ])
+    expect(snapshot.queue[1]?.id).toBe(`drift:out_of_scope:${digestOf('daemon/src/main.ts')}`)
+    expect(snapshot.errors).toStrictEqual([])
+  })
+
+  it('lists nothing out of scope without a recorded scope, or without the changes git lists', () => {
+    expect(outOfScopeIds(buildSnapshot({ plan, gitChanges: 'daemon/src/main.ts\0' }, now))).toStrictEqual([])
+    expect(outOfScopeIds(buildSnapshot({ plan, scopeRuns: scopeRuns('core/**') }, now))).toStrictEqual([])
+  })
+
+  it('lists nothing out of scope and gives the record error when the record cannot be trusted', () => {
+    const snapshot = buildSnapshot({ plan, scopeRuns: 'not json\n', gitChanges: 'daemon/src/main.ts\0' }, now)
+    expect(outOfScopeIds(snapshot)).toStrictEqual([])
+    expect(snapshot.errors).toStrictEqual([{ file: 'scope-runs', location: 1, field: null, message: 'is not valid JSON' }])
+  })
+
+  it('gives the error of a git output past the file cap', () => {
+    const gitChanges = Array.from({ length: 1001 }, (_, index) => `core/${index}\0`).join('')
+    const snapshot = buildSnapshot({ plan, scopeRuns: scopeRuns('core/**'), gitChanges }, now)
+    expect(snapshot.errors.map(({ file }) => file)).toStrictEqual(['git-changes'])
+  })
+})
+
 describe('buildSnapshot with the standard step titles', () => {
   const plan = planText(
     step({ status: 'in_progress' }),
@@ -2304,7 +2349,7 @@ describe('buildSnapshot with the standard step titles', () => {
     step({ id: '9', title: 'Refactor the logger', origin: 'proposed' }),
   )
 
-  const listedSteps = (snapshot: Snapshot): string[] => snapshot.queue.map((item) => item.step)
+  const listedSteps = (snapshot: Snapshot): (string | null)[] => snapshot.queue.map((item) => item.step)
 
   it('lists no proposed step whose title the standard steps file holds, and gives no error', () => {
     const snapshot = buildSnapshot({ plan, standardSteps: JSON.stringify({ titles: ['Documentation capture'] }) }, now)

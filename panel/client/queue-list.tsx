@@ -32,7 +32,7 @@ export const QueueList = ({ queue, omittedRequests, requestsUnreadable, answers,
       <View key={id}>
         <Text style={{ color: textColor }}>{`${ORIGIN_LABELS[origin]}: ${toDisplayText(text)}`}</Text>
         <Text style={{ color: textColor }}>{`Type: ${toDisplayText(type)}`}</Text>
-        <Text style={{ color: textColor }}>{`Step: ${toDisplayText(step)}`}</Text>
+        <Text style={{ color: textColor }}>{`Step: ${step === null ? 'Issue-level' : toDisplayText(step)}`}</Text>
         {waitingTime === null ? null : <Text style={{ color: textColor }}>{toDisplayText(waitingTime.label)}</Text>}
         {blocking === true ? <Text style={{ color: accentColor }}>Blocking</Text> : null}
         <AnswerForm
@@ -45,7 +45,7 @@ export const QueueList = ({ queue, omittedRequests, requestsUnreadable, answers,
         />
       </View>
     ))}
-    {answers.last === null || queue.some(({ id }) => id === answers.last?.requestId) ? null : (
+    {answers.last === null || queue.map(({ id }) => id).includes(answers.last.requestId) ? null : (
       <>
         <Text style={{ color: textColor }}>{`Last answer to: ${toDisplayText(answers.last.requestText)}`}</Text>
         <Text style={{ color: textColor }}>{replyText(answers.last.reply)}</Text>

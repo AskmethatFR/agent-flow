@@ -164,6 +164,49 @@ describe('driftOf', () => {
     })
   })
 
+  // An issue-level candidate (out-of-scope.ts): no step, so no step id and no role (Q8).
+  const outOfScope = (path: string) => ({ kind: 'out_of_scope', subject: path, location: null, step: null, text: path })
+
+  it('lists each issue-level candidate after the added_step items, with no step and no role', () => {
+    expect(driftOf([step('s3', 'proposed')], new Set(), undefined, [outOfScope('daemon/src/main.ts')])).toEqual({
+      items: [
+        addedStep('s3'),
+        {
+          id: `drift:out_of_scope:${digestOf('daemon/src/main.ts')}`,
+          step: null,
+          role: '',
+          type: 'out_of_scope',
+          text: 'daemon/src/main.ts',
+          options: ['Approve', 'Reject'],
+          blocking: false,
+          waitingTime: null,
+          origin: 'detected',
+        },
+      ],
+      errors: [],
+    })
+  })
+
+  it('lists no issue-level item whose subject is past the cap, and gives one git-changes error naming no path', () => {
+    const { items, errors } = driftOf([], new Set(), undefined, [outOfScope('a'.repeat(1025)), outOfScope('b.ts')])
+    expect(items.map((item) => item.text)).toEqual(['b.ts'])
+    expect(errors).toEqual([
+      {
+        file: 'git-changes',
+        location: null,
+        field: 'id',
+        message: `exceeds ${MAX_SUBJECT_BYTES} bytes, so its drift item cannot be listed`,
+      },
+    ])
+  })
+
+  it(`keeps at most ${MAX_ERRORS} git-changes errors and one notice`, () => {
+    const candidates = Array.from({ length: MAX_ERRORS + 2 }, (_, index) => outOfScope(`${index}`.padEnd(1025, 'a')))
+    const { errors } = driftOf([], new Set(), undefined, candidates)
+    expect(errors).toHaveLength(MAX_ERRORS + 1)
+    expect(errors[MAX_ERRORS]).toMatchObject({ file: 'git-changes', message: `too many errors, only the first ${MAX_ERRORS} are shown` })
+  })
+
   it(`keeps at most ${MAX_ERRORS} errors and one notice`, () => {
     const steps = Array.from({ length: MAX_ERRORS + 2 }, (_, index) => step(`${index}`.padEnd(1025, 'a'), 'proposed'))
     const { errors } = driftOf(steps)

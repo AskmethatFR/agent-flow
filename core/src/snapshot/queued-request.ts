@@ -3,7 +3,8 @@ import type { TimeSpent } from './time-spent'
 // A leaf module: drift.ts and snapshot.ts both use this type, and snapshot.ts imports drift.ts.
 export type QueuedRequest = {
   readonly id: string
-  readonly step: string
+  // null for an issue-level item, shown as "Issue-level" (Q8).
+  readonly step: string | null
   readonly role: string
   readonly type: string
   readonly text: string
