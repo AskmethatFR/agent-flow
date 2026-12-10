@@ -129,6 +129,18 @@ describe('writeScope', () => {
     expect(readdirSync(join(worktree, '.agent-flow'))).toEqual([])
   })
 
+  it.each<[string, string, string]>([
+    ['no Touches section', '## Goal\n- `a.ts`\n', 'has no Touches section'],
+    ['a Touches bullet that is not a backticked path', '## Touches\n- `a.ts`\n- plugin manifest\n', 'has a Touches entry that is not a backticked path'],
+  ])('refuses an issue with %s, keeps the scope.json of an earlier run and names no issue text', (_case, body, message) => {
+    bindIssue(root, worktree, '42')
+    writeFileSync(scopePath, '{"issue":"#42","paths":["old.ts"]}')
+
+    expect(writerWith(() => ghReplyOf(body))(root, worktree)).toEqual(refused('issue', message))
+    expect(readFileSync(scopePath, 'utf8')).toBe('{"issue":"#42","paths":["old.ts"]}')
+    expect(readdirSync(join(worktree, '.agent-flow'))).toEqual(['scope.json'])
+  })
+
   it('refuses a worktree whose .agent-flow is missing', () => {
     rmSync(join(worktree, '.agent-flow'), { recursive: true })
 
