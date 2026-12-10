@@ -113,6 +113,41 @@ Feature: The human answers a request from the panel and the answer reaches the a
       | only spaces                              |
       | 65537 characters                         |
 
+  @scenario:S11
+  Scenario Outline: A refused answer shows its reason as a fixed message
+    Given a plan with step "s4" in progress
+    And a pending request "r-1" on "s4" with text "Which database?" and no options
+    And the daemon refuses the answer with "<reason>"
+    And I have opened the panel
+    When I send the answer "Use Postgres" to "r-1"
+    Then the panel shows "<message>" under "r-1"
+
+    Examples:
+      | reason           | message                                                        |
+      | invalid-answer   | The answer must be one line of text, at most 65536 characters. |
+      | unknown-worktree | Agent Flow cannot read this workspace.                         |
+      | cannot-write     | The answer could not be saved. Try again later.                |
+
+  @scenario:S12
+  Scenario: A refused answer stays in its field and is not reported as sent
+    Given a plan with step "s4" in progress
+    And a pending request "r-1" on "s4" with text "Which database?" and no options
+    And the daemon refuses the answer with "invalid-answer"
+    And I have opened the panel
+    When I send the answer "Use Postgres" to "r-1"
+    Then the answer field of "r-1" still shows "Use Postgres"
+    And the panel does not show "Answer sent."
+
+  @scenario:S13
+  Scenario: An unreachable daemon shows a retry message and keeps the answer
+    Given a plan with step "s4" in progress
+    And a pending request "r-1" on "s4" with text "Which database?" and no options
+    And the daemon does not answer the panel
+    And I have opened the panel
+    When I send the answer "Use Postgres" to "r-1"
+    Then the panel shows "The Agent Flow server did not answer. Try again." under "r-1"
+    And the answer field of "r-1" still shows "Use Postgres"
+
   @scenario:S14
   Scenario: An answer to an already answered request is refused, nothing is written and no wake is sent
     Given a worktree whose responses.jsonl already has 2 lines, one of them the answer to "dev-a-1"

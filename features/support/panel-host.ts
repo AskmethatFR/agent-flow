@@ -24,6 +24,7 @@ export type PanelWorld = {
   // What the daemon received from the panel's answer calls, and what it replies (answered and delivered by default).
   answers?: unknown[]
   answerReply?: unknown
+  answerUnreachable?: boolean
 }
 
 const workspaceId = 'w1'
@@ -90,6 +91,7 @@ export const writeResponses = (world: PanelWorld, lines: readonly Record<string,
 // The daemon double behind the panel's answer calls: it records each call and gives the scenario's reply.
 const answerDaemon = (world: PanelWorld): Handler => async (input) => {
   world.answers = [...(world.answers ?? []), input]
+  if (world.answerUnreachable) throw new Error('the daemon did not answer')
   return world.answerReply ?? { kind: 'answered', delivered: true }
 }
 

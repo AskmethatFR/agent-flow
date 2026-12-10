@@ -14,11 +14,23 @@ type AnswerFormProps = {
   accentColor: string
 }
 
+type Refusal = Extract<AnswerReply, { kind: 'refused' }>['reason']
+
+// One fixed message per refusal reason; a reason with no entry shows nothing yet (already-answered is #196's).
+const REFUSALS: Partial<Record<Refusal, string>> = {
+  'invalid-answer': 'The answer must be one line of text, at most 65536 characters.',
+  'unknown-worktree': 'Agent Flow cannot read this workspace.',
+  'cannot-write': 'The answer could not be saved. Try again later.',
+}
+
+const UNREACHABLE = 'The Agent Flow server did not answer. Try again.'
+
 // The answer is sent exactly as typed or as offered: the daemon owns every rule on it.
 // A tap on an option only fills the one answer field, so a typed answer replaces it and Send sends what the field holds.
+// A refused or unreachable send leaves the field as it is.
 export const AnswerForm = ({ requestId, options, send, textColor, accentColor }: AnswerFormProps) => {
   const [answer, setAnswer] = useState('')
-  const [reply, setReply] = useState<AnswerReply | null>(null)
+  const [reply, setReply] = useState<AnswerReply | { readonly kind: 'unreachable' } | null>(null)
   return (
     <View>
       {options.map((option, index) => (
@@ -34,10 +46,19 @@ export const AnswerForm = ({ requestId, options, send, textColor, accentColor }:
         onChangeText={setAnswer}
         style={{ color: textColor }}
       />
-      <Pressable testID={`send-${requestId}`} onPress={() => void send(requestId, answer).then(setReply)}>
+      <Pressable
+        testID={`send-${requestId}`}
+        onPress={() => {
+          // The last message goes while this send waits for its reply.
+          setReply(null)
+          void send(requestId, answer).then(setReply, () => setReply({ kind: 'unreachable' }))
+        }}
+      >
         <Text style={{ color: accentColor }}>Send</Text>
       </Pressable>
       {/* `delivered` says the daemon handed a wake to the host, not that the agent read the answer. */}
+      {reply?.kind === 'unreachable' ? <Text style={{ color: textColor }}>{UNREACHABLE}</Text> : null}
+      {reply?.kind === 'refused' && REFUSALS[reply.reason] ? <Text style={{ color: textColor }}>{REFUSALS[reply.reason]}</Text> : null}
       {reply?.kind === 'answered' ? (
         <Text style={{ color: textColor }}>{reply.delivered ? 'Answer sent.' : 'Answer saved. The agent was not woken.'}</Text>
       ) : null}

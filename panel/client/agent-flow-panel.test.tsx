@@ -1137,6 +1137,23 @@ describe('AgentFlowPanel answer form', () => {
     await panel.unmount()
   })
 
+  it('removes the last message while the next send waits for its reply', async () => {
+    let answerCalls = 0
+    const invoke = async (method: string) => {
+      if (method === 'get-snapshot') return snapshotReply({ steps: [], queue })
+      answerCalls += 1
+      return answerCalls === 1 ? { kind: 'refused', reason: 'cannot-write' } : new Promise<never>(() => {})
+    }
+    const panel = await renderPanel(invoke)
+    await sendAnswer(panel, 'r-1', 'Use Postgres')
+    expect(panel.texts()).toContain('The answer could not be saved. Try again later.')
+
+    await panel.pressId('send-r-1')
+
+    expect(panel.texts()).not.toContain('The answer could not be saved. Try again later.')
+    await panel.unmount()
+  })
+
   describe('with options', () => {
     const withOptions = { ...queued('r-1', 'Which database?'), options: ['Option A', 'Option B'] }
     const answers = (calls: { method: string; input: unknown }[]) =>

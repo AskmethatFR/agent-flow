@@ -29,6 +29,14 @@ Given('the daemon replies answered and not delivered', function (this: QueueWorl
   this.answerReply = { kind: 'answered', delivered: false }
 })
 
+Given('the daemon refuses the answer with {string}', function (this: QueueWorld, reason: string): void {
+  this.answerReply = { kind: 'refused', reason }
+})
+
+Given('the daemon does not answer the panel', function (this: QueueWorld): void {
+  this.answerUnreachable = true
+})
+
 When('I send the answer {string} to {string}', async function (this: QueueWorld, answer: string, id: string): Promise<void> {
   await this.panel.changeText(`answer-${id}`, answer)
   await this.panel.pressId(`send-${id}`)
