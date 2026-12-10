@@ -39,6 +39,39 @@ describe('driftOf', () => {
     expect(driftOf(steps)).toEqual({ items: [addedStep('s3', 'Refactor the logger'), addedStep('s4')], errors: [] })
   })
 
+  // The step lifecycle's rework of a done step: "<id>.rework-<n>", "<title> (rework <n>)", same role.
+  const parentOf = (status: PlanStep['status']): PlanStep => ({ ...step('s1', 'planned', 'Add the parser'), status })
+
+  // The lifecycle numbers a rework with at most 9 digits (step-lifecycle.ts reworkPattern).
+  it.each([1, 10, 999_999_999])('lists no rework step, here rework %i of a done step of the plan', (number) => {
+    const steps = [parentOf('done'), step(`s1.rework-${number}`, 'proposed', `Add the parser (rework ${number})`)]
+    expect(driftOf(steps)).toEqual({ items: [], errors: [] })
+  })
+
+  it.each([
+    ['no step of the plan is its parent', 's9.rework-1', 'Add the parser (rework 1)', 'dev-a', 'done'],
+    ['its role differs from its parent', 's1.rework-1', 'Add the parser (rework 1)', 'architect', 'done'],
+    ['its title names another rework', 's1.rework-1', 'Add the parser (rework 2)', 'dev-a', 'done'],
+    ['its number is 0', 's1.rework-0', 'Add the parser (rework 0)', 'dev-a', 'done'],
+    ['its number starts with 0', 's1.rework-01', 'Add the parser (rework 01)', 'dev-a', 'done'],
+    ['its number has 10 digits', 's1.rework-1000000000', 'Add the parser (rework 1000000000)', 'dev-a', 'done'],
+    ['its id goes on after the number', 's1.rework-1x', 'Add the parser (rework 1)', 'dev-a', 'done'],
+    ['its id has no dot before rework', 's1-rework-1', 'Add the parser (rework 1)', 'dev-a', 'done'],
+    ['its parent is todo', 's1.rework-1', 'Add the parser (rework 1)', 'dev-a', 'todo'],
+    ['its parent is in progress', 's1.rework-1', 'Add the parser (rework 1)', 'dev-a', 'in_progress'],
+  ] as const)('lists a proposed step that only looks like a rework: %s', (_, id, title, role, parentStatus) => {
+    const steps = [parentOf(parentStatus), { ...step(id, 'proposed', title), role }]
+    expect(driftOf(steps).items.map((item) => item.step)).toEqual([id])
+  })
+
+  it("lists no proposed step whose title is one of the host's standard step titles, matched exactly", () => {
+    const steps = [step('8', 'proposed', 'Documentation capture'), step('9', 'proposed', 'documentation capture')]
+    expect(driftOf(steps, new Set(['Documentation capture']))).toEqual({
+      items: [addedStep('9', 'documentation capture')],
+      errors: [],
+    })
+  })
+
   it('lists nothing for a plan with no proposed step', () => {
     expect(driftOf([step('s1', 'planned')])).toEqual({ items: [], errors: [] })
   })

@@ -55,6 +55,8 @@ export type SnapshotFiles = {
   readonly unattachedEntries?: readonly string[]
   readonly requests?: AgentFlowFile
   readonly responses?: AgentFlowFile
+  // The operator's standard-steps.json, outside every worktree (drift-items.md, R-C).
+  readonly standardSteps?: AgentFlowFile
 }
 
 export type FactEntries = {
@@ -589,6 +591,42 @@ const readCi = (text: string | undefined): ReadCi => {
     : { ci: null, errors: [{ file: ciStatusFile, location: null, field: null, message: result.message }] }
 }
 
+const standardStepsFile = 'standard-steps.json'
+
+type StandardTitles = {
+  readonly titles: ReadonlySet<string>
+  readonly errors: readonly ContractError[]
+}
+
+// Text that is not JSON, and JSON null, throw: no titles.
+const titlesIn = (text: string): unknown => {
+  try {
+    return (JSON.parse(text) as { readonly titles?: unknown }).titles
+  } catch {}
+}
+
+const isTitleList = (titles: unknown): titles is readonly string[] =>
+  Array.isArray(titles) && titles.every((title) => typeof title === 'string')
+
+const invalidStandardSteps: StandardTitles = {
+  titles: new Set(),
+  errors: [
+    {
+      file: standardStepsFile,
+      location: null,
+      field: null,
+      message: 'must be a JSON object whose titles are an array of strings',
+    },
+  ],
+}
+
+// No titles means every proposed step is listed: a false positive, never a hidden step.
+const standardTitlesOf = (file: AgentFlowFile): StandardTitles => {
+  if (typeof file !== 'string') return { titles: new Set(), errors: unavailableErrors(standardStepsFile, file) }
+  const titles = titlesIn(file)
+  return isTitleList(titles) ? { titles: new Set(titles), errors: [] } : invalidStandardSteps
+}
+
 export const buildSnapshot = (
   files: SnapshotFiles,
   now: Date,
@@ -630,7 +668,8 @@ export const buildSnapshot = (
   const ranSteps = new Set([...testReports.ranSteps, ...mutationReports.ranSteps, ...factLines.ranSteps])
   const current = currentStepOf(plan.steps)
   // Drift items follow the requests, as an undated request does, inside the same cap of 50.
-  const drift = driftOf(plan.steps)
+  const standard = standardTitlesOf(files.standardSteps ?? missingFile)
+  const drift = driftOf(plan.steps, standard.titles)
   const shownDrift = drift.items.slice(0, MAX_QUEUED_REQUESTS - queue.length)
   return {
     issue: plan.issue,
@@ -645,6 +684,7 @@ export const buildSnapshot = (
     omittedRequests: omittedRequests + drift.items.length - shownDrift.length,
     requestsUnreadable,
     errors: [
+      ...standard.errors,
       ...drift.errors,
       ...errors,
       ...testReports.errors,

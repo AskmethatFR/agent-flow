@@ -1,23 +1,44 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Given, Then, When } from '@cucumber/cucumber'
+import { After, Before, Given, Then, When } from '@cucumber/cucumber'
+import { startStep } from '@agent-flow/core/lifecycle'
 import { openPanel, stepOf, writePlan } from '../support/panel-host.ts'
 import type { PanelWorld } from '../support/panel-host.ts'
 
 type DriftWorld = PanelWorld & {
+  issue: string
   steps: Record<string, unknown>[]
   requestsBefore: string | null
   // The row of the listed item's "Step: <id>" line in the To decide section.
   itemStepRow?: number
+  // The XDG config home this scenario created, and the value it replaced.
+  configHome: string
+  configHomeBefore: string | undefined
 }
 
 const issue = '#216'
 
 const planWith = (world: DriftWorld, steps: Record<string, unknown>[]): void => {
+  world.issue = issue
   world.steps = steps
   writePlan(world, { issue, title: 'Proposed step drift', steps })
 }
+
+// The daemon reads the operator's standard step titles under XDG_CONFIG_HOME: each scenario of this
+// feature points it at an empty folder of its own, so the developer's own config never leaks in.
+Before({ tags: '@feature:proposed-step-drift' }, function (this: DriftWorld) {
+  this.configHome = realpathSync(mkdtempSync(join(tmpdir(), 'standard-steps-')))
+  this.configHomeBefore = process.env.XDG_CONFIG_HOME
+  process.env.XDG_CONFIG_HOME = this.configHome
+})
+
+After({ tags: '@feature:proposed-step-drift' }, function (this: DriftWorld) {
+  if (this.configHomeBefore === undefined) delete process.env.XDG_CONFIG_HOME
+  else process.env.XDG_CONFIG_HOME = this.configHomeBefore
+  rmSync(this.configHome, { recursive: true, force: true })
+})
 
 const requestsOf = (world: DriftWorld): string | null => {
   const file = join(world.root, '.agent-flow', 'requests.jsonl')
@@ -27,7 +48,7 @@ const requestsOf = (world: DriftWorld): string | null => {
 // The rows of the "To decide" section: between its heading and the issue line of the plan below it.
 const queueRows = (world: DriftWorld): string[] => {
   const start = world.texts.indexOf('To decide')
-  const end = world.texts.indexOf(issue)
+  const end = world.texts.indexOf(world.issue)
   assert.ok(start >= 0 && end > start, `no To decide section above the plan in ${JSON.stringify(world.texts)}`)
   return world.texts.slice(start + 1, end)
 }
@@ -92,3 +113,52 @@ Then('the To decide queue lists no added_step item', function (this: DriftWorld)
   assert.ok(!rows.includes('Type: added_step'), JSON.stringify(rows))
   assert.deepEqual(rows, ['Nothing to decide.'])
 })
+
+Given('a plan with step {string} titled {string} done', function (this: DriftWorld, id: string, title: string) {
+  planWith(this, [stepOf(id, title, 'done', '2026-12-10T09:00:00Z', '2026-12-10T09:30:00Z')])
+})
+
+// The step lifecycle itself restarts the done step, so the rework step is the one the plan writer records.
+Given(
+  'the step {string} is restarted and becomes the rework step {string} titled {string}',
+  function (this: DriftWorld, id: string, reworkId: string, title: string) {
+    const result = startStep(JSON.stringify({ issue, title: 'Proposed step drift', steps: this.steps }), id, '2026-12-10T10:00:00Z')
+    assert.ok(result.accepted, JSON.stringify(result))
+    const { steps } = JSON.parse(result.plan) as { steps: Record<string, unknown>[] }
+    assert.deepEqual(steps.at(-1), { ...steps.at(-1), id: reworkId, title, origin: 'proposed' })
+    planWith(this, steps)
+  },
+)
+
+// The plan rail shows each step as "<title> (<status>)".
+Then('the plan lists {string} and {string}', function (this: DriftWorld, first: string, second: string) {
+  for (const id of [first, second]) {
+    const step = this.steps.find((candidate) => candidate.id === id)
+    assert.ok(step !== undefined, id)
+    assert.ok(this.texts.includes(`${String(step.title)} (${String(step.status)})`), JSON.stringify(this.texts))
+  }
+})
+
+Given('the plan of the recorded rerun, {}', function (this: DriftWorld, path: string) {
+  const plan = JSON.parse(readFileSync(path, 'utf8')) as { issue: string; steps: Record<string, unknown>[] }
+  this.issue = plan.issue
+  this.steps = plan.steps
+  writePlan(this, plan)
+})
+
+Given(
+  'its steps {string} and {string} have the origin {string}',
+  function (this: DriftWorld, first: string, second: string, origin: string) {
+    for (const title of [first, second]) {
+      assert.equal(this.steps.find((step) => step.title === title)?.origin, origin, title)
+    }
+  },
+)
+
+Given(
+  "the host's list of standard step titles holds {string} and {string}",
+  function (this: DriftWorld, first: string, second: string) {
+    mkdirSync(join(this.configHome, 'agent-flow'))
+    writeFileSync(join(this.configHome, 'agent-flow', 'standard-steps.json'), JSON.stringify({ titles: [first, second] }))
+  },
+)

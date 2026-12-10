@@ -31,10 +31,10 @@ const refusalOf = (subject: string): string | null => {
 }
 
 // Drift items are computed on every snapshot build and never written (drift-detection.md section 1, Q4).
-export const driftOf = (steps: readonly PlanStep[]): Drift => {
+export const driftOf = (steps: readonly PlanStep[], standardTitles: ReadonlySet<string> = new Set()): Drift => {
   const items: QueuedRequest[] = []
   const refused: ContractError[] = []
-  for (const { kind, subject, location, step } of proposedStepsOf(steps)) {
+  for (const { kind, subject, location, step } of proposedStepsOf(steps, standardTitles)) {
     const refusal = refusalOf(subject)
     if (refusal !== null) {
       refused.push({ file: planFile, location, field: 'id', message: refusal })

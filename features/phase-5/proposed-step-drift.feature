@@ -19,7 +19,7 @@ Feature: A step the agent adds after the plan started is listed to decide
     When the panel polls the snapshot
     Then the To decide queue lists no added_step item
 
-  @scenario:S3 @wip
+  @scenario:S3
   Scenario: A rework of a done step is not listed
     Given a plan with step "s1" titled "Add the parser" done
     And the step "s1" is restarted and becomes the rework step "s1.rework-1" titled "Add the parser (rework 1)"
@@ -34,7 +34,7 @@ Feature: A step the agent adds after the plan started is listed to decide
     Then the plan rail shows "s3" with the mark "Proposed"
     And the plan rail shows "s1" with no mark
 
-  @scenario:S5 @wip
+  @scenario:S5
   Scenario: The standard process steps of the recorded run are planned
     Given the plan of the recorded rerun, docs/technical/capture/evidence/real-issue-run/claude-code-rerun/plan.json
     And its steps "Documentation capture" and "Functional documentation capture" have the origin "proposed"

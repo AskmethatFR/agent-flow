@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import type * as NodeFs from 'node:fs'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute, join, sep } from 'node:path'
 import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
 import type { AgentFlowFile } from '@agent-flow/core/snapshot'
 import { realPathOf } from './worktree-root'
@@ -31,7 +31,13 @@ const descriptorMoved = (io: ReadIo, fd: number, path: string): boolean => {
   }
 }
 
-type FileName = 'plan.json' | 'decisions.jsonl' | 'verified-facts.jsonl' | 'requests.jsonl' | 'responses.jsonl'
+type FileName =
+  | 'plan.json'
+  | 'decisions.jsonl'
+  | 'verified-facts.jsonl'
+  | 'requests.jsonl'
+  | 'responses.jsonl'
+  | 'standard-steps.json'
 
 const readLimits: Record<FileName, number> = {
   'plan.json': 4 * MAX_TEXT_LENGTH,
@@ -39,6 +45,7 @@ const readLimits: Record<FileName, number> = {
   'verified-facts.jsonl': MAX_TEXT_LENGTH,
   'requests.jsonl': MAX_TEXT_LENGTH,
   'responses.jsonl': MAX_TEXT_LENGTH,
+  'standard-steps.json': MAX_TEXT_LENGTH,
 }
 const openFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
 
@@ -93,6 +100,29 @@ const readConfinedFile = (io: ReadIo, directory: string, name: FileName): AgentF
 
 export const readAgentFlowFile = (io: ReadIo, realWorktree: string, name: FileName): AgentFlowFile =>
   readConfinedFile(io, join(realWorktree, '.agent-flow'), name)
+
+// The XDG Base Directory spec: a relative XDG_CONFIG_HOME is invalid and is ignored.
+const configHomeOf = (env: Readonly<Record<string, string | undefined>>, home: string): string => {
+  const configHome = env.XDG_CONFIG_HOME
+  return configHome !== undefined && isAbsolute(configHome) ? configHome : join(home, '.config')
+}
+
+export const readStandardSteps = (
+  io: ReadIo,
+  env: Readonly<Record<string, string | undefined>>,
+  home: string,
+  realWorktree: string,
+): AgentFlowFile => {
+  const configHome = configHomeOf(env, home)
+  if (!isAbsolute(configHome)) return { unavailable: 'unreadable' }
+  const realConfigHome = realPathOf(io, configHome)
+  if (realConfigHome === null) return { unavailable: 'missing' }
+  // Real paths both: readConfinedFile refuses a link at agent-flow/, so this is the folder it reads.
+  const folder = join(realConfigHome, 'agent-flow')
+  // An agent writes anywhere in its worktree: a config folder there is not the operator's.
+  if (`${folder}${sep}`.startsWith(`${realWorktree}${sep}`)) return { unavailable: 'unreadable' }
+  return readConfinedFile(io, folder, 'standard-steps.json')
+}
 
 // The record the capture hook keeps of the lines it wrote, in the host state folder it derives the
 // same way (capture/shared/src/shared/host-state.ts, verified-facts.md S17), not imported from it.

@@ -2278,3 +2278,55 @@ describe('buildSnapshot with drift items', () => {
     ])
   })
 })
+
+describe('buildSnapshot with the standard step titles', () => {
+  const plan = planText(
+    step({ status: 'in_progress' }),
+    step({ id: '8', title: 'Documentation capture', origin: 'proposed' }),
+    step({ id: '9', title: 'Refactor the logger', origin: 'proposed' }),
+  )
+
+  const listedSteps = (snapshot: Snapshot): string[] => snapshot.queue.map((item) => item.step)
+
+  it('lists no proposed step whose title the standard steps file holds, and gives no error', () => {
+    const snapshot = buildSnapshot({ plan, standardSteps: JSON.stringify({ titles: ['Documentation capture'] }) }, now)
+    expect(listedSteps(snapshot)).toStrictEqual(['9'])
+    expect(snapshot.errors).toStrictEqual([])
+  })
+
+  it.each([
+    ['no standard steps file is given', {}, []],
+    ['the file is missing', { standardSteps: { unavailable: 'missing' } }, []],
+    [
+      'the file cannot be read',
+      { standardSteps: { unavailable: 'unreadable' } },
+      [{ file: 'standard-steps.json', location: null, field: null, message: 'cannot be read' }],
+    ],
+    [
+      'the file is too large',
+      { standardSteps: { unavailable: 'too-large' } },
+      [{ file: 'standard-steps.json', location: null, field: null, message: 'exceeds 1048576 characters' }],
+    ],
+  ] as const)('lists every proposed step when %s, with its errors', (_, files, errors) => {
+    const snapshot = buildSnapshot({ plan, ...files }, now)
+    expect(listedSteps(snapshot)).toStrictEqual(['8', '9'])
+    expect(snapshot.errors).toStrictEqual(errors)
+  })
+
+  // The file is the operator's, but nothing stops another process writing it: its shape is checked.
+  it.each([
+    ['no titles', '{}'],
+    ['titles that are a string', '{"titles":"Documentation capture"}'],
+    ['a title that is not a string', '{"titles":["Documentation capture",1]}'],
+    ['titles that are an object', '{"titles":{"length":1,"0":"Documentation capture"}}'],
+    ['null', 'null'],
+    ['an array', '["Documentation capture"]'],
+    ['text that is not JSON', '{"titles":['],
+  ])('lists every proposed step and gives one error when the file holds %s', (_, standardSteps) => {
+    const snapshot = buildSnapshot({ plan, standardSteps }, now)
+    expect(listedSteps(snapshot)).toStrictEqual(['8', '9'])
+    expect(snapshot.errors).toStrictEqual([
+      { file: 'standard-steps.json', location: null, field: null, message: 'must be a JSON object whose titles are an array of strings' },
+    ])
+  })
+})

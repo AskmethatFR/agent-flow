@@ -15,6 +15,7 @@ answers:
   - "Where should the host-owned list of standard step titles come from?"
 decided_in:
   - "#216"
+  - "#217"
 ---
 
 # Drift items: computed in core on every snapshot build, never written
@@ -47,14 +48,16 @@ Phase 5 lists drift for a human decision. Q4 ruled that drift is not a new reque
 
 ### Standard process step titles (R-C, open point 1)
 
-Proposed source, for S5 (`proposed-step-drift/S5`, task #217) to implement:
+Implemented in #217 (`proposed-step-drift/S5`), as ruled by the user:
 
-- **One operator config file per host**, `$XDG_CONFIG_HOME/agent-flow/standard-steps.json` (default `~/.config/agent-flow/standard-steps.json`), holding `{ "titles": ["Documentation capture", "Functional documentation capture"] }`.
-- **Read by the daemon only**, with the confined reader's rules (no symlink, size bound, regular file), then handed to core as a list of strings: `driftOf(steps, standardTitles)`. Core matches the exact title.
+- **One operator config file per host**, `$XDG_CONFIG_HOME/agent-flow/standard-steps.json` (default `~/.config/agent-flow/standard-steps.json`; an unset, empty or relative `XDG_CONFIG_HOME` falls back to it, as the XDG spec says), holding `{ "titles": ["Documentation capture", "Functional documentation capture"] }`.
+- **Read by the daemon only** (`readStandardSteps` in `daemon/src/snapshot/read-agent-flow-file.ts`), on every poll, with the confined reader's rules: the config home resolved to its real path, then no link at `agent-flow/` or the file, a regular file, at most `MAX_TEXT_LENGTH` bytes. An `agent-flow/` folder that is, or lies inside, the real worktree being snapshotted is not the operator's: the file counts as unreadable (no titles, one error), whatever `XDG_CONFIG_HOME` or a link points at. The daemon hands the text to core as `SnapshotFiles.standardSteps`, as it does `ci-status`; `buildSnapshot` checks its shape and passes the titles to `driftOf(steps, standardTitles)`. Core matches the exact title.
 - **Not agent-writable by design**: outside every worktree, written by no hook or capture command, and not under the per-worktree host state the capture commands write (`~/.local/state/agent-flow/worktrees/<sha>`). Agents run as the same OS user (Q1), so this keeps an honest agent away; it does not stop a hostile one.
-- **Missing or unreadable file**: an empty list plus one snapshot error when unreadable; every proposed step is then listed. A false positive, never a hidden step.
+- **Missing file**: no titles, no error. **Unreadable, too large, or not `{"titles": [strings]}`**: no titles plus one `standard-steps.json` error. Every proposed step is then listed: a false positive, never a hidden step.
 
-S1 implements no part of it.
+### Rework steps (`proposed-step-drift/S3`)
+
+A step the step lifecycle created by restarting a done step is not listed: its id is `<parent id>.rework-<n>` (`n` from 1 to 9 digits, no leading zero, the lifecycle's `reworkPattern`), its title `<parent title> (rework <n>)` and its role the parent's, the parent being a `done` step of the same plan (`reworkOf` and `startStep` in `core/src/lifecycle/step-lifecycle.ts`). A proposed step that only looks like one is listed.
 
 ### Considered and rejected
 
@@ -72,5 +75,4 @@ S1 implements no part of it.
 - **MUST**: every later detector passes its subject through `driftOf`'s cap; none calls `digestOf` on an uncapped subject.
 - **MUST NOT**: write a drift item to any file.
 - **MUST**: build every item id with `DRIFT_ID_PREFIX`, the prefix the requests reader refuses.
-- **Known gap until `proposed-step-drift/S3`**: a rework step (`s1.rework-1`) has `origin: 'proposed'`, so it is listed until `proposed-step-drift/S3` excludes it.
-- **Known gap until S5**: standard process steps are listed.
+- **MUST NOT**: let an agent, a hook or a capture command write `standard-steps.json`; only the operator does.

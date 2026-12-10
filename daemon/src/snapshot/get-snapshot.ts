@@ -5,7 +5,7 @@ import { agentStatusOf } from './agent-status'
 import type { AgentSource } from './agent-status'
 import { ciStatusErrorOf, ciStatusOf } from './ci-status'
 import type { CiStatusSource } from './ci-status'
-import { readAgentFlowFile, readHostRecord } from './read-agent-flow-file'
+import { readAgentFlowFile, readHostRecord, readStandardSteps } from './read-agent-flow-file'
 import type { ReadIo } from './read-agent-flow-file'
 import { realPathOf, worktreeRootOf } from './worktree-root'
 import type { WorktreeBearing } from './worktree-root'
@@ -26,6 +26,8 @@ export type GetSnapshotDeps = {
   readonly ciStatus: CiStatusSource
   // The home whose host state holds the capture record (verified-facts.md S17).
   readonly home: string
+  // The environment that locates the operator's standard-steps.json (XDG_CONFIG_HOME); without it none is read.
+  readonly env?: Readonly<Record<string, string | undefined>>
 }
 
 const input = z.strictObject({ workspaceId: z.string().min(1).max(256) })
@@ -46,7 +48,7 @@ const lookupOf = async (
 }
 
 export const createGetSnapshot =
-  ({ io, now, ciStatus, home }: GetSnapshotDeps) =>
+  ({ io, now, ciStatus, home, env }: GetSnapshotDeps) =>
   async (
     request: unknown,
     workspaces: WorkspaceSource,
@@ -81,6 +83,7 @@ export const createGetSnapshot =
       requests,
       responses,
       ...('status' in ci ? { ciStatus: ci.status } : {}),
+      ...(env === undefined ? {} : { standardSteps: readStandardSteps(io, env, home, realWorktree) }),
     }
     const snapshot = buildSnapshot(files, now(), agentStatus)
     return {

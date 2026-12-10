@@ -333,11 +333,14 @@ lists it in the To decide queue on every poll, and nothing is written to
 | A proposed step whose id is over 1024 bytes or not well-formed Unicode | Not listed; one error on `plan.json` names its index. | The drift stays visible as an error. |
 | A request in `requests.jsonl` whose id starts with `drift:` | Listed nowhere; one error names its line, never its id. | An agent request cannot take a drift item's id or its answer. |
 | `requests.jsonl` cannot be read while drift items are listed | "Requests cannot be read" shows above the items. | A drift item never hides that the requests were refused. |
+| A done step restarted into its rework step ("Add the parser (rework 1)") | Nothing listed; the plan shows both steps. | A rework is part of the plan, not drift. |
+| A proposed step whose title is in the operator's standard steps file (`~/.config/agent-flow/standard-steps.json`, `{"titles": [...]}`) | Nothing listed for it. | The team's standard process steps count as planned. |
+| No standard steps file | Every proposed step is listed, no error. | A missing file hides nothing. |
+| The standard steps file cannot be read, is over 1 MiB, or is not `{"titles": [strings]}` | Every proposed step is listed; one error on `standard-steps.json`. | A broken file never hides a step. |
 
-Not yet: a rework step and a step of the team's standard process are still listed
-(`proposed-step-drift` S3, S5); an answer does not clear an item yet (`drift-approval`).
+Not yet: an answer does not clear an item (`drift-approval`).
 
-Acceptance: `proposed-step-drift` S1-S2 (`features/phase-5/proposed-step-drift.feature`);
+Acceptance: `proposed-step-drift` S1-S3, S5 (`features/phase-5/proposed-step-drift.feature`);
 the technical decision is in [[drift-items]].
 
 ### Capability: the step detail lists the decisions of the selected step
