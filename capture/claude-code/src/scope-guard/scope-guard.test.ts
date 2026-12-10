@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { scopeRefusal, scopeRefusalOf } from './scope-guard'
+import { scopeInvokerOf, scopeRefusal, scopeRefusalOf } from './scope-guard'
 
 const writerRun = 'node /opt/agent-flow/capture/shared/bin/agent-flow-scope.mjs /work/tree'
 
@@ -95,5 +95,31 @@ describe('scope guard', () => {
     ['JSON that is no object', '"agent-flow-scope"'],
   ])('refuses %s that names the writer', (_case, input) => {
     expect(scopeRefusalOf(input)).toBe(scopeRefusal)
+  })
+})
+
+// #224: the invoker the hook hands over to the writer run, through a host-state mark.
+describe('scope invoker', () => {
+  it.each([
+    ['agentic-team:pm', subagent('agentic-team:pm'), 'pm'],
+    ['a bare pm', subagent('pm'), 'pm'],
+    ['the main session', {}, 'main'],
+  ])('names the invoker of a writer run from %s', (_who, identity, invoker) => {
+    expect(scopeInvokerOf(preToolUse(identity))).toBe(invoker)
+  })
+
+  it.each([
+    ['an implementing agent', preToolUse(subagent('agentic-team:dev-mid'))],
+    ['an agent id without an agent type', preToolUse({ agent_id: 'a1' })],
+    ['a pm command that does not run the writer', preToolUse(subagent('agentic-team:pm'), 'npx vitest run')],
+    ['a main session command that does not run the writer', preToolUse({}, 'git status')],
+    ['a description that names the writer', JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls', description: 'agent-flow-scope' } })],
+    ['a tool other than Bash', preToolUse({}, writerRun, { tool_name: 'Read' })],
+    ['a PostToolUse', preToolUse({}, writerRun, { hook_event_name: 'PostToolUse' })],
+    ['cut JSON from the main session', preToolUse({}).slice(0, -10)],
+    ['JSON that is no object', '"agent-flow-scope"'],
+    ['JSON null', 'null'],
+  ])('names no invoker for %s', (_case, input) => {
+    expect(scopeInvokerOf(input)).toBeUndefined()
   })
 })

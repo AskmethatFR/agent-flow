@@ -41,7 +41,7 @@ Feature: The scope writer writes scope.json from the issue's Touches and records
     Then the writer refuses with the reason "no issue binding"
     And no gh call is made
 
-  @scenario:S5 @wip
+  @scenario:S5
   Scenario: Each writer run is recorded outside the worktree with its recorded base and target ref
     Given a worktree at commit "a1b2c3d" on a branch whose PR base is "main", bound to issue 42 with a valid "## Touches" section
     When the pm role runs agent-flow-scope on the worktree
@@ -70,7 +70,7 @@ Feature: The scope writer writes scope.json from the issue's Touches and records
     And no scope run is recorded
     And .agent-flow/scope.json is unchanged
 
-  @scenario:S8 @wip
+  @scenario:S8
   Scenario: The pm role can run it
     Given a Claude Code session whose agent type the hook sees as "agentic-team:pm"
     And a worktree bound to issue 42 with a valid "## Touches" section
@@ -78,7 +78,7 @@ Feature: The scope writer writes scope.json from the issue's Touches and records
     Then the call is allowed and the scope is written
     And the scope run records the invoker "pm"
 
-  @scenario:S9 @wip
+  @scenario:S9
   Scenario: A second run adds a second record and the first recorded base stays the ancestry anchor
     Given a first writer run recorded at commit "a1b2c3d"
     And the worktree is now at commit "e4f5a6b"
@@ -87,7 +87,7 @@ Feature: The scope writer writes scope.json from the issue's Touches and records
     And the recorded base is "a1b2c3d"
     And the diff origin is computed from the merge-base with the recorded target ref
 
-  @scenario:S10 @wip
+  @scenario:S10
   Scenario: The main session can run it
     Given a Claude Code session with no agent type, the main session
     And a worktree bound to issue 42 with a valid "## Touches" section

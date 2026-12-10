@@ -46,10 +46,12 @@ export const appendLine = (
   line: string,
   refuse: Refuse,
   admit?: Admit,
+  // The mode of a file the append creates; a host-state record passes 0o600.
+  mode = 0o666,
 ): ValidationResult => {
   let fd: number
   try {
-    fd = io.openSync(path, openFlags, 0o666)
+    fd = io.openSync(path, openFlags, mode)
   } catch (error) {
     return codeOf(error) === 'ELOOP' ? refuse(notRegularFile) : refuse('cannot be written')
   }

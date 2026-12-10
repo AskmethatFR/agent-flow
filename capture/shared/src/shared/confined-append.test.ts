@@ -51,6 +51,12 @@ describe('appendLine', () => {
     expect(readFileSync(path, 'utf8')).toBe('one\n')
   })
 
+  // #224 S-F3: a file in host state is created readable by its owner only.
+  it('creates an absent file with the mode it is given', () => {
+    expect(appendLine(realIo, directory, path, 'one', refuse, undefined, 0o600)).toEqual({ accepted: true })
+    expect(statSync(path).mode & 0o777).toBe(0o600)
+  })
+
   it('appends after the existing lines', () => {
     writeFileSync(path, 'one\n')
     expect(appendLine(realIo, directory, path, 'two', refuse)).toEqual({ accepted: true })

@@ -364,10 +364,12 @@ bound to ([[glossary]] issue binding) and writes `scope.json`.
 | A Touches entry that is absolute, climbs out with `..`, is empty, is a bare `**`, or is not a backticked path (S2) | Refused; `scope.json` is not written. | A bad entry never widens or hides the scope. |
 | An issue with no Touches section (S3) | Refused; `scope.json` is not written. | A run without a declared boundary is visible. |
 | A worktree with no issue binding (S4) | Refused on `issue-binding`; `scope.json` is not written. | The issue never comes from an argument an agent could pass. |
+| A pm session or the main session runs the writer in Claude Code (S5, S8, S10) | The hook allows it and marks the invoker; the run is recorded outside the worktree with the invoker, the recorded base, the target ref (`origin/<PR base>`), the time and the scope text. | Who set the scope, and from which commit, is on record where no agent writes. |
+| A second run on a worktree that moved on (S9) | A second run is recorded; the recorded base stays the first run's commit. | A rebase or a later commit never moves the ancestry anchor. |
 | A plan seed of another issue on a bound worktree | Refused "bound to another issue", exit 3; nothing is written. | The plan and the scope always name the same issue. |
 
-Acceptance: `scope-writer` S1-S4 (`features/phase-5/scope-writer.feature`); S5-S10 `@wip` (#208).
-The technical decision is in [[scope-origin]].
+Acceptance: `scope-writer` S1-S10 (`features/phase-5/scope-writer.feature`).
+The technical decisions are in [[scope-origin]] and [[scope-runs]].
 
 ### Capability: the step detail lists the decisions of the selected step
 
