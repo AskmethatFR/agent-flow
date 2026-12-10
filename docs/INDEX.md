@@ -60,8 +60,10 @@
 | `host-adapter-boundary` | Host-adapter boundary between core and each host (plan.md Q7) | current | 2026-11-02 | [[workspace-layout-core-boundary]], [[paseo-api-version]], [[paseo-agent-state]], [[paseo-messaging]], [[capture-events]], [[scope-origin]] | `docs/technical/decisions/host-adapter-boundary.md` |
 | `workspace-layout-core-boundary` | Workspace layout and the core import boundary | current | 2026-11-02 | [[capture-events]] | `docs/technical/decisions/workspace-layout-core-boundary.md` |
 | `follow-issue-run` | Follow-issue run: Paseo launch, per-fact verdicts, evidence | current | 2026-11-09 | [[real-issue-run]], [[paseo-agent-state]], [[snapshot-agent-status-read]], [[snapshot-agent-state]], [[panel-agent-state]], [[paseo-api-version]] | `docs/technical/paseo/follow-issue-run.md` |
+| `answer-round-trip-run` | Answer round-trip run: real agent, panel answer, resume path and seconds, provoked no-resume run, evidence | current | 2026-12-10 | [[follow-issue-run]], [[paseo-messaging]], [[answer-delivery]], [[answer-request]], [[paseo-agent-state]], [[paseo-api-version]] | `docs/technical/paseo/answer-round-trip-run.md` |
 
 - `features/phase-2/follow-issue.feature` — #22 Follow an issue end to end, run by hand (`@manual`): a real issue is followed from the panel only, with the current step and its time, every decision and the agent state visible (S1)
+- `features/phase-4/answer-round-trip.feature` — #180 Real round trip, run by hand (`@manual`): a real agent's blocking request waits in the To decide queue with the agent stopped (S1), a panel answer resumes the agent with no terminal and its next output acts on it (S2), and the evidence names the resuming path, SDK wake or `responses.jsonl` floor, and the seconds between answer and resume (S3); when no path resumes the agent, the evidence says so and the kill ruling goes to the user (S4, #202); runbook [[answer-round-trip-run]]
 
 ## T5
 
