@@ -9,7 +9,7 @@ Feature: The scope writer writes scope.json from the issue's Touches and records
     Given a worktree bound to issue 42 whose body has the "## Touches" entries "`core/src/drift/**`" and "`features/phase-5/drift-approval.feature`"
     When the pm role runs agent-flow-scope on the worktree
     Then .agent-flow/scope.json holds the entries "core/src/drift/**" and "features/phase-5/drift-approval.feature"
-    And the reply is "written"
+    And the writer replies "written"
 
   @scenario:S2
   Scenario Outline: A refused entry stops the write

@@ -31,7 +31,8 @@ type Transition = {
 
 const file = 'plan.json'
 const notInstant = 'must be an ISO-8601 UTC instant'
-const issuePattern = /^[1-9][0-9]{0,9}$/
+// 9 digits at most, the scope contract's own `issue` limit (scope.schema.json), so agent-flow-scope can read every bound issue.
+const issuePattern = /^[1-9][0-9]{0,8}$/
 const issueRef = (issue: string): string => `#${issue}`
 const roleOfItem = new RegExp(`^(${ROLE_IDS.join('|')}): (.+)$`)
 
@@ -179,7 +180,7 @@ function reworkTarget(located: Located): Located {
 
 export function createPlan(issue: string, title: string): StepLifecycleResult {
   if (typeof issue !== 'string' || !issuePattern.test(issue)) {
-    return refused(null, 'issue', 'must be a number of 1 to 10 digits without leading zero')
+    return refused(null, 'issue', 'must be a number of 1 to 9 digits without leading zero')
   }
   if (typeof title !== 'string' || title.trim() === '') {
     return refused(null, 'title', 'must not be blank')

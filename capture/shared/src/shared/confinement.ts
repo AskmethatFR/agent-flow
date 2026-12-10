@@ -99,6 +99,9 @@ export const confirmAgentFlowDirectory = (directory: string, refuse: Refuse): Re
   return inspectAgentFlowDirectory(directory, refuse)
 }
 
+// The refusal of a file or folder that is not there: "is missing", or "<folder> is missing". Refusals carry one error.
+export const isMissing = (refusal: Rejected): boolean => refusal.errors[0].message.endsWith('is missing')
+
 const openRefusal = (error: unknown, refuse: Refuse): Rejected => {
   const code = codeOf(error)
   if (code === 'ENOENT') return refuse('is missing')

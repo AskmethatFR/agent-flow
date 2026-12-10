@@ -1,12 +1,24 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { runPlanCommand } from './command'
-import { bindIssue } from './plan-seed'
+import { bindIssue, checkBinding } from './index'
+import { issueBindingFile } from '../shared/host-state'
 
 const title = 'Seed plan.json on real runs'
 const seededText = `${JSON.stringify({ issue: '#78', title, steps: [] }, null, 2)}\n`
@@ -39,7 +51,7 @@ const bindingPath = (home: string): string =>
     home,
     '.local/state/agent-flow/worktrees',
     createHash('sha256').update(worktree).digest('hex'),
-    'issue-binding',
+    issueBindingFile,
   )
 
 describe('runPlanCommand', () => {
@@ -102,17 +114,18 @@ describe('runPlanCommand', () => {
     expect(readFileSync(bindingPath(root), 'utf8')).toBe('78')
   })
 
-  it('refuses a later seed of another issue and keeps the first binding', () => {
+  it('refuses a later seed of another issue with exit 3, seeds no plan and keeps the first binding', () => {
     run(worktree, '78', title)
     rmSync(planPath)
 
-    expect(run(worktree, '34', title)).toBe(1)
+    expect(run(worktree, '34', title)).toBe(3)
     expect(errors).toEqual([
       `${JSON.stringify({
         errors: [{ file: 'issue-binding', location: null, field: null, message: 'bound to another issue' }],
       })}\n`,
     ])
     expect(readFileSync(bindingPath(root), 'utf8')).toBe('78')
+    expect(existsSync(planPath)).toBe(false)
   })
 
   it('exits 0 when the worktree is already bound to the same issue', () => {
@@ -132,6 +145,7 @@ describe('runPlanCommand', () => {
       file: 'issue-binding',
       message: 'must be a regular file, not a link',
     })
+    expect(existsSync(planPath)).toBe(false)
   })
 
   it('writes no binding when the seed is refused', () => {
@@ -161,7 +175,21 @@ describe('runPlanCommand', () => {
       file: 'issue-binding',
       message: 'cannot be written',
     })
+    // The binding is written after the seed: the seeded plan.json stays (real-issue-run.md, events.md section 8).
+    expect(existsSync(planPath)).toBe(true)
     chmodSync(folder, 0o700)
+  })
+
+  it('validates the issue before the binding: an invalid issue on a bound slot exits 1 and writes nothing', () => {
+    run(worktree, '78', title)
+    rmSync(planPath)
+    errors = []
+
+    expect(run(worktree, 'abc', title)).toBe(1)
+    expect(errors).toHaveLength(1)
+    expect(JSON.parse(errors[0] as string).errors[0]).toMatchObject({ file: 'plan.json', field: 'issue' })
+    expect(existsSync(planPath)).toBe(false)
+    expect(readFileSync(bindingPath(root), 'utf8')).toBe('78')
   })
 })
 
@@ -172,6 +200,62 @@ describe('bindIssue', () => {
       errors: [{ file: 'issue-binding', location: null, field: null, message: 'worktree cannot be resolved' }],
     })
     expect(existsSync(join(root, '.local'))).toBe(false)
+  })
+
+  it('refuses a second binding to another issue and keeps the first', () => {
+    bindIssue(root, worktree, '78')
+
+    expect(bindIssue(root, worktree, '34')).toEqual({
+      accepted: false,
+      errors: [{ file: 'issue-binding', location: null, field: null, message: 'bound to another issue' }],
+    })
+    expect(bindIssue(root, worktree, '78')).toEqual({ accepted: true })
+    expect(readFileSync(bindingPath(root), 'utf8')).toBe('78')
+  })
+
+  it('refuses a home that is not absolute and binds nothing', () => {
+    expect(bindIssue('home', worktree, '78')).toEqual({
+      accepted: false,
+      errors: [{ file: 'issue-binding', location: null, field: null, message: 'home must be an absolute path' }],
+    })
+    expect(existsSync(join(root, '.local'))).toBe(false)
+  })
+
+  it('writes the binding 0600 and leaves no temporary file beside it', () => {
+    bindIssue(root, worktree, '78')
+
+    expect(statSync(bindingPath(root)).mode & 0o777).toBe(0o600)
+    expect(readdirSync(dirname(bindingPath(root)))).toEqual(['issue-binding'])
+  })
+})
+
+describe('checkBinding', () => {
+  it('accepts an unbound worktree and creates nothing', () => {
+    expect(checkBinding(root, worktree, '78')).toEqual({ accepted: true })
+    expect(existsSync(join(root, '.local'))).toBe(false)
+  })
+
+  it('accepts the folder chain without a binding file', () => {
+    mkdirSync(dirname(bindingPath(root)), { recursive: true })
+
+    expect(checkBinding(root, worktree, '78')).toEqual({ accepted: true })
+  })
+
+  it('accepts the same issue and refuses another', () => {
+    bindIssue(root, worktree, '78')
+
+    expect(checkBinding(root, worktree, '78')).toEqual({ accepted: true })
+    expect(checkBinding(root, worktree, '34')).toEqual({
+      accepted: false,
+      errors: [{ file: 'issue-binding', location: null, field: null, message: 'bound to another issue' }],
+    })
+  })
+
+  it('refuses a worktree it cannot resolve', () => {
+    expect(checkBinding(root, join(root, 'absent'), '78')).toEqual({
+      accepted: false,
+      errors: [{ file: 'issue-binding', location: null, field: null, message: 'worktree cannot be resolved' }],
+    })
   })
 })
 

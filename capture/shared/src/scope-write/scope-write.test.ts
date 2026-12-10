@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { bindIssue } from '../plan-seed/plan-seed'
-import { hostStateFolder } from '../shared/host-state'
+import { bindIssue } from '../plan-seed'
+import { hostStateFolder, issueBindingFile } from '../shared/host-state'
 import { refusalFor } from '../shared/confinement'
 import { createScopeWriter } from './scope-write'
 import type { ScopeWriterIo } from './scope-write'
@@ -42,7 +42,7 @@ const writerWith = (reply: () => string, overrides: Partial<ScopeWriterIo> = {})
 
 const bindingFile = (): string => {
   const folder = hostStateFolder(root, worktree, refusalFor('test'))
-  return join(folder as string, 'issue-binding')
+  return join(folder as string, issueBindingFile)
 }
 
 const refused = (file: string, message: string, location: string | null = null, field: string | null = null) => ({

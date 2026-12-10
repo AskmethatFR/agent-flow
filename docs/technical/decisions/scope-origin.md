@@ -101,8 +101,9 @@ This record is an ADR: it is structural (it shapes stories 1 and 2 and #24), cos
 
 - [ ] Glob dialect for the `**` entries (minimatch-style versus gitignore-style) is for #24.
 - [ ] The `plan.md` answer line for Q5 is written by #37, not by this record.
-- [ ] Behavior when an issue has no `## Touches` section (empty scope versus refusal) is for story 1.
-- [ ] A `## Touches` entry that is not backticked (live case: #18 lists "- plugin manifest") is refused at `refine-ticket` or flagged, never dropped silently: story 1 chooses.
+- [x] Behavior when an issue has no `## Touches` section: refused (Q7, `docs/technical/design/drift-detection.md`): `touchesOf` returns "has no Touches section" (`core/src/drift/touches.ts:18`) and `agent-flow-scope` writes nothing (`scope-writer` S3, #222).
+- [x] A `## Touches` entry that is not backticked (live case: #18 lists "- plugin manifest") is refused: `touchesOf` returns "has a Touches entry that is not a backticked path" (`core/src/drift/touches.ts:24`) and nothing is written (`scope-writer` S2, #222).
+- [ ] An empty `## Touches` section (the heading with no entry) writes `paths: []` today; it is to be refused later.
 - [ ] Where the tamper reference lives (a digest or write record the host keeps outside the worktree; capture output under `.agent-flow/` alone does not qualify, `ev:108`) is for stories 1 and 2.
 - [ ] How the answer provenance is proven (a record the host keeps outside the worktree when its human-answer path writes `responses.jsonl`) is for stories 1 and 2; #24 leaves room for it.
 - [ ] How the invoker evidence is produced (which record, kept by the host outside the worktree, shows that the `refine-ticket` role invoked the writer) is for story 1.

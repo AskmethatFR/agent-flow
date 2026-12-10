@@ -121,6 +121,11 @@ When('the pm role runs agent-flow-scope on the worktree', function (this: ScopeW
   this.scopeReply = run.status === 0 ? run.stdout.trim() : `exit ${run.status}: ${run.stderr}`
 })
 
+// What agent-flow-scope printed, or its exit status and stderr when it refused.
+Then('the writer replies {string}', function (this: ScopeWriterWorld, reply: string): void {
+  assert.equal(this.scopeReply, reply)
+})
+
 Then(
   '.agent-flow\\/scope.json holds the entries {string} and {string}',
   function (this: ScopeWriterWorld, first: string, second: string): void {

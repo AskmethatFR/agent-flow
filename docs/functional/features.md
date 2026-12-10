@@ -353,6 +353,22 @@ Acceptance: `proposed-step-drift` S1-S5 (`features/phase-5/proposed-step-drift.f
 `drift-approval` S1-S4 (`features/phase-5/drift-approval.feature`);
 the technical decisions are in [[drift-items]] and [[drift-approval]].
 
+### Capability: the scope writer writes scope.json from the bound issue
+
+`agent-flow-scope` reads the "## Touches" section of the issue the worktree is
+bound to ([[glossary]] issue binding) and writes `scope.json`.
+
+| Situation | Behaviour | Outcome |
+|---|---|---|
+| A worktree bound to an issue whose Touches lists backticked paths (S1) | `scope.json` holds those paths; the writer replies "written". | The run's expected boundary is recorded from the issue. |
+| A Touches entry that is absolute, climbs out with `..`, is empty, is a bare `**`, or is not a backticked path (S2) | Refused; `scope.json` is not written. | A bad entry never widens or hides the scope. |
+| An issue with no Touches section (S3) | Refused; `scope.json` is not written. | A run without a declared boundary is visible. |
+| A worktree with no issue binding (S4) | Refused on `issue-binding`; `scope.json` is not written. | The issue never comes from an argument an agent could pass. |
+| A plan seed of another issue on a bound worktree | Refused "bound to another issue", exit 3; nothing is written. | The plan and the scope always name the same issue. |
+
+Acceptance: `scope-writer` S1-S4 (`features/phase-5/scope-writer.feature`); S5-S10 `@wip` (#208).
+The technical decision is in [[scope-origin]].
+
 ### Capability: the step detail lists the decisions of the selected step
 
 Selecting a plan step in the panel shows that step's [[glossary]] step decisions,

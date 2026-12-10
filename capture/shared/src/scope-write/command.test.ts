@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { bindIssue } from '../plan-seed/plan-seed'
+import { bindIssue } from '../plan-seed'
 import { runScopeCommand } from './command'
 
 const usage = 'usage: agent-flow-scope <worktree>\n'
