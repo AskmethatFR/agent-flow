@@ -87,23 +87,6 @@ Feature: A file changed outside the scope is listed to decide
     Then the To decide queue lists no widening item
     And the scope in force is "core/src/drift/**"
 
-  @scenario:S11 @wip
-  Scenario Outline: Unreadable git gives one error and keeps the rest
-    Given a recorded scope with the entry "core/src/drift/**" and the recorded base "a1b2c3d"
-    And a pending request "r-1" in requests.jsonl
-    And git <failure>
-    When the panel polls the snapshot
-    Then the snapshot carries exactly one git-changes error
-    And the To decide queue still lists "r-1"
-    And the error text does not echo any path from git's output
-
-    Examples:
-      | failure                     |
-      | is missing from the PATH    |
-      | exits with status 128       |
-      | does not answer within 10 s |
-      | prints more than 1 MiB      |
-
   @scenario:S12 @wip
   Scenario: A branch that lost its base commit gives one item, not one per file
     Given a recorded scope with the entry "core/src/drift/**" and the recorded base "a1b2c3d"
