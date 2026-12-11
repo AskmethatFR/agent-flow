@@ -2324,6 +2324,26 @@ describe('buildSnapshot with the changes git lists', () => {
     expect(snapshot.errors).toStrictEqual([])
   })
 
+  // S13: the daemon record is the only thing that clears an item, and only the answered path's item leaves the queue.
+  it('lists no out_of_scope item for a path the answer record approves, and still lists its sibling', () => {
+    const answer = JSON.stringify({
+      id: `drift:out_of_scope:${digestOf('daemon/src/main.ts')}`,
+      at: '2026-12-10T11:00:00Z',
+      answer: 'Approve',
+    })
+    const snapshot = buildSnapshot(
+      {
+        plan,
+        scopeRuns: scopeRuns('core/src/drift/**'),
+        gitChanges: 'daemon/src/main.ts\0daemon/src/other.ts\0',
+        answerRecord: answer,
+      },
+      now,
+    )
+    expect(outOfScopeTexts(snapshot)).toStrictEqual(['daemon/src/other.ts'])
+    expect(snapshot.errors).toStrictEqual([])
+  })
+
   it('lists nothing out of scope without a recorded scope, or without the changes git lists', () => {
     expect(outOfScopeTexts(buildSnapshot({ plan, gitChanges: 'daemon/src/main.ts\0' }, now))).toStrictEqual([])
     expect(outOfScopeTexts(buildSnapshot({ plan, scopeRuns: scopeRuns('core/**') }, now))).toStrictEqual([])

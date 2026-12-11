@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PlanStep } from '../contracts/plan'
 import { MAX_ERRORS } from '../contracts/contract-error'
 import { digestOf } from './digest'
+import { outOfScopeOf } from './out-of-scope'
 import { MAX_SUBJECT_BYTES, driftOf, isListedDriftId } from './drift'
 
 const step = (id: string, origin: PlanStep['origin'], title = `Title of ${id}`): PlanStep => ({
@@ -246,5 +247,41 @@ describe('isListedDriftId', () => {
     ['its step has a standard title', planOf(step('s3', 'proposed', 'Review')), '{"titles": ["Review"]}', idOf('s3')],
   ] as const)('does not hold an id when %s', (_, plan, standardSteps, id) => {
     expect(isListedDriftId(plan, standardSteps, id)).toBe(false)
+  })
+
+  // S13 (#228): an out_of_scope id is well-formed by shape alone — driftOf computed it from a path git listed,
+  // so the answer does not re-read the listing for one.
+  const outOfScopeId = (digest: string): string => `drift:out_of_scope:${digest}`
+
+  it('holds a well-formed out_of_scope id whether or not the plan lists it', () => {
+    expect(isListedDriftId(missing, missing, outOfScopeId('a'.repeat(32)))).toBe(true)
+  })
+
+  // S13 (#228): the answer record is the only mechanism that clears an out_of_scope item, for either answer. The path
+  // leaves the queue because driftOf already drops any listed id the record holds; the approval is not read back as a
+  // scope entry, so nothing widens (out-of-scope/S6, S13).
+  it.each([['Approve'], ['Reject']])(
+    'clears the out_of_scope item of an answered path and keeps its sibling, whatever the answer (%s)',
+    (answer) => {
+      const approved = `drift:out_of_scope:${digestOf('daemon/src/main.ts')}`
+      const record = `${JSON.stringify({ id: approved, at: '2026-12-10T10:00:00.000Z', answer })}\n`
+      const drift = driftOf([], new Set(), record, outOfScopeOf(['daemon/src/main.ts', 'daemon/src/other.ts'], ['core/src/drift/**']))
+      expect(drift.items.map(({ text }) => text)).toStrictEqual(['daemon/src/other.ts'])
+    },
+  )
+
+  it('lists an out_of_scope path the record does not answer, and none of the paths that stay in scope', () => {
+    const drift = driftOf([], new Set(), { unavailable: 'missing' }, outOfScopeOf(['daemon/src/main.ts', 'core/src/drift/a.ts'], ['core/src/drift/**']))
+    expect(drift.items.map(({ text }) => text)).toStrictEqual(['daemon/src/main.ts'])
+  })
+
+  it.each([
+    ['31 hex characters', 'a'.repeat(31)],
+    ['33 hex characters', 'a'.repeat(33)],
+    ['an uppercase hex character', 'A'.repeat(32)],
+    ['a trailing byte', `${'a'.repeat(32)}b`],
+    ['an empty digest', ''],
+  ] as const)('does not hold an out_of_scope id with %s', (_, digest) => {
+    expect(isListedDriftId(planOf(step('s3', 'proposed')), missing, outOfScopeId(digest))).toBe(false)
   })
 })

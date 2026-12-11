@@ -2,14 +2,18 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { act } from 'react-test-renderer'
 import { After, Before, Given, Then } from '@cucumber/cucumber'
+import { digestOf } from '@agent-flow/core/drift'
+import { createAnswerRequest } from '@agent-flow/daemon/answer'
+import type { AnswerAgents } from '@agent-flow/daemon/answer'
 import { createGetSnapshot, createGhRunner, createGitRunner, resolveOnPath } from '@agent-flow/daemon/snapshot'
-import type { AgentSource, WorkspaceSource } from '@agent-flow/daemon/snapshot'
+import type { AgentSource, SnapshotReply, WorkspaceSource } from '@agent-flow/daemon/snapshot'
+import { answerRequestRpc } from '../../panel/shared/answer-rpc.ts'
 import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc.ts'
 import { execFile, gitCalls } from '../support/child-process-double.ts'
 import { stepOf } from '../support/panel-host.ts'
@@ -27,6 +31,9 @@ type OutOfScopeWorld = PanelWorld & {
   itemStepRow?: number
   // The daemon's reply to the panel's last snapshot call: git runs for real, so the reply comes after real I/O.
   pending?: Promise<unknown>
+  // The path of the out_of_scope item this scenario listed, and the scope-runs.jsonl as the writer recorded it.
+  listedPath?: string
+  scopeRuns?: string
 }
 
 const issue = '#225'
@@ -81,10 +88,15 @@ Before({ tags: '@feature:out-of-scope' }, function (this: OutOfScopeWorld) {
     home: this.home,
     gitChanges: createGitRunner(execFile, resolveOnPath(process.env, 'git')),
   })
+  const answerRequest = createAnswerRequest({ io: fs, now: () => new Date(), home: this.home })
   this.daemon = {
     [getSnapshotRpc.name]: (input, { paseo }) => {
       this.pending = getSnapshot(input, paseo.workspaces as WorkspaceSource, paseo.agents as AgentSource)
       return this.pending
+    },
+    [answerRequestRpc.name]: async (input, { paseo }) => {
+      this.answerReply = await answerRequest(input, paseo.workspaces as WorkspaceSource, paseo.agents as AnswerAgents)
+      return this.answerReply
     },
   }
 })
@@ -108,6 +120,7 @@ const recordScope = (world: OutOfScopeWorld, entries: string[], base: string, ta
   const run = { at: '2026-12-10T09:00:00.000Z', invoker: 'pm', base: world.commits[base], target, scope }
   mkdirSync(hostFolderOf(world), { recursive: true, mode: 0o700 })
   writeFileSync(join(hostFolderOf(world), 'scope-runs.jsonl'), `${JSON.stringify(run)}\n`, { mode: 0o600 })
+  world.scopeRuns = readFileSync(join(hostFolderOf(world), 'scope-runs.jsonl'), 'utf8')
   mkdirSync(join(world.root, '.agent-flow'))
   const plan = { issue, title: 'Out of scope', steps: [stepOf('s1', 'Implement', 'in_progress', '2026-12-10T09:00:00Z')] }
   writeFileSync(join(world.root, '.agent-flow', 'plan.json'), JSON.stringify(plan))
@@ -140,6 +153,10 @@ const modify = (world: OutOfScopeWorld, path: string): void => {
 }
 
 Given('the file {string} is tracked and modified since the recorded base', function (this: OutOfScopeWorld, path: string) {
+  modify(this, path)
+})
+
+Given('the file {string} is modified since the recorded base', function (this: OutOfScopeWorld, path: string) {
   modify(this, path)
 })
 
@@ -254,4 +271,105 @@ Then('the To decide queue lists no out_of_scope item', async function (this: Out
   assert.ok(untracked !== undefined, JSON.stringify(gitCalls))
   assert.equal(untracked.cwd, this.root)
   assert.ok(untracked.args.includes('--exclude-standard'), JSON.stringify(untracked.args))
+})
+
+// The daemon handler this scenario's steps drive directly, with the host doubles panel-host.ts builds for the panel:
+// the workspace names this scenario's worktree, and no agent is on it.
+const invoke = (world: OutOfScopeWorld, name: string, input: unknown): Promise<unknown> => {
+  const handler = world.daemon?.[name]
+  assert.ok(handler !== undefined, `the daemon has no handler for ${name}`)
+  return handler(input, {
+    paseo: {
+      workspaces: { ref: () => ({ refresh: async () => ({ project: { checkout: { worktreeRoot: world.root } } }) }) },
+      agents: { list: async () => ({ entries: [] }) },
+    },
+  })
+}
+
+// The id drift.ts computes for the out_of_scope item a path is listed under, the shape out-of-scope.ts digests to.
+const outOfScopeItemId = (path: string): string => `drift:out_of_scope:${digestOf(path)}`
+
+// The panel's answer to an item, through the daemon's real answer handler: the reply must say the daemon saved it.
+const answerItem = async (world: OutOfScopeWorld, requestId: string, answer: string): Promise<void> => {
+  const reply = await invoke(world, answerRequestRpc.name, { workspaceId: 'w1', requestId, answer })
+  world.answerReply = reply
+  assert.deepEqual(reply, { kind: 'answered', delivered: false })
+}
+
+Given(
+  'the file {string} is modified since the recorded base and listed as an out_of_scope item',
+  async function (this: OutOfScopeWorld, path: string) {
+    modify(this, path)
+    const reply = (await invoke(this, getSnapshotRpc.name, { workspaceId: 'w1' })) as SnapshotReply
+    assert.equal(reply.kind, 'snapshot')
+    const listed = (reply.kind === 'snapshot' ? reply.snapshot.queue : []).filter((item) => item.type === 'out_of_scope')
+    assert.deepEqual(listed.map((item) => item.text), [path], JSON.stringify(listed))
+    this.listedPath = path
+  },
+)
+
+Given('the item was answered {string} from the panel', async function (this: OutOfScopeWorld, answer: string) {
+  assert.ok(this.listedPath !== undefined, 'no out_of_scope item listed by a preceding step')
+  await answerItem(this, outOfScopeItemId(this.listedPath), answer)
+})
+
+Given(
+  'the request {string} was answered {string} from the panel',
+  async function (this: OutOfScopeWorld, id: string, answer: string) {
+    await answerItem(this, id, answer)
+  },
+)
+
+Given(
+  'the agent raised a request {string} of type {string} about {string}',
+  function (this: OutOfScopeWorld, id: string, type: string, about: string) {
+    const request = { id, at: '2026-12-10T09:30:00.000Z', step: 's1', role: 'dev-a', type, text: about, blocking: false }
+    writeFileSync(join(this.root, '.agent-flow', 'requests.jsonl'), `${JSON.stringify(request)}\n`)
+  },
+)
+
+Given(
+  'the files {string} and {string} are modified since the recorded base',
+  function (this: OutOfScopeWorld, first: string, second: string) {
+    for (const path of [first, second]) {
+      if (git(this, 'ls-files', '--error-unmatch', path).status === 0) modify(this, path)
+      else write(this, path, `${path} modified by the agent\n`)
+    }
+  },
+)
+
+// The path must be listed before its approval counts: otherwise "no item for it" would also hold for a path that was
+// never listed, and the approval would prove nothing (S13).
+Given('{string} was approved from its out_of_scope item', async function (this: OutOfScopeWorld, path: string) {
+  const seen = gitCalls.length
+  const reply = (await invoke(this, getSnapshotRpc.name, { workspaceId: 'w1' })) as SnapshotReply
+  gitCalls.splice(seen, gitCalls.length - seen)
+  assert.equal(reply.kind, 'snapshot')
+  const listed = (reply.kind === 'snapshot' ? reply.snapshot.queue : []).filter((item) => item.type === 'out_of_scope')
+  assert.ok(
+    listed.some((item) => item.text === path),
+    `${path} was not listed before its approval: ${JSON.stringify(listed.map((item) => item.text))}`,
+  )
+  await answerItem(this, outOfScopeItemId(path), 'Approve')
+})
+
+// No row of type out_of_scope in the queue names the path.
+Then('the To decide queue lists no out_of_scope item for {string}', async function (this: OutOfScopeWorld, path: string) {
+  const rows = await settled(this)
+  for (const row of outOfScopeRows(rows)) {
+    assert.notEqual(rows[row - 1], `Detected: ${path}`, JSON.stringify(rows))
+  }
+})
+
+Then('the To decide queue no longer lists that item', async function (this: OutOfScopeWorld) {
+  assert.ok(this.listedPath !== undefined, 'no out_of_scope item listed by a preceding step')
+  const rows = await settled(this)
+  for (const row of outOfScopeRows(rows)) {
+    assert.notEqual(rows[row - 1], `Detected: ${this.listedPath}`, JSON.stringify(rows))
+  }
+})
+
+Then('the recorded scope is unchanged', function (this: OutOfScopeWorld) {
+  assert.ok(this.scopeRuns !== undefined, 'no scope recorded by a preceding step')
+  assert.equal(readFileSync(join(hostFolderOf(this), 'scope-runs.jsonl'), 'utf8'), this.scopeRuns)
 })

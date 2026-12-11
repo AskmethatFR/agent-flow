@@ -2,7 +2,7 @@
 # origin: epic #6
 @feature:loop-detection
 Feature: The same failure three runs in a row marks the step Looping
-  The capture keeps a fingerprint per failing test (verified-fact:2, failures only, no message text). The counter is keyed by plan step and test id and counts 3 consecutive runs with the same normalised message. A pass, a different message, or a run without the failing test resets it (ruling Q3, amends loop-threshold.md lines 48 and 49).
+  The capture keeps a fingerprint per failing test (verified-fact:2, failures only, no message text). The counter is keyed by plan step and test id and counts 3 consecutive runs with the same normalised message (normalisation: S5, #238). A pass, a different message, or a run without the failing test resets it (ruling Q3, amends loop-threshold.md lines 48 and 49).
 
   @scenario:S1
   Scenario: A failing vitest run keeps a fingerprint per failing test and no message text
@@ -28,7 +28,7 @@ Feature: The same failure three runs in a row marks the step Looping
     Then the plan rail shows "s2" with the mark "Looping"
     And no token figure is shown
 
-  @scenario:S4 @wip
+  @scenario:S4
   Scenario Outline: Other sequences are no loop
     Given a plan with step "s2" in progress
     And the captured runs on "s2" are <runs>
