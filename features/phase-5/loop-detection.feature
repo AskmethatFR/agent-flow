@@ -28,7 +28,7 @@ Feature: The same failure three runs in a row marks the step Looping
     Then the plan rail shows "s2" with the mark "Looping"
     And no token figure is shown
 
-  @scenario:S4 @wip
+  @scenario:S4
   Scenario Outline: Other sequences are no loop
     Given a plan with step "s2" in progress
     And the captured runs on "s2" are <runs>

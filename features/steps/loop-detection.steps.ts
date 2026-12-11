@@ -36,6 +36,14 @@ const command = 'npx vitest run --reporter=json --outputFile=reports/vitest/vite
 // same message keeps one fingerprint across the runs.
 const loopTest = 'core/src/drift/loop.test.ts > counts three'
 const loopMessage = 'expected 2 to be 3'
+// S4's Examples: F1 is loopMessage, F2 a different message of the same test, so the two fingerprint
+// differently; `other test run` fails another test in vitest, the loop test absent from the failures
+// — the absence that resets (Q3). A cucumber-js run stores no failures field today (#239) and would
+// reset a streak by accident, so the absence stays inside the vitest tool.
+const loopMessageF2 = 'expected the parser to accept a number'
+const s4Messages: Readonly<Record<string, string>> = { F1: loopMessage, F2: loopMessageF2 }
+const otherTest = 'b.test.ts > other'
+const otherTestMessage = 'expected 1 to be 2'
 const testIdSeparator = ' > '
 
 const splitTestId = (test: string): { readonly file: string; readonly name: string } => {
@@ -46,7 +54,15 @@ const splitTestId = (test: string): { readonly file: string; readonly name: stri
 
 // A vitest JSON report as the reporter writes it: the file under testResults[].name as an absolute
 // path, each test under assertionResults with its fullName, a failed test with its failureMessages.
-const writeVitestReport = (world: LoopWorld, total: number, failed: readonly { title: string; message: string }[], file = 'a.test.ts'): void => {
+// passedTitles names the tests the run passes by title: S4's `pass` row must show the loop test
+// present and passing, which the generic `passes N` titles never do.
+const writeVitestReport = (
+  world: LoopWorld,
+  total: number,
+  failed: readonly { title: string; message: string }[],
+  file = 'a.test.ts',
+  passedTitles: readonly string[] = [],
+): void => {
   const assertion = (title: string, status: string, failureMessages: readonly string[]) => ({
     ancestorTitles: [],
     fullName: title,
@@ -54,7 +70,11 @@ const writeVitestReport = (world: LoopWorld, total: number, failed: readonly { t
     title,
     failureMessages,
   })
-  const passing = Array.from({ length: total - failed.length }, (_, index) => assertion(`passes ${index + 1}`, 'passed', []))
+  const named = passedTitles.map((title) => assertion(title, 'passed', []))
+  const passing = [
+    ...named,
+    ...Array.from({ length: total - failed.length - passedTitles.length }, (_, index) => assertion(`passes ${index + 1}`, 'passed', [])),
+  ]
   const failing = failed.map(({ title, message }) => assertion(title, 'failed', [message]))
   mkdirSync(join(world.root, 'reports', 'vitest'), { recursive: true })
   writeFileSync(
@@ -186,6 +206,41 @@ Given(
     }
   },
 )
+
+// S4: one captured run per <runs> token through the real hook, on the one step in progress. The
+// recorded line count fails the step when a token captured no run, so the Then's absence of the mark
+// cannot pass because no fact reached the rail (the S22 barrier F4 guard).
+Given(/^the captured runs on "([^"]*)" are (.*)$/, function (this: LoopWorld, step: string, runs: string): void {
+  const steps = stepsOfPlan(this)
+  this.steps = steps
+  assert.deepEqual(
+    steps.filter((candidate) => candidate.status === 'in_progress').map((candidate) => candidate.id),
+    [step],
+    `step ${step} is not the only step in progress`,
+  )
+  const home = beginCapture(this)
+  const { file, name } = splitTestId(loopTest)
+  const other = splitTestId(otherTest)
+  const tokens = runs.split(',').map((token) => token.trim())
+  for (const token of tokens) {
+    if (token === 'pass') {
+      this.loopFailure = undefined
+      writeVitestReport(this, 3, [], file, [name])
+    } else if (token === 'other test run') {
+      this.loopFailure = { test: otherTest, message: otherTestMessage }
+      writeVitestReport(this, 3, [{ title: other.name, message: otherTestMessage }], other.file)
+    } else {
+      const message = s4Messages[token.slice('fail '.length)]
+      assert.ok(message !== undefined, `unknown run ${token} in the S4 Examples`)
+      this.loopFailure = { test: loopTest, message }
+      writeVitestReport(this, 3, [{ title: name, message }], file)
+    }
+    captureRun(this, home)
+  }
+  const recorded = readFileSync(join(this.root, '.agent-flow', 'verified-facts.jsonl'), 'utf8')
+  const lines = recorded.split('\n').filter((line) => line !== '')
+  assert.equal(lines.length, tokens.length, `${tokens.length} runs captured, ${lines.length} lines recorded`)
+})
 
 // The same test fails on each named step in turn: every run states the role of its step, so the hook
 // files it under that step.
