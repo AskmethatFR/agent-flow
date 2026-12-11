@@ -10,6 +10,7 @@ import type { FactRun } from './loop'
 //   test that fails once does not; a streak counts again after a reset; no runs mark nothing
 // - runsOf: a valid verified-facts line becomes one run of its step, with or without failures;
 //   a line that is not a valid entry, or whose step differs from its entry's, is no run
+// - F1 of the S22 barrier: one run counts once per test, whatever the number of entries it carries
 
 const fingerprintOf = (message: string): string => digestOf(message)
 
@@ -57,6 +58,54 @@ describe('loopingStepsOf', () => {
     expect(
       looping([runOn('s2', 'boom'), runOn('s2', 'boom'), withoutFailures('s2'), runOn('s2', 'boom'), runOn('s2', 'boom'), runOn('s2', 'boom')]),
     ).toEqual(new Set(['s2']))
+  })
+
+  // F1 of the S22 barrier: a run counts once per test, whatever entries it carries.
+  it('marks no step when two runs each carry the same failing test twice', () => {
+    const duplicated = (): FactRun => ({
+      step: 's2',
+      failures: [
+        { test, fingerprint: fingerprintOf('boom') },
+        { test, fingerprint: fingerprintOf('boom') },
+      ],
+    })
+    expect(looping([duplicated(), duplicated()])).toEqual(new Set())
+  })
+
+  // An ambiguous run is a run in which the same test failed twice with different messages, the last
+  // entry being either of them: whatever entry a wrong implementation keeps, the streak must not hold.
+  const ambiguousRun = (last: string): FactRun => ({
+    step: 's2',
+    failures: [
+      { test, fingerprint: fingerprintOf(last === 'boom' ? 'a different boom' : 'boom') },
+      { test, fingerprint: fingerprintOf(last) },
+    ],
+  })
+
+  it.each(['boom', 'a different boom'])(
+    'marks no step when an ambiguous run sits between two identical failing runs, last %s',
+    (last) => {
+      expect(looping([runOn('s2', 'boom'), ambiguousRun(last), runOn('s2', 'boom')])).toEqual(new Set())
+    },
+  )
+
+  it.each(['boom', 'a different boom'])(
+    'does not let an ambiguous run extend a streak, last %s',
+    (last) => {
+      expect(looping([runOn('s2', 'boom'), runOn('s2', 'boom'), ambiguousRun(last)])).toEqual(new Set())
+    },
+  )
+
+  it('counts a run whose duplicate entries agree as one run, so two runs are no loop', () => {
+    const duplicated = (): FactRun => ({
+      step: 's2',
+      failures: [
+        { test, fingerprint: fingerprintOf('boom') },
+        { test, fingerprint: fingerprintOf('boom') },
+      ],
+    })
+    expect(looping([duplicated(), duplicated(), runOn('s2', 'boom')])).toEqual(new Set(['s2']))
+    expect(looping([duplicated(), duplicated()])).toEqual(new Set())
   })
 
   it('marks no step for no runs', () => {

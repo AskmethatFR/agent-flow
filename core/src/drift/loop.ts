@@ -27,9 +27,23 @@ export const runsOf = (entries: readonly FactEntry[]): readonly FactRun[] => {
   return runs
 }
 
-// The steps a test failed LOOP_RUNS runs in a row on, with the same fingerprint.
+// The steps a test failed LOOP_RUNS runs in a row on, with the same fingerprint. A run counts once
+// per test, whatever the number of failure entries it carries (a colliding `it.each` title, F1 of the
+// S22 barrier); a run carrying two fingerprints of one test neither counts nor extends a streak, and
+// the run after it starts a fresh one.
+const AMBIGUOUS = null
+
+const failuresPerTestOf = (failures: readonly Failure[]): Map<string, string | null> => {
+  const fingerprints = new Map<string, string | null>()
+  for (const { test, fingerprint } of failures) {
+    const seen = fingerprints.get(test)
+    fingerprints.set(test, seen === undefined ? fingerprint : seen === fingerprint ? seen : AMBIGUOUS)
+  }
+  return fingerprints
+}
+
 export const loopingStepsOf = (runs: readonly FactRun[]): ReadonlySet<string> => {
-  const streaks = new Map<string, Map<string, { readonly fingerprint: string; readonly count: number }>>()
+  const streaks = new Map<string, Map<string, { readonly fingerprint: string; readonly count: number } | null>>()
   const looping = new Set<string>()
   for (const { step, failures } of runs) {
     let perTest = streaks.get(step)
@@ -37,12 +51,16 @@ export const loopingStepsOf = (runs: readonly FactRun[]): ReadonlySet<string> =>
       perTest = new Map()
       streaks.set(step, perTest)
     }
-    const failing = new Set(failures.map(({ test }) => test))
     // Q3: a test the run did not fail loses its streak; the streaks of other steps stay untouched.
+    const failing = failuresPerTestOf(failures)
     for (const test of perTest.keys()) if (!failing.has(test)) perTest.delete(test)
-    for (const { test, fingerprint } of failures) {
+    for (const [test, fingerprint] of failing) {
+      if (fingerprint === AMBIGUOUS) {
+        perTest.set(test, null)
+        continue
+      }
       const streak = perTest.get(test)
-      const count = streak !== undefined && streak.fingerprint === fingerprint ? streak.count + 1 : 1
+      const count = streak !== undefined && streak !== null && streak.fingerprint === fingerprint ? streak.count + 1 : 1
       perTest.set(test, { fingerprint, count })
       if (count >= LOOP_RUNS) looping.add(step)
     }

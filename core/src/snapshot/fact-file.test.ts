@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { digestOf } from '../drift'
 import { buildSnapshot, factEntriesOf } from './index'
 import { readMutationReport } from './mutation-report'
 import { readTestReport } from './test-report'
@@ -569,5 +570,49 @@ describe('buildSnapshot error order with the fact file and unattached entries', 
   it('lists the errors of an unusable plan as plan, unattached-entry, ci-status, agent-state, with no fact-file error', () => {
     const snapshot = everyFileBroken('{')
     expect(snapshot.errors.map((error) => error.file)).toEqual(['plan.json', 'unattached-entry', 'ci-status', 'agent-state'])
+  })
+})
+
+// S22 (F2 of the feature barrier): buildSnapshot carries the loop mark from drift/loop.ts onto the
+// step, and only there; the key is absent when the step does not loop.
+const failingLine = (step: string, message: string): string =>
+  factLine({
+    step,
+    passed: 2,
+    total: 3,
+    failedSuites: 1,
+    failures: [{ test: 'core/src/drift/loop.test.ts > counts three', fingerprint: digestOf(message) }],
+  })
+
+const loopingSnapshotOf = (lines: readonly string[], ...ids: string[]) => {
+  const { entries } = recordedEntriesOf(`${lines.join('\n')}\n`)
+  return factsOf(entries, ...ids)
+}
+
+describe('buildSnapshot, the loop mark of a step (S22)', () => {
+  it('marks the step whose test failed three confirmed runs in a row', () => {
+    const snapshot = loopingSnapshotOf([failingLine('s1', 'boom'), failingLine('s1', 'boom'), failingLine('s1', 'boom')], 's1')
+    expect(snapshot.steps[0]?.looping).toBe(true)
+  })
+
+  it('gives the unrelated step no looping key', () => {
+    const snapshot = loopingSnapshotOf(
+      [failingLine('s1', 'boom'), failingLine('s1', 'boom'), failingLine('s1', 'boom'), factLine({ step: 's2' })],
+      's1',
+      's2',
+    )
+    expect(snapshot.steps[0]?.looping).toBe(true)
+    expect(snapshot.steps[1]?.id).toBe('s2')
+    expect(Object.hasOwn(snapshot.steps[1] as object, 'looping')).toBe(false)
+  })
+
+  it('gives a step with a two-run streak no looping key', () => {
+    const snapshot = loopingSnapshotOf([failingLine('s1', 'boom'), failingLine('s1', 'boom')], 's1')
+    expect(Object.hasOwn(snapshot.steps[0] as object, 'looping')).toBe(false)
+  })
+
+  it('gives no looping key without any verified-facts entry', () => {
+    const snapshot = buildSnapshot({ plan: planOf('s1') }, now)
+    expect(Object.hasOwn(snapshot.steps[0] as object, 'looping')).toBe(false)
   })
 })

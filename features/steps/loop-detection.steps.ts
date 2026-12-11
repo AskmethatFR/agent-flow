@@ -245,5 +245,11 @@ Then('no token figure is shown', function (this: LoopWorld): void {
 })
 
 Then('the plan rail shows no {string} mark', function (this: LoopWorld, mark: string): void {
+  // F4 of the S22 barrier: the runs are filed under the steps of the plan, so the absence of the
+  // mark cannot pass because no fact reached the rail.
+  const recorded = readFileSync(join(this.root, '.agent-flow', 'verified-facts.jsonl'), 'utf8')
+  for (const id of (this.steps ?? []).map((step) => String(step.id))) {
+    assert.ok(recorded.includes(`"step":"${id}"`), `no run was filed under ${id}: ${recorded}`)
+  }
   assert.ok(!this.texts.includes(mark), JSON.stringify(this.texts))
 })
