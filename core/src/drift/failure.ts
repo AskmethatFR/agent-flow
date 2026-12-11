@@ -10,11 +10,12 @@ export const byTestId = (a: { readonly test: string }, b: { readonly test: strin
 // Slice S24: noise that changes from run to run must not change the fingerprint. Security: the colour
 // codes are stripped first (one linear scan), then the text is cut to MAX_MESSAGE_LENGTH, then the
 // other patterns run; none has a nested or overlapping quantifier, so the cost grows with the
-// bound, never with the content. A path needs two segments or more, so a route like `/login` stays.
+// bound, never with the content. Only a file-like path (its last segment has an
+// extension, then optional :line:col) is noise: a route or an extensionless path like `/api/users` stays.
 export const MAX_MESSAGE_LENGTH = 4096
 
 const NOISE: readonly (readonly [RegExp, string])[] = [
-  [/(?<![\w/])\/(?:[\w.-]+\/)+[\w.-]+(?::\d+){0,2}/g, '<path>'],
+  [/(?<![\w/])\/(?:[\w.-]+\/){0,32}[\w-]+(?:\.[\w-]+)+(?::\d+){0,2}/g, '<path>'],
   [/\d{1,2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?/g, '<time>'],
   [/\b\d{1,10}(?:\.\d{1,10})? ?m?s\b/g, '<duration>'],
 ]

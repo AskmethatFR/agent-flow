@@ -286,13 +286,20 @@ describe('normalisedMessage', () => {
 
   it.each([
     ['GET /a 404', 'GET /b 404'],
+    ['GET /api/users 404', 'GET /api/orders 404'],
+    ['at /tmp/a1/build', 'at /tmp/b2/build'],
     ["expected '/login' to be '/home'", "expected '/home' to be '/login'"],
-  ])('keeps the single-segment routes of %j and %j apart', (first, second) => {
+  ])('keeps the routes and extensionless paths of %j and %j apart', (first, second) => {
     expect(normalisedMessage(first)).not.toBe(normalisedMessage(second))
   })
 
   it.each([
     ['and/or', 'and/or'],
+    ['GET /api/users 404', 'GET /api/users 404'],
+    ['at /tmp/a1/build', 'at /tmp/a1/build'],
+    ['at /x.ts:3', 'at <path>'],
+    ['at /tmp/long-name.ts', 'at <path>'],
+    ['at /tmp/a.b/x.test.ts', 'at <path>'],
     ['at /tmp/a1/x.ts:12:5 now', 'at <path> now'],
     ['boom 12:01:33.123', 'boom <time>'],
     ['boom a2s', 'boom a2s'],
