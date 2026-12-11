@@ -80,7 +80,7 @@ Design section 6 ([[drift-detection]]) names the threats; this section records w
 
 Known limits (ruled by the user on #225):
 
-- **An answer to an out_of_scope item counts since S13 (#228)** (this bullet said "refused until S13" on #225): the answer record's `Approve` line for `drift:out_of_scope:<digestOf(path)>` drops that exact path before the scope matches, and a `Reject` line leaves the item answered and filters nothing, the recorded scope byte for byte untouched ([[approved-out-of-scope-paths]]). An out_of_scope id passes `isListedDriftId` by shape alone ([[drift-approval]]).
+- **An answer to an out_of_scope item counts since S13 (#228)** (this bullet said "refused until S13" on #225): `driftOf` drops the item whose id the daemon's answer record holds, whatever the answer, so an `Approve` or a `Reject` line for `drift:out_of_scope:<digestOf(path)>` takes that item out of the queue and nothing widens the recorded scope, which stays byte for byte untouched ([[approved-out-of-scope-paths]]). An out_of_scope id passes `isListedDriftId` by shape alone ([[drift-approval]]).
 - **A repository that tracks `.agent-flow/`** lists its own `plan.json` and `scope.json` (and any other tracked file there) as out of scope whenever they change, since nothing exempts that folder. This repository ignores `.agent-flow/`.
 - **`role` is empty** on an issue-level item: no step, no role; the wire keeps `role` a string.
 - **Submodule work trees** are not inspected (`--ignore-submodules=dirty`, above).

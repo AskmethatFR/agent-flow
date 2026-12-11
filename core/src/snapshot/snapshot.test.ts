@@ -2324,7 +2324,7 @@ describe('buildSnapshot with the changes git lists', () => {
     expect(snapshot.errors).toStrictEqual([])
   })
 
-  // S13: an approval drops exactly the path its item digests to, never its siblings and never the scope.
+  // S13: the daemon record is the only thing that clears an item, and only the answered path's item leaves the queue.
   it('lists no out_of_scope item for a path the answer record approves, and still lists its sibling', () => {
     const answer = JSON.stringify({
       id: `drift:out_of_scope:${digestOf('daemon/src/main.ts')}`,
