@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { MAX_FAILURES, MAX_TEST_ID_LENGTH } from '../contracts/verified-facts'
 import { readTestReport } from '../snapshot/test-report'
-import { byTestId, failuresOf } from './failure'
+import { MAX_MESSAGE_LENGTH, byTestId, failuresOf, normalisedMessage } from './failure'
 
 // Test list (slice S21):
 // - a red vitest report gives one failure per failed test: `<file> > <fullName>` and the fingerprint
@@ -12,6 +12,9 @@ import { byTestId, failuresOf } from './failure'
 // - failures are sorted by test id across suites; failures of one id keep their report order
 // - a test id at MAX_TEST_ID_LENGTH is kept, one past it is dropped, before the cap counts
 // - at most MAX_FAILURES failures, the smallest ids
+// - (S24) a message is normalised before it is fingerprinted: paths, clock times, durations and ANSI
+//   colour codes are noise, so two messages that differ only in them share one fingerprint
+// - (S24) the normalisation reads at most MAX_MESSAGE_LENGTH characters and runs in linear time
 // - Security F1: the id names the file the capture gives back for the suite name (a path relative to
 //   the worktree); a test whose file the capture refuses is dropped before the bounds apply
 
@@ -236,5 +239,59 @@ describe('failuresOf', () => {
         { test: 'b.test.ts > same', fingerprint: 'fp(second)' },
       ],
     })
+  })
+})
+
+describe('normalisedMessage', () => {
+  const ESC = String.fromCharCode(27)
+
+  it.each([
+    ['boom at /tmp/a1/x.ts:12', 'boom at /tmp/b2/x.ts:98'],
+    ['boom 12:01:33', 'boom 13:15:02'],
+    ['boom 12:01', 'boom 13:15'],
+    ['boom after 41 ms', 'boom after 1203 ms'],
+    ['boom after 1.5s', 'boom after 20 s'],
+    [`${ESC}[31mboom${ESC}[39m`, 'boom'],
+    [`${ESC}[1;31mboom${ESC}[0m`, 'boom'],
+  ])('gives %j and %j the same text', (first, second) => {
+    expect(normalisedMessage(first)).toBe(normalisedMessage(second))
+  })
+
+  it.each([
+    ['expected 2 to be 3', 'expected 2 to be 4'],
+    ['boom at /tmp/a.ts', 'bang at /tmp/a.ts'],
+    ['boom after 41 msg', 'boom after 87 msg'],
+    ['boom 12:01', 'boom 12'],
+  ])('keeps %j and %j apart', (first, second) => {
+    expect(normalisedMessage(first)).not.toBe(normalisedMessage(second))
+  })
+
+  it('leaves a message without noise as it is', () => {
+    expect(normalisedMessage('expected 2 to be 3')).toBe('expected 2 to be 3')
+  })
+
+  it('reads at most MAX_MESSAGE_LENGTH characters', () => {
+    expect(normalisedMessage('a'.repeat(MAX_MESSAGE_LENGTH + 5))).toBe('a'.repeat(MAX_MESSAGE_LENGTH))
+  })
+
+  it.each([
+    ['slashes', '/'.repeat(MAX_MESSAGE_LENGTH)],
+    ['escape openers', `${ESC}[`.repeat(MAX_MESSAGE_LENGTH)],
+    ['digits', '1'.repeat(MAX_MESSAGE_LENGTH)],
+    ['colons', '1:'.repeat(MAX_MESSAGE_LENGTH)],
+    ['dots', '1.'.repeat(MAX_MESSAGE_LENGTH)],
+  ])('stays fast on a hostile message of %s', (_, message) => {
+    const start = performance.now()
+    normalisedMessage(message)
+    expect(performance.now() - start).toBeLessThan(200)
+  })
+})
+
+describe('failuresOf, noisy messages', () => {
+  it('fingerprints the normalised message', () => {
+    const text = vitestReport([
+      { name: 'a.test.ts', assertionResults: [assertionOf('one', 'failed', ['boom after 41 ms'])] },
+    ])
+    expect(failuresOfReport(text)).toEqual({ failures: [{ test: 'a.test.ts > one', fingerprint: `fp(${normalisedMessage('boom after 87 ms')})` }] })
   })
 })

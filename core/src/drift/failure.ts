@@ -7,6 +7,21 @@ export type Failure = { readonly test: string; readonly fingerprint: string }
 export const byTestId = (a: { readonly test: string }, b: { readonly test: string }): number =>
   a.test < b.test ? -1 : Number(a.test > b.test)
 
+// Slice S24: noise that changes from run to run must not change the fingerprint. Security: the input is
+// cut to MAX_MESSAGE_LENGTH first, and every pattern below is one linear scan (no nested or
+// overlapping quantifier), so the cost grows with the bound, never with the content.
+export const MAX_MESSAGE_LENGTH = 4096
+
+const NOISE: readonly (readonly [RegExp, string])[] = [
+  [/\u001b\[[0-9;]{0,16}m/g, ''],
+  [/\/\S+/g, '<path>'],
+  [/\d{1,2}:\d{2}(?::\d{2})?/g, '<time>'],
+  [/\d{1,10}(?:\.\d{1,10})? ?m?s\b/g, '<duration>'],
+]
+
+export const normalisedMessage = (message: string): string =>
+  NOISE.reduce((text, [noise, mark]) => text.replace(noise, mark), message.slice(0, MAX_MESSAGE_LENGTH))
+
 // verified-fact:2 (slice S21): each failed test becomes its id `<file> > <name>` and the fingerprint
 // of its message, never the message. The capture supplies both functions: fingerprintOf is core's
 // digestOf (sha256/128); relativeFileOf turns the suite file into a path relative to the worktree,
@@ -30,5 +45,5 @@ export const failuresOf = (
   // A run with no failure keeps the verified-fact:1 shape: no failures field.
   return kept.length === 0
     ? {}
-    : { failures: kept.map(({ test, message }) => ({ test, fingerprint: fingerprintOf(message) })) }
+    : { failures: kept.map(({ test, message }) => ({ test, fingerprint: fingerprintOf(normalisedMessage(message)) })) }
 }

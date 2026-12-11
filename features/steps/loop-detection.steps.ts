@@ -187,6 +187,27 @@ Given(
   },
 )
 
+// S5: three runs on the one step in progress, the same test failing with a message each; the table
+// writes the ESC character as the six characters \u001b, decoded here before the report is written.
+Given(
+  'three captured runs on {string} in which the same test fails with the messages {string}, {string} and {string}',
+  function (this: LoopWorld, step: string, first: string, second: string, third: string): void {
+    this.steps = stepsOfPlan(this)
+    assert.deepEqual(
+      this.steps.filter((candidate) => candidate.status === 'in_progress').map((candidate) => candidate.id),
+      [step],
+      `step ${step} is not the only step in progress`,
+    )
+    const home = beginCapture(this)
+    const { file, name } = splitTestId(loopTest)
+    for (const message of [first, second, third].map((text) => text.replaceAll('\\u001b', '\u001b'))) {
+      this.loopFailure = { test: loopTest, message }
+      writeVitestReport(this, 3, [{ title: name, message }], file)
+      captureRun(this, home)
+    }
+  },
+)
+
 // The same test fails on each named step in turn: every run states the role of its step, so the hook
 // files it under that step.
 Given(
