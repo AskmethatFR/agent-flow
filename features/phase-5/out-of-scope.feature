@@ -70,7 +70,7 @@ Feature: A file changed outside the scope is listed to decide
     Then the To decide queue lists one tamper item for scope.json offering the single option "Acknowledge"
     And the To decide queue lists one out_of_scope item for "daemon/src/main.ts"
 
-  @scenario:S9 @wip
+  @scenario:S9
   Scenario: An entry added by a later run stays out until approved
     Given a first writer run recorded the scope entry "core/src/drift/**"
     And a later writer run recorded the entries "core/src/drift/**" and "daemon/**"
@@ -79,7 +79,7 @@ Feature: A file changed outside the scope is listed to decide
     Then the To decide queue lists one widening item for the entry "daemon/**"
     And the To decide queue lists one out_of_scope item for "daemon/src/main.ts"
 
-  @scenario:S10 @wip
+  @scenario:S10
   Scenario: A narrowing run needs no approval
     Given a first writer run recorded the entries "core/src/drift/**" and "daemon/**"
     And a later writer run recorded the entry "core/src/drift/**" only
@@ -137,7 +137,7 @@ Feature: A file changed outside the scope is listed to decide
     When the panel polls the snapshot
     Then the To decide queue lists one out_of_scope item for "package-lock.json"
 
-  @scenario:S17 @wip
+  @scenario:S17
   Scenario: An approved widening brings its entry into scope
     Given a first writer run recorded the scope entry "core/src/drift/**"
     And a later writer run recorded the entries "core/src/drift/**" and "daemon/**"

@@ -38,6 +38,11 @@ const refusalOf = (subject: string): string | null => {
   return null
 }
 
+// The id of a drift item, built once for driftOf and for the readers of an answer (scope-record.ts); a subject
+// refusalOf turns down gets none, so no answer can name it.
+export const driftIdOf = (kind: string, subject: string): string | null =>
+  refusalOf(subject) === null ? `${DRIFT_ID_PREFIX}${kind}:${digestOf(subject)}` : null
+
 type Listed = { readonly items: readonly QueuedRequest[]; readonly errors: readonly ContractError[] }
 
 // The candidates of one source, its refusals capped under its file: an issue-level candidate has no step (Q8), so
@@ -53,7 +58,7 @@ const listedOf = (candidates: readonly DriftCandidate[], file: string, answered:
       refused.push({ file, location, field: 'id', message: refusal })
       continue
     }
-    const id = `${DRIFT_ID_PREFIX}${kind}:${digestOf(subject)}`
+    const id = driftIdOf(kind, subject) as string
     if (answered?.has(id) || listed.has(id)) continue
     listed.add(id)
     items.push({
