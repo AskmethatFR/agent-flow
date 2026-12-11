@@ -714,7 +714,7 @@ describe('getSnapshot', () => {
 
     beforeEach(() => {
       gitAsked = []
-      gitRead = async () => ({ changes: 'core/a.ts\0daemon/src/main.ts\0' })
+      gitRead = async () => ({ changes: 'core/a.ts\0daemon/src/main.ts\0', untracked: '' })
       handler = createGetSnapshot({ io, now: () => now, ciStatus, home: homeOf(), gitChanges })
     })
 
@@ -777,7 +777,7 @@ describe('getSnapshot', () => {
     ])('keeps the rest of the snapshot and adds one git-changes error when %s', async (_, read, message) => {
       const worktree = worktreeWith('a', planWith('#1', 'todo'))
       writeScopeRuns(worktree, scopeRun())
-      gitRead = async () => ({ changes: '' })
+      gitRead = async () => ({ changes: '', untracked: '' })
       const baseline = await snapshotOf(worktree)
       gitRead = read
       const reply = await getSnapshot({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }))

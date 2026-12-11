@@ -31,7 +31,7 @@ export type GetSnapshotDeps = {
   readonly home: string
   // The environment that locates the operator's standard-steps.json (XDG_CONFIG_HOME); without it none is read.
   readonly env?: Readonly<Record<string, string | undefined>>
-  // Lists the paths changed since the merge-base of HEAD and the recorded target ref; without it none is listed.
+  // Lists the paths changed since the merge-base of HEAD and the recorded target ref, and the untracked ones; without it none is listed.
   readonly gitChanges?: GitChangesSource
 }
 
@@ -103,7 +103,7 @@ export const createGetSnapshot =
       ...('status' in ci ? { ciStatus: ci.status } : {}),
       ...(env === undefined ? {} : { standardSteps: readStandardSteps(io, env, home, realWorktree) }),
       scopeRuns,
-      ...(git !== null && 'changes' in git ? { gitChanges: git.changes } : {}),
+      ...(git !== null && 'changes' in git ? { gitChanges: git.changes, untrackedChanges: git.untracked } : {}),
     }
     const snapshot = buildSnapshot(files, now(), agentStatus)
     const hostErrors = [

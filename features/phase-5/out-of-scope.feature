@@ -21,14 +21,14 @@ Feature: A file changed outside the scope is listed to decide
     When the panel polls the snapshot
     Then the To decide queue lists no out_of_scope item
 
-  @scenario:S3 @wip
+  @scenario:S3
   Scenario: A new untracked file outside scope is listed
     Given a recorded scope with the entry "core/src/drift/**" and the recorded base "a1b2c3d"
     And the file "notes/scratch.md" is new, untracked and not ignored
     When the panel polls the snapshot
     Then the To decide queue lists one out_of_scope item for "notes/scratch.md"
 
-  @scenario:S4 @wip
+  @scenario:S4
   Scenario: A file under a gitignored folder is not listed
     Given a recorded scope with the entry "core/src/drift/**" and the recorded base "a1b2c3d"
     And "dist/" is gitignored and the file "dist/bundle.js" exists under it

@@ -101,4 +101,18 @@ describe('outOfScopeChangesOf', () => {
     expect(outOfScopeChangesOf(null, 'daemon/a.ts\0')).toEqual({ candidates: [], errors: [] })
     expect(outOfScopeChangesOf(record, undefined)).toEqual({ candidates: [], errors: [] })
   })
+
+  it('lists the untracked paths outside the recorded scope after the tracked ones', () => {
+    expect(outOfScopeChangesOf(record, 'daemon/a.ts\0', 'notes/new.md\0core/kept.ts\0')).toEqual({
+      candidates: [item('daemon/a.ts'), item('notes/new.md')],
+      errors: [],
+    })
+  })
+
+  it(`gives one git-changes error when the untracked output lists more than ${MAX_CHANGED_FILES} files`, () => {
+    const many = Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, index) => `notes/f${index}\0`).join('')
+    const result = outOfScopeChangesOf(record, '', many)
+    expect(result.candidates).toHaveLength(MAX_CHANGED_FILES)
+    expect(result.errors).toEqual([expect.objectContaining({ file: 'git-changes', location: null, field: null })])
+  })
 })

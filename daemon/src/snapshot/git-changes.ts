@@ -7,7 +7,7 @@ import type { ExecFile } from './ci-status'
 
 export type GitChangesUnavailable = { readonly unavailable: 'git-missing' | 'git-failed' }
 
-export type GitChangesRead = { readonly changes: string } | GitChangesUnavailable
+export type GitChangesRead = { readonly changes: string; readonly untracked: string } | GitChangesUnavailable
 
 // The target is a ref name core validated from the host's run record (scope-record.ts), never one git config gives.
 export type GitChangesSource = (worktree: string, target: string) => Promise<GitChangesRead>
@@ -34,6 +34,17 @@ const argsOf = (target: string): string[] => [
   '--',
 ]
 
+const untrackedArgs: readonly string[] = [
+  '--no-optional-locks',
+  '-c',
+  'core.fsmonitor=false',
+  'ls-files',
+  '--others',
+  '--exclude-standard',
+  '-z',
+  '--',
+]
+
 const failureOf = (error: { code?: unknown }): GitChangesUnavailable =>
   ({ unavailable: error.code === 'ENOENT' ? 'git-missing' : 'git-failed' })
 
@@ -56,13 +67,17 @@ export const createGitRunner =
         // GIT_NO_LAZY_FETCH: a partial clone never fetches a missing object through the repository's transport config.
         env: { PATH: absolutePathEntries(env.PATH).join(delimiter), GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' },
       }
-      try {
-        execFile(git, argsOf(target), options, (error, stdout) => {
-          resolve(error === null ? { changes: stdout } : failureOf(error))
-        })
-      } catch {
-        resolve({ unavailable: 'git-failed' })
+      const read = (args: readonly string[], done: (stdout: string) => void): void => {
+        try {
+          execFile(git, args, options, (error, stdout) => {
+            if (error === null) done(stdout)
+            else resolve(failureOf(error))
+          })
+        } catch {
+          resolve({ unavailable: 'git-failed' })
+        }
       }
+      read(argsOf(target), (changes) => read(untrackedArgs, (untracked) => resolve({ changes, untracked })))
     })
 
 const unavailableMessages: Record<GitChangesUnavailable['unavailable'], string> = {

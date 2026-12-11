@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -27,7 +27,7 @@ const failure = (code: unknown, extra: object = {}): Error & { code?: unknown } 
 const git = '/opt/bin/git'
 
 describe('createGitRunner', () => {
-  it('runs the resolved git once from the worktree: fixed arguments, the target as a remote-tracking ref, bounded', async () => {
+  it('runs the resolved git twice from the worktree: the diff and the untracked read, fixed arguments, the target as a remote-tracking ref, bounded', async () => {
     const { exec, calls } = recording({ error: null, stdout: '' })
     await createGitRunner(exec, git, { PATH: '/bin' })('/work/tree', 'origin/main')
     expect(calls).toEqual([
@@ -48,6 +48,17 @@ describe('createGitRunner', () => {
           'refs/remotes/origin/main',
           '--',
         ],
+        options: {
+          cwd: '/work/tree',
+          timeout: 10_000,
+          maxBuffer: 1_048_576,
+          encoding: 'utf8',
+          env: { PATH: '/bin', GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' },
+        },
+      },
+      {
+        file: git,
+        args: ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'ls-files', '--others', '--exclude-standard', '-z', '--'],
         options: {
           cwd: '/work/tree',
           timeout: 10_000,
@@ -85,7 +96,10 @@ describe('createGitRunner', () => {
 
   it('hands back the raw stdout untouched', async () => {
     const { exec } = recording({ error: null, stdout: 'a b\0c\nd\0' })
-    expect(await createGitRunner(exec, git, {})('/work/tree', 'origin/main')).toEqual({ changes: 'a b\0c\nd\0' })
+    expect(await createGitRunner(exec, git, {})('/work/tree', 'origin/main')).toEqual({
+      changes: 'a b\0c\nd\0',
+      untracked: 'a b\0c\nd\0',
+    })
   })
 
   it('reports a missing git without running anything when none was resolved', async () => {
@@ -113,6 +127,16 @@ describe('createGitRunner', () => {
       throw new Error('boom')
     }
     expect(await createGitRunner(exploding, git, {})('/work/tree', 'origin/main')).toEqual({ unavailable: 'git-failed' })
+  })
+
+  it('reports a git failure when the untracked read fails', async () => {
+    const calls: Call[] = []
+    const exec: ExecFile = (file, args, options, callback) => {
+      calls.push({ file, args, options })
+      callback(args.includes('ls-files') ? failure(128) : null, 'a\0')
+    }
+    expect(await createGitRunner(exec, git, {})('/work/tree', 'origin/main')).toEqual({ unavailable: 'git-failed' })
+    expect(calls).toHaveLength(2)
   })
 })
 
@@ -178,13 +202,25 @@ describe('with git on disk', () => {
     write('core/a.ts', '2')
     write('core/b c.ts', '1')
     run('add', 'core/b c.ts')
-    expect(await changes()).toEqual({ changes: 'core/a.ts\0core/b c.ts\0' })
+    expect(await changes()).toEqual({ changes: 'core/a.ts\0core/b c.ts\0', untracked: '' })
+  })
+
+  it('lists the untracked files that are not ignored, NUL-terminated', async () => {
+    write('notes/new.md', '1')
+    write('notes/other.md', '1')
+    expect(await changes()).toEqual({ changes: '', untracked: 'notes/new.md\0notes/other.md\0' })
+  })
+
+  it('lists no file under a gitignored folder', async () => {
+    appendFileSync(join(worktree, '.git', 'info', 'exclude'), 'dist/\n')
+    write('dist/bundle.js', '1')
+    expect(await changes()).toEqual({ changes: '', untracked: '' })
   })
 
   it('takes origin/main as the remote-tracking ref, never a local branch of that name', async () => {
     run('branch', 'origin/main', 'main')
     write('core/a.ts', '2')
-    expect(await changes()).toEqual({ changes: 'core/a.ts\0' })
+    expect(await changes()).toEqual({ changes: 'core/a.ts\0', untracked: '' })
   })
 
   it('runs neither the fsmonitor hook nor an external diff the repository configures', async () => {
@@ -195,7 +231,7 @@ describe('with git on disk', () => {
     run('config', 'core.fsmonitor', program)
     run('config', 'diff.external', program)
     write('core/a.ts', '2')
-    expect(await changes()).toEqual({ changes: 'core/a.ts\0' })
+    expect(await changes()).toEqual({ changes: 'core/a.ts\0', untracked: '' })
     expect(existsSync(marker)).toBe(false)
   })
 
@@ -205,7 +241,7 @@ describe('with git on disk', () => {
     run('replace', run('rev-parse', 'origin/main'), empty)
     run('replace', run('rev-parse', 'main'), empty)
     write('core/a.ts', '2')
-    expect(await changes()).toEqual({ changes: 'core/a.ts\0' })
+    expect(await changes()).toEqual({ changes: 'core/a.ts\0', untracked: '' })
   })
 
   // Security F3: git never looks inside a submodule's work tree, yet a submodule whose commit moved is listed.
@@ -227,12 +263,12 @@ describe('with git on disk', () => {
     run('update-ref', 'refs/remotes/origin/main', 'HEAD')
     const mod = join(worktree, 'mod')
     writeFileSync(join(mod, 'tracked.txt'), 'dirty')
-    expect(await changes()).toEqual({ changes: '' })
+    expect(await changes()).toEqual({ changes: '', untracked: '' })
     execFileSync('git', ['-c', 'user.name=A', '-c', 'user.email=a@example.invalid', 'commit', '-q', '-am', 'moved'], {
       cwd: mod,
       env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
     })
-    expect(await changes()).toEqual({ changes: 'mod\0' })
+    expect(await changes()).toEqual({ changes: 'mod\0', untracked: '' })
   })
 
   it('reports a git failure when the target ref does not exist', async () => {

@@ -40,6 +40,7 @@ describe('the daemon snapshot wiring', () => {
         env: { PATH: bin, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
       }).trim()
     git('init', '-q', '-b', 'work')
+    writeFileSync(join(worktree, '.git', 'info', 'exclude'), '.agent-flow/\n')
     writeFileSync(join(worktree, 'main.ts'), '1')
     git('add', '-A')
     git('commit', '-q', '-m', 'base')
