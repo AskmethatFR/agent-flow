@@ -266,6 +266,16 @@ describe('normalisedMessage', () => {
     expect(normalisedMessage(first)).not.toBe(normalisedMessage(second))
   })
 
+  it.each([
+    ['boom at /tmp/a1/x.ts:12', 'boom at <path>'],
+    ['boom 12:01:33', 'boom <time>'],
+    ['boom 9:15', 'boom <time>'],
+    ['boom after 41 ms', 'boom after <duration>'],
+    ['boom after 1.55s', 'boom after <duration>'],
+  ])('writes %j as %j', (message, expected) => {
+    expect(normalisedMessage(message)).toBe(expected)
+  })
+
   it('leaves a message without noise as it is', () => {
     expect(normalisedMessage('expected 2 to be 3')).toBe('expected 2 to be 3')
   })
