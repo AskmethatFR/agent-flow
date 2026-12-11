@@ -8,4 +8,6 @@ export type DriftCandidate = {
   readonly location: string | null
   readonly step: PlanStep | null
   readonly text: string
+  // An item that changes nothing offers one option; absent, the item offers Approve and Reject.
+  readonly options?: readonly string[]
 }

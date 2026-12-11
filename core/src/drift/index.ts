@@ -1,7 +1,7 @@
 export { touchesOf } from './touches'
 export { digestOf } from './digest'
 export { DRIFT_ID_PREFIX, isListedDriftId } from './drift'
-export { BRANCH_NAME, COMMIT_PATTERN, scopeRecordOf } from './scope-record'
+export { BRANCH_NAME, COMMIT_PATTERN, scopeRecordOf, scopeTamperOf } from './scope-record'
 export { GIT_CHANGES_FILE } from './out-of-scope'
 export { failuresOf } from './failure'
 export type { Failure } from './failure'

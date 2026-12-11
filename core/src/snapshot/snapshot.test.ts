@@ -2324,6 +2324,18 @@ describe('buildSnapshot with the changes git lists', () => {
     expect(snapshot.errors).toStrictEqual([])
   })
 
+  it.each([{ unavailable: 'unreadable' }, { unavailable: 'too-large' }] as const)(
+    'lists one scope_tamper item with a stable id at every poll when scope.json is %o',
+    (scopeFile) => {
+      const files = { plan, scopeRuns: scopeRuns('core/**'), scopeFile }
+      const tampers = (snapshot: Snapshot) => snapshot.queue.filter(({ type }) => type === 'scope_tamper')
+      const [first, ...others] = tampers(buildSnapshot(files, now))
+      expect(others).toStrictEqual([])
+      expect(first?.options).toStrictEqual(['Acknowledge'])
+      expect(tampers(buildSnapshot(files, now)).map(({ id }) => id)).toStrictEqual([first?.id])
+    },
+  )
+
   // S13: the daemon record is the only thing that clears an item, and only the answered path's item leaves the queue.
   it('lists no out_of_scope item for a path the answer record approves, and still lists its sibling', () => {
     const answer = JSON.stringify({

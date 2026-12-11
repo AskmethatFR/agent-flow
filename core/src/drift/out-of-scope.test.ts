@@ -87,7 +87,7 @@ describe('outOfScopeOf', () => {
 })
 
 describe('outOfScopeChangesOf', () => {
-  const record = { base: 'a'.repeat(40), target: 'origin/main', paths: ['core/**'] }
+  const record = { base: 'a'.repeat(40), target: 'origin/main', paths: ['core/**'], scope: '' }
 
   it('lists the changes outside the recorded scope, with the errors of the git output', () => {
     const many = Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, index) => `core/${index}\0`).join('')

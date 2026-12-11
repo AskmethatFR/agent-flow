@@ -808,6 +808,33 @@ describe('answerRequest for a drift item', () => {
     expect(existsSync(recordPath())).toBe(false)
   })
 
+  // out-of-scope S8: the recorded scope is in host state; the worktree's scope.json differs from it by a hand edit.
+  describe('for the tamper item of scope.json', () => {
+    const recordedText = `${JSON.stringify({ issue: '#225', paths: ['core/src/drift/**'] }, null, 2)}\n`
+    const editedText = `${JSON.stringify({ issue: '#225', paths: ['core/src/drift/**', 'daemon/**'] }, null, 2)}\n`
+    const tamperId = `drift:scope_tamper:${digestOf(`scope.json ${digestOf(editedText)}`)}`
+    const acknowledge = { workspaceId: 'w1', requestId: tamperId, answer: 'Acknowledge' }
+
+    beforeEach(() => {
+      const run = { at: '2026-12-10T09:00:00.000Z', invoker: 'pm', base: 'a'.repeat(40), target: 'origin/main', scope: recordedText }
+      mkdirSync(stateFolder(), { recursive: true })
+      writeFileSync(join(stateFolder(), 'scope-runs.jsonl'), `${JSON.stringify(run)}\n`)
+      writeFileSync(join(root, '.agent-flow', 'scope.json'), editedText)
+    })
+
+    it('records the answer to the tamper item the worktree lists', async () => {
+      expect(await answerWith(acknowledge)).toStrictEqual({ kind: 'answered', delivered: false })
+      expect(readFileSync(recordPath(), 'utf8')).toContain(tamperId)
+    })
+
+    it('refuses invalid-answer and writes nothing once scope.json equals the recorded scope', async () => {
+      writeFileSync(join(root, '.agent-flow', 'scope.json'), recordedText)
+      expect(await answerWith(acknowledge)).toStrictEqual({ kind: 'refused', reason: 'invalid-answer' })
+      expect(existsSync(responses)).toBe(false)
+      expect(existsSync(recordPath())).toBe(false)
+    })
+  })
+
   // S13 (#228): an out_of_scope id names the item driftOf computes for a path git listed; the answer accepts it
   // by shape alone, whether or not the plan lists anything of it.
   const pathDigest = digestOf('daemon/src/main.ts')

@@ -47,7 +47,7 @@ const listedOf = (candidates: readonly DriftCandidate[], file: string, answered:
   const refused: ContractError[] = []
   // Two subjects can share an id (two git paths decoded to the same U+FFFD text); the panel keys rows by id.
   const listed = new Set<string>()
-  for (const { kind, subject, location, step, text } of candidates) {
+  for (const { kind, subject, location, step, text, options } of candidates) {
     const refusal = refusalOf(subject)
     if (refusal !== null) {
       refused.push({ file, location, field: 'id', message: refusal })
@@ -62,7 +62,7 @@ const listedOf = (candidates: readonly DriftCandidate[], file: string, answered:
       role: step?.role ?? '',
       type: kind,
       text,
-      options: ['Approve', 'Reject'],
+      options: options ?? ['Approve', 'Reject'],
       blocking: false,
       waitingTime: null,
       origin: 'detected',
@@ -93,11 +93,19 @@ export const driftOf = (
 const outOfScopeId = /^drift:out_of_scope:[0-9a-f]{32}$/
 
 // An answer may name only an item the worktree lists now (the #219 security review): the plan-step items, read as the
-// snapshot reads them. An out_of_scope id (S13, #228) is well-formed by shape alone — driftOf computed it from a path
-// git listed, so listing stays the snapshot's job and the answer never re-reads it for one. A plan that cannot be
-// read lists none.
-export const isListedDriftId = (plan: AgentFlowFile, standardSteps: AgentFlowFile, id: string): boolean => {
+// snapshot reads them, and the issue-level items the caller hands over (the tamper item of scope.json, S14). An
+// out_of_scope id (S13, #228) is well-formed by shape alone — driftOf computed it from a path git listed, so listing
+// stays the snapshot's job and the answer never re-reads it for one. A plan that cannot be read lists none.
+export const isListedDriftId = (
+  plan: AgentFlowFile,
+  standardSteps: AgentFlowFile,
+  id: string,
+  issueLevel: readonly DriftCandidate[],
+): boolean => {
   if (outOfScopeId.test(id)) return true
   const read = readPlanFile(plan)
-  return read.accepted && driftOf(read.plan.steps, standardTitlesOf(standardSteps).titles).items.some((item) => item.id === id)
+  return (
+    read.accepted &&
+    driftOf(read.plan.steps, standardTitlesOf(standardSteps).titles, undefined, issueLevel).items.some((item) => item.id === id)
+  )
 }

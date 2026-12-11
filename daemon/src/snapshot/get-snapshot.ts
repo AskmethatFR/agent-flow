@@ -103,6 +103,7 @@ export const createGetSnapshot =
       ...('status' in ci ? { ciStatus: ci.status } : {}),
       ...(env === undefined ? {} : { standardSteps: readStandardSteps(io, env, home, realWorktree) }),
       scopeRuns,
+      scopeFile: readAgentFlowFile(io, realWorktree, 'scope.json'),
       ...(git !== null && 'changes' in git ? { gitChanges: git.changes, untrackedChanges: git.untracked } : {}),
     }
     const snapshot = buildSnapshot(files, now(), agentStatus)

@@ -61,7 +61,7 @@ Feature: A file changed outside the scope is listed to decide
     When the panel polls the snapshot
     Then the To decide queue lists one out_of_scope item for "daemon/src/main.ts"
 
-  @scenario:S8 @wip
+  @scenario:S8
   Scenario: A scope.json edited outside its writer is listed once and the recorded scope still applies
     Given a recorded scope with the entry "core/src/drift/**" and the recorded base "a1b2c3d"
     And .agent-flow/scope.json was edited by hand to add the entry "daemon/**"

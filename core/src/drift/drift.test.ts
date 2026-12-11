@@ -188,6 +188,12 @@ describe('driftOf', () => {
     })
   })
 
+  it('lists a candidate with its own options instead of Approve and Reject', () => {
+    const tamper = { kind: 'scope_tamper', subject: 'scope.json x', location: null, step: null, text: 'scope.json', options: ['Acknowledge'] }
+    const [item] = driftOf([], new Set(), undefined, [tamper]).items
+    expect(item).toMatchObject({ id: `drift:scope_tamper:${digestOf('scope.json x')}`, type: 'scope_tamper', options: ['Acknowledge'] })
+  })
+
   it('lists no issue-level item whose subject is past the cap, and gives one git-changes error naming no path', () => {
     const { items, errors } = driftOf([], new Set(), undefined, [outOfScope('a'.repeat(1025)), outOfScope('b.ts')])
     expect(items.map((item) => item.text)).toEqual(['b.ts'])
@@ -236,7 +242,7 @@ describe('isListedDriftId', () => {
   const missing = { unavailable: 'missing' } as const
 
   it('holds the id of a proposed step of the plan', () => {
-    expect(isListedDriftId(planOf(step('s2', 'planned'), step('s3', 'proposed')), missing, idOf('s3'))).toBe(true)
+    expect(isListedDriftId(planOf(step('s2', 'planned'), step('s3', 'proposed')), missing, idOf('s3'), [])).toBe(true)
   })
 
   it.each([
@@ -246,15 +252,32 @@ describe('isListedDriftId', () => {
     ['the plan is not a plan', '{"steps": []}', missing, idOf('s3')],
     ['its step has a standard title', planOf(step('s3', 'proposed', 'Review')), '{"titles": ["Review"]}', idOf('s3')],
   ] as const)('does not hold an id when %s', (_, plan, standardSteps, id) => {
-    expect(isListedDriftId(plan, standardSteps, id)).toBe(false)
+    expect(isListedDriftId(plan, standardSteps, id, [])).toBe(false)
+  })
+
+  // out-of-scope S8: the tamper item of the worktree's scope.json can be acknowledged; the caller hands over what it lists.
+  const tamper = { kind: 'scope_tamper', subject: 'scope.json x', location: null, step: null, text: 'scope.json', options: ['Acknowledge'] }
+  const tamperId = `drift:scope_tamper:${digestOf('scope.json x')}`
+
+  it('holds the id of a tamper item the caller lists', () => {
+    expect(isListedDriftId(planOf(), missing, tamperId, [tamper])).toBe(true)
+  })
+
+  it('does not hold the id of a tamper item the caller does not list', () => {
+    expect(isListedDriftId(planOf(), missing, tamperId, [])).toBe(false)
+    expect(isListedDriftId(planOf(), missing, `drift:scope_tamper:${digestOf('scope.json y')}`, [tamper])).toBe(false)
   })
 
   // S13 (#228): an out_of_scope id is well-formed by shape alone — driftOf computed it from a path git listed,
   // so the answer does not re-read the listing for one.
   const outOfScopeId = (digest: string): string => `drift:out_of_scope:${digest}`
 
+  it('does not hold an id that only ends like an out_of_scope id', () => {
+    expect(isListedDriftId(missing, missing, `x${outOfScopeId('a'.repeat(32))}`, [])).toBe(false)
+  })
+
   it('holds a well-formed out_of_scope id whether or not the plan lists it', () => {
-    expect(isListedDriftId(missing, missing, outOfScopeId('a'.repeat(32)))).toBe(true)
+    expect(isListedDriftId(missing, missing, outOfScopeId('a'.repeat(32)), [])).toBe(true)
   })
 
   // S13 (#228): the answer record is the only mechanism that clears an out_of_scope item, for either answer. The path
@@ -282,6 +305,6 @@ describe('isListedDriftId', () => {
     ['a trailing byte', `${'a'.repeat(32)}b`],
     ['an empty digest', ''],
   ] as const)('does not hold an out_of_scope id with %s', (_, digest) => {
-    expect(isListedDriftId(planOf(step('s3', 'proposed')), missing, outOfScopeId(digest))).toBe(false)
+    expect(isListedDriftId(planOf(step('s3', 'proposed')), missing, outOfScopeId(digest), [])).toBe(false)
   })
 })

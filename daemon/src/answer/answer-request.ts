@@ -3,13 +3,13 @@ import { join } from 'node:path'
 import { wakeOf } from '@agent-flow/core/agent-state'
 import type { Wake, WakeRecipient } from '@agent-flow/core/agent-state'
 import { MAX_TEXT_LENGTH, isResponseIdTaken, validateResponses } from '@agent-flow/core/contracts'
-import { DRIFT_ID_PREFIX, isListedDriftId } from '@agent-flow/core/drift'
+import { DRIFT_ID_PREFIX, isListedDriftId, scopeRecordOf, scopeTamperOf } from '@agent-flow/core/drift'
 import type { AgentFlowFile } from '@agent-flow/core/snapshot'
 import { z } from 'zod'
 import { agentOnWorktree } from '../snapshot/agent-status'
 import type { AgentEntry, AgentSource } from '../snapshot/agent-status'
 import type { WorkspaceReading, WorkspaceSource } from '../snapshot/get-snapshot'
-import { hostStateFolderOf, readAgentFlowFile, readAnswerRecordIn, readStandardSteps } from '../snapshot/read-agent-flow-file'
+import { hostStateFolderOf, readAgentFlowFile, readAnswerRecordIn, readScopeRuns, readStandardSteps } from '../snapshot/read-agent-flow-file'
 import type { ReadIo } from '../snapshot/read-agent-flow-file'
 import { realPathOf, worktreeRootOf } from '../snapshot/worktree-root'
 import { appendResponse } from './append-response'
@@ -205,7 +205,9 @@ export const createAnswerRequest =
     if (recordFolder !== null) {
       // A record folder exists only for a home (recordFolderOf).
       const standardSteps = readStandardSteps(io, env ?? {}, home as string, realWorktree)
-      if (!isListedDriftId(readAgentFlowFile(io, realWorktree, 'plan.json'), standardSteps, requestId)) {
+      const { record } = scopeRecordOf(readScopeRuns(io, home as string, realWorktree))
+      const tampered = scopeTamperOf(record, readAgentFlowFile(io, realWorktree, 'scope.json'))
+      if (!isListedDriftId(readAgentFlowFile(io, realWorktree, 'plan.json'), standardSteps, requestId, tampered)) {
         return refused('invalid-answer')
       }
       if (!recordTakes(answers, line)) return refused('cannot-write')

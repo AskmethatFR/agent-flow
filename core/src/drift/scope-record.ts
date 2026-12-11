@@ -4,10 +4,18 @@ import type { JsonlContract, LocatedRecord } from '../contracts/jsonl'
 import { validateScope } from '../contracts/scope'
 import { unavailableErrors } from '../snapshot/agent-flow-file'
 import type { AgentFlowFile } from '../snapshot/agent-flow-file'
+import { digestOf } from './digest'
+import type { DriftCandidate } from './drift-candidate'
 
 // What the detector trusts of the writer runs in host state (scope-runs.md): the first run's base, an ancestry
 // anchor only, and the target ref and scope entries of the last run.
-export type ScopeRecord = { readonly base: string; readonly target: string; readonly paths: readonly string[] }
+// `scope` is the text of the last run, what the writer put in scope.json: the worktree copy is checked against it.
+export type ScopeRecord = {
+  readonly base: string
+  readonly target: string
+  readonly paths: readonly string[]
+  readonly scope: string
+}
 
 export type ScopeRecordRead = { readonly record: ScopeRecord | null; readonly errors: readonly ContractError[] }
 
@@ -51,5 +59,20 @@ export const scopeRecordOf = (file: AgentFlowFile): ScopeRecordRead => {
   const first = (records[0] as LocatedRecord).record as ScopeRun
   const last = (records.at(-1) as LocatedRecord).record as ScopeRun
   const { paths } = JSON.parse(last.scope) as { paths: string[] }
-  return { record: { base: first.base, target: last.target, paths }, errors: [] }
+  return { record: { base: first.base, target: last.target, paths, scope: last.scope }, errors: [] }
+}
+
+// The writer leaves an atomically replaced regular file within the read limit, so any other text, or a file the
+// daemon cannot read as such (a link, a FIFO, a directory, too large), was made outside the writer. The recorded
+// scope applies either way (design section 1, row 3); the item only tells the operator. A text's subject holds its
+// digest, so acknowledging one edit does not hide the next; an unavailable file has one fixed subject. Only a missing
+// file is exempt (the agent deleting it changes nothing the detector trusts).
+export const scopeTamperOf = (record: ScopeRecord | null, worktreeCopy: AgentFlowFile | undefined): DriftCandidate[] => {
+  if (record === null || worktreeCopy === undefined) return []
+  if (typeof worktreeCopy === 'string' ? worktreeCopy === record.scope : worktreeCopy.unavailable === 'missing') return []
+  // The decoder turns each invalid byte into U+FFFD, so two different byte strings could share one digest: such a
+  // copy gets the fixed subject too.
+  const digestible = typeof worktreeCopy === 'string' && !worktreeCopy.includes('\uFFFD')
+  const subject = digestible ? `scope.json ${digestOf(worktreeCopy)}` : 'scope.json unavailable'
+  return [{ kind: 'scope_tamper', subject, location: null, step: null, text: 'scope.json', options: ['Acknowledge'] }]
 }
