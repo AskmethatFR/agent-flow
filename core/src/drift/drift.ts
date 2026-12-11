@@ -90,9 +90,18 @@ export const driftOf = (
 }
 
 // An answer may name only an item the worktree lists now (the #219 security review): the plan-step items, read as the
-// snapshot reads them. Out-of-scope items are not checked here, so an answer to one is refused until S13 lets it count.
-// A plan that cannot be read lists none.
-export const isListedDriftId = (plan: AgentFlowFile, standardSteps: AgentFlowFile, id: string): boolean => {
+// snapshot reads them, and the issue-level items the caller hands over (the tamper item of scope.json, S14). The
+// out-of-scope items are not handed over, so an answer to one is refused until S13 lets it count. A plan that cannot
+// be read lists none, as in the snapshot.
+export const isListedDriftId = (
+  plan: AgentFlowFile,
+  standardSteps: AgentFlowFile,
+  id: string,
+  issueLevel: readonly DriftCandidate[],
+): boolean => {
   const read = readPlanFile(plan)
-  return read.accepted && driftOf(read.plan.steps, standardTitlesOf(standardSteps).titles).items.some((item) => item.id === id)
+  return (
+    read.accepted &&
+    driftOf(read.plan.steps, standardTitlesOf(standardSteps).titles, undefined, issueLevel).items.some((item) => item.id === id)
+  )
 }

@@ -241,7 +241,7 @@ describe('isListedDriftId', () => {
   const missing = { unavailable: 'missing' } as const
 
   it('holds the id of a proposed step of the plan', () => {
-    expect(isListedDriftId(planOf(step('s2', 'planned'), step('s3', 'proposed')), missing, idOf('s3'))).toBe(true)
+    expect(isListedDriftId(planOf(step('s2', 'planned'), step('s3', 'proposed')), missing, idOf('s3'), [])).toBe(true)
   })
 
   it.each([
@@ -251,6 +251,19 @@ describe('isListedDriftId', () => {
     ['the plan is not a plan', '{"steps": []}', missing, idOf('s3')],
     ['its step has a standard title', planOf(step('s3', 'proposed', 'Review')), '{"titles": ["Review"]}', idOf('s3')],
   ] as const)('does not hold an id when %s', (_, plan, standardSteps, id) => {
-    expect(isListedDriftId(plan, standardSteps, id)).toBe(false)
+    expect(isListedDriftId(plan, standardSteps, id, [])).toBe(false)
+  })
+
+  // out-of-scope S8: the tamper item of the worktree's scope.json can be acknowledged; the caller hands over what it lists.
+  const tamper = { kind: 'scope_tamper', subject: 'scope.json x', location: null, step: null, text: 'scope.json', options: ['Acknowledge'] }
+  const tamperId = `drift:scope_tamper:${digestOf('scope.json x')}`
+
+  it('holds the id of a tamper item the caller lists', () => {
+    expect(isListedDriftId(planOf(), missing, tamperId, [tamper])).toBe(true)
+  })
+
+  it('does not hold the id of a tamper item the caller does not list', () => {
+    expect(isListedDriftId(planOf(), missing, tamperId, [])).toBe(false)
+    expect(isListedDriftId(planOf(), missing, `drift:scope_tamper:${digestOf('scope.json y')}`, [tamper])).toBe(false)
   })
 })
