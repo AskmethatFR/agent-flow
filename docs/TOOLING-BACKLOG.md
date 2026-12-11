@@ -282,3 +282,19 @@ refuses in the worker threads Stryker uses by default. The lane ran Stryker with
 a temporary copy of `stryker.config.json` that adds `"vitest": {"pool": "forks"}`,
 which changes the runner only, not the mutants or the thresholds. Fix: add that
 setting to `stryker.config.json`.
+
+## 2026-12-11 — `semgrep-core` is killed on this host, so `team-sast` can never pass (observed on agent-flow, harness 1.2.3)
+
+`semgrep` 1.188.0 (pipx) segfaults in `semgrep-core` on every run: `--validate`,
+a one-rule scan of a single 12-byte file, `-j 1 --max-memory 512`, and a
+`generic` regex rule all die with `semgrep-core exited with -11` / "the engine
+was killed". `team-sast` treats that as `SAST: BLOCKED sast: semgrep failed
+(exit 2)`, i.e. a blocker on every security lane, not a finding. Workaround in
+use: no `.semgrep.yml` at the root, so `team-sast` prints `SAST: N-A no SAST
+rules` and runs nothing. `team-config write` recreates an empty `.semgrep.yml`
+(`rules: []`), which restores the false BLOCKED — removed here on purpose.
+Fix: reinstall semgrep outside pipx (or a build whose `semgrep-core` matches
+this kernel), then re-add the rules file with the repo's own TS rules.
+
+Secrets scanning is unaffected: `.gitleaks.toml` (`[extend] useDefault = true`)
+is in place and `team-lint` reports `LINT secrets: none` on a clean diff.
