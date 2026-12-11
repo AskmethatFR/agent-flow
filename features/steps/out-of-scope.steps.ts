@@ -338,7 +338,18 @@ Given(
   },
 )
 
+// The path must be listed before its approval counts: otherwise "no item for it" would also hold for a path that was
+// never listed, and the approval would prove nothing (S13).
 Given('{string} was approved from its out_of_scope item', async function (this: OutOfScopeWorld, path: string) {
+  const seen = gitCalls.length
+  const reply = (await invoke(this, getSnapshotRpc.name, { workspaceId: 'w1' })) as SnapshotReply
+  gitCalls.splice(seen, gitCalls.length - seen)
+  assert.equal(reply.kind, 'snapshot')
+  const listed = (reply.kind === 'snapshot' ? reply.snapshot.queue : []).filter((item) => item.type === 'out_of_scope')
+  assert.ok(
+    listed.some((item) => item.text === path),
+    `${path} was not listed before its approval: ${JSON.stringify(listed.map((item) => item.text))}`,
+  )
   await answerItem(this, outOfScopeItemId(path), 'Approve')
 })
 
