@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
+import * as fs from 'node:fs'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Given, Then, When } from '@cucumber/cucumber'
+import { After, Given, Then, When } from '@cucumber/cucumber'
 import { checkContractFile } from '@agent-flow/core/contracts'
-import type { PanelWorld } from '../support/panel-host.ts'
+import { createGetSnapshot } from '@agent-flow/daemon/snapshot'
+import type { AgentSource, WorkspaceSource } from '@agent-flow/daemon/snapshot'
+import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc.ts'
+import { stepOf, writePlan } from '../support/panel-host.ts'
+import type { Handler, PanelWorld } from '../support/panel-host.ts'
+import { passingCiOf } from './passing-ci'
 
 // The plan comes from 'a plan with step {string} in progress' (to-decide-queue.steps.ts): world.root
 // is the worktree, removed by the panel-host After hook. The capture runs the real Claude Code hook,
@@ -16,11 +22,27 @@ type LoopWorld = PanelWorld & {
   loopFailure?: { readonly test: string; readonly message: string }
   loopLine?: Record<string, unknown>
   loopLineText?: string
+  // S22: the capture home that outlives its Given, so the panel's daemon reads the record under it.
+  loopHome?: string
+  // The plan steps the rail rows of the mark scenarios are read from.
+  steps?: Record<string, unknown>[]
 }
 
 const repo = fileURLToPath(new URL('../../', import.meta.url))
 const factHook = join(repo, 'capture/claude-code/src/fact-capture/hook.ts')
 const command = 'npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json'
+
+// The test the loop scenarios fail with, and the message every one of their runs fails it with: the
+// same message keeps one fingerprint across the runs.
+const loopTest = 'core/src/drift/loop.test.ts > counts three'
+const loopMessage = 'expected 2 to be 3'
+const testIdSeparator = ' > '
+
+const splitTestId = (test: string): { readonly file: string; readonly name: string } => {
+  const at = test.indexOf(testIdSeparator)
+  assert.notEqual(at, -1, `the test id ${test} names no file`)
+  return { file: test.slice(0, at), name: test.slice(at + testIdSeparator.length) }
+}
 
 // A vitest JSON report as the reporter writes it: the file under testResults[].name as an absolute
 // path, each test under assertionResults with its fullName, a failed test with its failureMessages.
@@ -50,11 +72,9 @@ const writeVitestReport = (world: LoopWorld, total: number, failed: readonly { t
 Given(
   'a vitest report with the failing test {string} and the message {string}',
   function (this: LoopWorld, test: string, message: string): void {
-    const separator = ' > '
-    const at = test.indexOf(separator)
-    assert.notEqual(at, -1, `the test id ${test} names no file`)
+    const { file, name } = splitTestId(test)
     this.loopFailure = { test, message }
-    writeVitestReport(this, 3, [{ title: test.slice(at + separator.length), message }], test.slice(0, at))
+    writeVitestReport(this, 3, [{ title: name, message }], file)
   },
 )
 
@@ -74,27 +94,113 @@ const spawnEvent = (world: LoopWorld, home: string, event: object): void => {
 }
 
 // The main session runs vitest: a start, then a failing end (the report is red) or a passing one.
-// The hook's home lives only for the run: no later step reads the host record.
-When('the run is captured', function (this: LoopWorld): void {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'loop-detection-home-')))
+const captureRun = (world: LoopWorld, home: string, runCommand: string = command): void => {
   const run = {
-    cwd: this.root,
+    cwd: world.root,
     agent_id: 'a1b2c3',
     tool_name: 'Bash',
-    tool_input: { command, description: 'Run vitest' },
+    tool_input: { command: runCommand, description: 'Run vitest' },
     tool_use_id: `toolu_${randomUUID()}`,
   }
   const ended =
-    this.loopFailure === undefined
+    world.loopFailure === undefined
       ? { hook_event_name: 'PostToolUse', tool_response: { stdout: '', stderr: '', interrupted: false } }
       : { hook_event_name: 'PostToolUseFailure', error: 'Exit code 1', is_interrupt: false }
+  spawnEvent(world, home, { hook_event_name: 'PreToolUse', ...run })
+  spawnEvent(world, home, { ...ended, ...run, duration_ms: 60_000 })
+}
+
+// The hook's home lives only for the run: no later step reads the host record.
+When('the run is captured', function (this: LoopWorld): void {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'loop-detection-home-')))
   try {
-    spawnEvent(this, home, { hook_event_name: 'PreToolUse', ...run })
-    spawnEvent(this, home, { ...ended, ...run, duration_ms: 60_000 })
+    captureRun(this, home)
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+// The capture home of the loop scenarios: it outlives the Given, so the panel's daemon, wired to the
+// real handler with this home, reads the record the hook wrote and confirms the worktree lines
+// (drift-approval.steps.ts). The feature's After hook removes the home.
+const beginCapture = (world: LoopWorld): string => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'loop-detection-home-')))
+  world.loopHome = home
+  const getSnapshot = createGetSnapshot({
+    io: fs,
+    now: () => new Date(),
+    ciStatus: passingCiOf('678b2c7355d66c094c072c5dcc2cb8ec26d70c68'),
+    home,
+  })
+  const snapshot: Handler = (input, { paseo }) =>
+    getSnapshot(input, paseo.workspaces as WorkspaceSource, paseo.agents as AgentSource)
+  world.daemon = { [getSnapshotRpc.name]: snapshot }
+  return home
+}
+
+After({ tags: '@feature:loop-detection' }, function (this: LoopWorld) {
+  if (this.loopHome !== undefined) rmSync(this.loopHome, { recursive: true, force: true })
+})
+
+const stepsOfPlan = (world: LoopWorld): Record<string, unknown>[] =>
+  (JSON.parse(readFileSync(join(world.root, '.agent-flow', 'plan.json'), 'utf8')) as { steps: Record<string, unknown>[] })
+    .steps
+
+// The role a run states to be filed under its step (AGENT_FLOW_ROLE): the step in progress that
+// carries that role, so failures on different steps never add up (S7).
+const roleOfStep = (world: LoopWorld, id: string): string => {
+  const step = stepsOfPlan(world).find((candidate) => candidate.id === id)
+  assert.ok(step !== undefined, `no step ${id} in the plan`)
+  assert.equal(typeof step.role, 'string', `step ${id} has no role`)
+  return step.role as string
+}
+
+Given('a plan with steps {string} and {string} in progress', function (this: LoopWorld, first: string, second: string): void {
+  this.now = new Date('2026-11-02T12:00:00Z')
+  const steps = [
+    { ...stepOf(first, 'Wire the parser', 'in_progress', '2026-11-02T09:00:00Z'), role: 'dev-a' },
+    { ...stepOf(second, 'Refactor the logger', 'in_progress', '2026-11-02T09:15:00Z'), role: 'qa' },
+  ]
+  writePlan(this, { issue: '#178', title: 'Loop detection', steps })
+  this.steps = steps
+})
+
+// Three captured runs on the one step in progress: the hook files every run under it (only-step
+// attachment), so the same test fails with the same fingerprint three runs in a row.
+Given(
+  'three captured runs on {string} in which {string} fails with the same message',
+  function (this: LoopWorld, step: string, test: string): void {
+    const steps = stepsOfPlan(this)
+    this.steps = steps
+    assert.deepEqual(
+      steps.filter((candidate) => candidate.status === 'in_progress').map((candidate) => candidate.id),
+      [step],
+      `step ${step} is not the only step in progress`,
+    )
+    const home = beginCapture(this)
+    const { file, name } = splitTestId(test)
+    for (let run = 0; run < 3; run += 1) {
+      this.loopFailure = { test, message: loopMessage }
+      writeVitestReport(this, 3, [{ title: name, message: loopMessage }], file)
+      captureRun(this, home)
+    }
+  },
+)
+
+// The same test fails on each named step in turn: every run states the role of its step, so the hook
+// files it under that step.
+Given(
+  'the same test fails with the same message on {string}, then on {string}, then on {string}',
+  function (this: LoopWorld, first: string, second: string, third: string): void {
+    const home = beginCapture(this)
+    const { file, name } = splitTestId(loopTest)
+    for (const id of [first, second, third]) {
+      this.loopFailure = { test: loopTest, message: loopMessage }
+      writeVitestReport(this, 3, [{ title: name, message: loopMessage }], file)
+      captureRun(this, home, `AGENT_FLOW_ROLE=${roleOfStep(this, id)} ${command}`)
+    }
+  },
+)
 
 const onlyLineOf = (world: LoopWorld): Record<string, unknown> => {
   const text = readFileSync(join(world.root, '.agent-flow', 'verified-facts.jsonl'), 'utf8')
@@ -131,4 +237,13 @@ Then('the new line of verified-facts.jsonl holds no failure', function (this: Lo
   assert.equal(line.tool, 'vitest')
   assert.equal(line.passed, line.total)
   assert.equal(Object.hasOwn(line, 'failures'), false)
+})
+
+// S22: the token arm of a loop is out of scope; the rail shows no figure of any kind.
+Then('no token figure is shown', function (this: LoopWorld): void {
+  assert.ok(!this.texts.some((text) => /token/i.test(text)), JSON.stringify(this.texts))
+})
+
+Then('the plan rail shows no {string} mark', function (this: LoopWorld, mark: string): void {
+  assert.ok(!this.texts.includes(mark), JSON.stringify(this.texts))
 })

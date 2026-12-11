@@ -10,6 +10,7 @@ import { requestsContract } from '../contracts/requests'
 import { responseIdsOf, responsesContract } from '../contracts/responses'
 import { verifiedFactsContract } from '../contracts/verified-facts'
 import { DRIFT_ID_PREFIX, driftOf } from '../drift/drift'
+import { loopingStepsOf, runsOf } from '../drift/loop'
 import { outOfScopeChangesOf } from '../drift/out-of-scope'
 import { scopeRecordOf } from '../drift/scope-record'
 import { standardTitlesOf } from '../drift/standard-steps'
@@ -224,6 +225,9 @@ export type SnapshotStep = {
   readonly facts: readonly SnapshotFact[]
   readonly omittedFacts: number
   readonly ranTool: boolean
+  // S22 (epic #213): true when the same test failed three captured runs in a row on this step with
+  // the same fingerprint (drift/loop.ts); the key is absent when the step does not loop.
+  readonly looping?: boolean
 }
 
 export type CurrentAgent = {
@@ -282,6 +286,7 @@ const toSnapshotStep = (
   { decisions, omitted }: StepDecisions,
   verified: readonly VerifiedFact[],
   ranSteps: ReadonlySet<string>,
+  looping: ReadonlySet<string>,
 ): SnapshotStep => {
   const { kept, omitted: omittedFacts } = latestVerifiedFacts(step.id, verified)
   return {
@@ -296,6 +301,7 @@ const toSnapshotStep = (
     facts: [...decisions.map(declaredFactOf), ...kept],
     omittedFacts,
     ranTool: ranSteps.has(step.id),
+    ...(looping.has(step.id) ? { looping: true } : {}),
   }
 }
 
@@ -606,6 +612,9 @@ export const buildSnapshot = (
   const factLines = readReports(verifiedFactEntryLabel, readFactLineFact, plan.steps, files.verifiedFacts?.entries ?? [])
   const verified = [...testReports.verified, ...mutationReports.verified, ...factLines.verified]
   const ranSteps = new Set([...testReports.ranSteps, ...mutationReports.ranSteps, ...factLines.ranSteps])
+  // S22: the loop counter reads the verified-facts entries only; the test-report and mutation-report
+  // inputs carry no fingerprint, so they neither count toward nor reset a streak.
+  const looping = loopingStepsOf(runsOf(files.verifiedFacts?.entries ?? []))
   const current = currentStepOf(plan.steps)
   // Drift items follow the requests, as an undated request does, inside the same cap of 50.
   const standard = standardTitlesOf(files.standardSteps ?? missingFile)
@@ -616,7 +625,7 @@ export const buildSnapshot = (
   return {
     issue: plan.issue,
     title: plan.title,
-    steps: perStep.map(({ step, bucket }) => toSnapshotStep(step, now, bucket, verified, ranSteps)),
+    steps: perStep.map(({ step, bucket }) => toSnapshotStep(step, now, bucket, verified, ranSteps, looping)),
     currentStepId: current?.id ?? null,
     currentAgent: currentAgentOf(current, status),
     ci,
