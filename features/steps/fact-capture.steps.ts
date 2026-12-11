@@ -400,7 +400,9 @@ When(
     }
     writeReport(this, passed, total, [failedAssertion], reportFailureText)
     // verified-fact:2 (slice S21): the failed test is kept as its id and the fingerprint of its message.
-    const fingerprint = createHash('sha256').update(reportFailureText).digest('hex').slice(0, 32)
+    // S24: the fingerprint is taken over the normalised message, the file-like path becoming <path>.
+    const normalisedFailureText = 'AssertionError: expected 1 to be 2 at <path>'
+    const fingerprint = createHash('sha256').update(normalisedFailureText).digest('hex').slice(0, 32)
     this.expectedFailures = [{ test: 'tests/a.test.ts > a fails', fingerprint }]
     spawnHook(this, agentType, command, outcome, freshRunDuration)
   },

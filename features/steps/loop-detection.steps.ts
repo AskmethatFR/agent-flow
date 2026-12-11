@@ -207,6 +207,27 @@ Given(
   },
 )
 
+// S5: three runs on the one step in progress, the same test failing with a message each; the table
+// writes the ESC character as the six characters \u001b, decoded here before the report is written.
+Given(
+  'three captured runs on {string} in which the same test fails with the messages {string}, {string} and {string}',
+  function (this: LoopWorld, step: string, first: string, second: string, third: string): void {
+    this.steps = stepsOfPlan(this)
+    assert.deepEqual(
+      this.steps.filter((candidate) => candidate.status === 'in_progress').map((candidate) => candidate.id),
+      [step],
+      `step ${step} is not the only step in progress`,
+    )
+    const home = beginCapture(this)
+    const { file, name } = splitTestId(loopTest)
+    for (const message of [first, second, third].map((text) => text.replaceAll('\\u001b', '\u001b'))) {
+      this.loopFailure = { test: loopTest, message }
+      writeVitestReport(this, 3, [{ title: name, message }], file)
+      captureRun(this, home)
+    }
+  },
+)
+
 // S4: one captured run per <runs> token through the real hook, on the one step in progress. The
 // recorded line count fails the step when a token captured no run, so the Then's absence of the mark
 // cannot pass because no fact reached the rail (the S22 barrier F4 guard).

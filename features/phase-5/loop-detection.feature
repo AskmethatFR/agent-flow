@@ -43,7 +43,7 @@ Feature: The same failure three runs in a row marks the step Looping
       | fail F1, fail F1, fail F2                 |
       | fail F1, fail F1, other test run, fail F1 |
 
-  @scenario:S5 @wip
+  @scenario:S5
   Scenario Outline: Messages that differ only in noise count as the same
     Given a plan with step "s2" in progress
     And three captured runs on "s2" in which the same test fails with the messages <first>, <second> and <third>
