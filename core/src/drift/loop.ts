@@ -27,12 +27,10 @@ export const runsOf = (entries: readonly FactEntry[]): readonly FactRun[] => {
   return runs
 }
 
-// The steps a test failed LOOP_RUNS runs in a row on, with the same fingerprint. A run counts once
-// per test, whatever the number of failure entries it carries (a colliding `it.each` title, F1 of the
-// S22 barrier); a run carrying two fingerprints of one test neither counts nor extends a streak, and
-// the run after it starts a fresh one.
+// A run states two fingerprints for one test id: it neither counts nor extends a streak.
 const AMBIGUOUS = null
 
+// Per test id, the fingerprint the run gives it, or AMBIGUOUS when the run carries two.
 const failuresPerTestOf = (failures: readonly Failure[]): Map<string, string | null> => {
   const fingerprints = new Map<string, string | null>()
   for (const { test, fingerprint } of failures) {
@@ -42,6 +40,9 @@ const failuresPerTestOf = (failures: readonly Failure[]): Map<string, string | n
   return fingerprints
 }
 
+// The steps a test failed LOOP_RUNS runs in a row on, with the same fingerprint. A run counts once
+// per test, whatever the number of failure entries it carries (a colliding `it.each` title); a run
+// carrying two fingerprints of one test neither counts nor extends a streak.
 export const loopingStepsOf = (runs: readonly FactRun[]): ReadonlySet<string> => {
   const streaks = new Map<string, Map<string, { readonly fingerprint: string; readonly count: number } | null>>()
   const looping = new Set<string>()
