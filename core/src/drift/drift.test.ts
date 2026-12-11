@@ -247,4 +247,22 @@ describe('isListedDriftId', () => {
   ] as const)('does not hold an id when %s', (_, plan, standardSteps, id) => {
     expect(isListedDriftId(plan, standardSteps, id)).toBe(false)
   })
+
+  // S13 (#228): an out_of_scope id is well-formed by shape alone — driftOf computed it from a path git listed,
+  // so the answer does not re-read the listing for one.
+  const outOfScopeId = (digest: string): string => `drift:out_of_scope:${digest}`
+
+  it('holds a well-formed out_of_scope id whether or not the plan lists it', () => {
+    expect(isListedDriftId(missing, missing, outOfScopeId('a'.repeat(32)))).toBe(true)
+  })
+
+  it.each([
+    ['31 hex characters', 'a'.repeat(31)],
+    ['33 hex characters', 'a'.repeat(33)],
+    ['an uppercase hex character', 'A'.repeat(32)],
+    ['a trailing byte', `${'a'.repeat(32)}b`],
+    ['an empty digest', ''],
+  ] as const)('does not hold an out_of_scope id with %s', (_, digest) => {
+    expect(isListedDriftId(planOf(step('s3', 'proposed')), missing, outOfScopeId(digest))).toBe(false)
+  })
 })
