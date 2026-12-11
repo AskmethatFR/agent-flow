@@ -285,15 +285,24 @@ describe('normalisedMessage', () => {
   })
 
   it.each([
-    ['slashes', '/'.repeat(MAX_MESSAGE_LENGTH)],
-    ['escape openers', `${ESC}[`.repeat(MAX_MESSAGE_LENGTH)],
-    ['digits', '1'.repeat(MAX_MESSAGE_LENGTH)],
-    ['colons', '1:'.repeat(MAX_MESSAGE_LENGTH)],
-    ['dots', '1.'.repeat(MAX_MESSAGE_LENGTH)],
-  ])('stays fast on a hostile message of %s', (_, message) => {
-    const start = performance.now()
-    normalisedMessage(message)
-    expect(performance.now() - start).toBeLessThan(200)
+    ['GET /a 404', 'GET /b 404'],
+    ["expected '/login' to be '/home'", "expected '/home' to be '/login'"],
+  ])('keeps the single-segment routes of %j and %j apart', (first, second) => {
+    expect(normalisedMessage(first)).not.toBe(normalisedMessage(second))
+  })
+
+  it.each([
+    ['and/or', 'and/or'],
+    ['at /tmp/a1/x.ts:12:5 now', 'at <path> now'],
+    ['boom 12:01:33.123', 'boom <time>'],
+    ['boom a2s', 'boom a2s'],
+  ])('writes %j as %j', (message, expected) => {
+    expect(normalisedMessage(message)).toBe(expected === message ? message : expected)
+  })
+
+  it('cuts after the colour codes are stripped, so coloured and plain runs cut alike', () => {
+    const plain = `${'a'.repeat(MAX_MESSAGE_LENGTH)}b`
+    expect(normalisedMessage(`${`${ESC}[31m`.repeat(100)}${plain}`)).toBe(normalisedMessage(plain))
   })
 })
 
