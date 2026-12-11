@@ -2356,6 +2356,21 @@ describe('buildSnapshot with the changes git lists', () => {
     expect(snapshot.errors).toStrictEqual([])
   })
 
+  // S9, S17: a widening counts only once the host's answer record approves it, never on a responses.jsonl line.
+  it.each([
+    ['the agent-writable responses.jsonl', 'responses'],
+    ['the answer record', 'answerRecord'],
+  ] as const)('widens the scope by an Approve in %s only when it is the answer record', (_case, file) => {
+    const files = { plan, scopeRuns: `${scopeRuns('core/**')}${scopeRuns('core/**', 'daemon/**')}`, gitChanges: 'daemon/src/main.ts\0' }
+    const [offer] = buildSnapshot(files, now).queue.filter(({ type }) => type === 'widening')
+    const approval = JSON.stringify({ id: offer?.id, at: '2026-12-10T11:00:00Z', answer: 'Approve' })
+    const snapshot = buildSnapshot({ ...files, [file]: `${approval}\n` }, now)
+    const listed = snapshot.queue.filter(({ step }) => step === null).map(({ type, text }) => [type, text])
+    expect(listed).toStrictEqual(
+      file === 'answerRecord' ? [] : [['widening', 'daemon/**'], ['out_of_scope', 'daemon/src/main.ts']],
+    )
+  })
+
   it('lists nothing out of scope without a recorded scope, or without the changes git lists', () => {
     expect(outOfScopeTexts(buildSnapshot({ plan, gitChanges: 'daemon/src/main.ts\0' }, now))).toStrictEqual([])
     expect(outOfScopeTexts(buildSnapshot({ plan, scopeRuns: scopeRuns('core/**') }, now))).toStrictEqual([])

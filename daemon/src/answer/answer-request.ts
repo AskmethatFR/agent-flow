@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { wakeOf } from '@agent-flow/core/agent-state'
 import type { Wake, WakeRecipient } from '@agent-flow/core/agent-state'
 import { MAX_TEXT_LENGTH, isResponseIdTaken, validateResponses } from '@agent-flow/core/contracts'
-import { DRIFT_ID_PREFIX, isListedDriftId, scopeRecordOf, scopeTamperOf } from '@agent-flow/core/drift'
+import { DRIFT_ID_PREFIX, isListedDriftId, scopeRecordOf, scopeTamperOf, wideningOf } from '@agent-flow/core/drift'
 import type { AgentFlowFile } from '@agent-flow/core/snapshot'
 import { z } from 'zod'
 import { agentOnWorktree } from '../snapshot/agent-status'
@@ -205,9 +205,10 @@ export const createAnswerRequest =
     if (recordFolder !== null) {
       // A record folder exists only for a home (recordFolderOf).
       const standardSteps = readStandardSteps(io, env ?? {}, home as string, realWorktree)
-      const { record } = scopeRecordOf(readScopeRuns(io, home as string, realWorktree))
-      const tampered = scopeTamperOf(record, readAgentFlowFile(io, realWorktree, 'scope.json'))
-      if (!isListedDriftId(readAgentFlowFile(io, realWorktree, 'plan.json'), standardSteps, requestId, tampered)) {
+      // The record already read above, so the RPC lists the same widening offers as the snapshot.
+      const { record } = scopeRecordOf(readScopeRuns(io, home as string, realWorktree), answers)
+      const issueLevel = [...scopeTamperOf(record, readAgentFlowFile(io, realWorktree, 'scope.json')), ...wideningOf(record)]
+      if (!isListedDriftId(readAgentFlowFile(io, realWorktree, 'plan.json'), standardSteps, requestId, issueLevel)) {
         return refused('invalid-answer')
       }
       if (!recordTakes(answers, line)) return refused('cannot-write')
