@@ -65,7 +65,7 @@ export const scopeRecordOf = (file: AgentFlowFile): ScopeRecordRead => {
 // The writer replaces scope.json with the text it recorded, so any other text was written outside the writer. The
 // recorded scope applies either way (design section 1, row 3); the item only tells the operator. The subject holds
 // the digest of the text, so acknowledging one edit does not hide the next. A missing file is no tamper.
-export const scopeTamperOf = (record: ScopeRecord | null, worktreeCopy: AgentFlowFile): DriftCandidate[] =>
+export const scopeTamperOf = (record: ScopeRecord | null, worktreeCopy: AgentFlowFile | undefined): DriftCandidate[] =>
   record === null || typeof worktreeCopy !== 'string' || worktreeCopy === record.scope
     ? []
     : [

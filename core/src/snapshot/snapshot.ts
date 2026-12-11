@@ -623,7 +623,7 @@ export const buildSnapshot = (
   const { record, errors: scopeErrors } = scopeRecordOf(files.scopeRuns ?? missingFile)
   const outOfScope = outOfScopeChangesOf(record, files.gitChanges, files.untrackedChanges)
   const drift = driftOf(plan.steps, standard.titles, files.answerRecord, [
-    ...scopeTamperOf(record, files.scopeFile ?? missingFile),
+    ...scopeTamperOf(record, files.scopeFile),
     ...outOfScope.candidates,
   ])
   const shownDrift = drift.items.slice(0, MAX_QUEUED_REQUESTS - queue.length)
