@@ -283,18 +283,34 @@ a temporary copy of `stryker.config.json` that adds `"vitest": {"pool": "forks"}
 which changes the runner only, not the mutants or the thresholds. Fix: add that
 setting to `stryker.config.json`.
 
-## 2026-12-11 — `semgrep-core` is killed on this host, so `team-sast` can never pass (observed on agent-flow, harness 1.2.3)
+## 2026-12-11 — `semgrep-core` died with `-11` because of an unlimited stack hard limit (FIXED on this host)
 
-`semgrep` 1.188.0 (pipx) segfaults in `semgrep-core` on every run: `--validate`,
-a one-rule scan of a single 12-byte file, `-j 1 --max-memory 512`, and a
-`generic` regex rule all die with `semgrep-core exited with -11` / "the engine
-was killed". `team-sast` treats that as `SAST: BLOCKED sast: semgrep failed
-(exit 2)`, i.e. a blocker on every security lane, not a finding. Workaround in
-use: no `.semgrep.yml` at the root, so `team-sast` prints `SAST: N-A no SAST
-rules` and runs nothing. `team-config write` recreates an empty `.semgrep.yml`
-(`rules: []`), which restores the false BLOCKED — removed here on purpose.
-Fix: reinstall semgrep outside pipx (or a build whose `semgrep-core` matches
-this kernel), then re-add the rules file with the repo's own TS rules.
+`semgrep` 1.188.0 (pipx) segfaulted on every run: `--validate`, a one-rule scan
+of a single 12-byte file, `-j 1 --max-memory 512`, and a `generic` regex rule all
+died with `semgrep-core exited with -11`. `team-sast` turned that into
+`SAST: BLOCKED sast: semgrep failed (exit 2)`, a blocker on every security lane.
 
-Secrets scanning is unaffected: `.gitleaks.toml` (`[extend] useDefault = true`)
+Root cause, from `coredumpctl info` plus a core dump read with gdb: nothing to
+do with the rules or the target. `semgrep/core_runner.py` runs the core under a
+`preexec_fn` that raises its **soft** stack limit to `hard_limit / 3`. This
+host's hard limit is `RLIM_INFINITY`, so the soft limit became ~3e18 bytes and
+OCaml's `Domain.spawn` could not create a domain backup thread —
+`Sys_error("failed to create domain backup thread: Resource temporarily
+unavailable")` — and the runtime then crashed while formatting that exception
+(`camlStdlib__Domain.do_at_exit` -> `maybe_grow`). 1.95.0 and 1.150.0 crash the
+same way: it is the limit, not the version.
+
+Fix in use: `/home/ateixeira/.local/bin/semgrep` is a two-line launcher that
+does `ulimit -Hs 8192` before exec'ing the pipx console script, so the core gets
+a finite hard limit and semgrep raises the soft limit to a sane 5 MB.
+`pipx upgrade semgrep` replaces that launcher with its symlink — re-create it
+after an upgrade. The durable fix is a finite `DefaultLimitSTACK` for the user
+session (`~/.config/systemd/user/user@.service.d/limits.conf`), or a semgrep fix
+that does not divide an infinite hard limit.
+
+With the launcher in place `.semgrep.yml` (`rules: []` today) is committed,
+`team-sast` reports `SAST: none` and `team-config check` reports
+`CONFIG: nothing missing`.
+
+Secrets scanning is independent: `.gitleaks.toml` (`[extend] useDefault = true`)
 is in place and `team-lint` reports `LINT secrets: none` on a clean diff.
