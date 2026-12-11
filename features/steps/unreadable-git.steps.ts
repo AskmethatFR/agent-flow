@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
@@ -24,6 +24,9 @@ type UnreadableGitWorld = PanelWorld & {
   gitPath: string | null
   // Paths the error text must never echo: git's own output, and the paths the scenario provoked in the worktree.
   forbidden: string[]
+  // The file the hanging stub writes when it runs, and when the poll started, for the timeout row.
+  marker?: string
+  startedAt?: number
   // The daemon's reply to the panel's last snapshot call: git runs for real, so the reply comes after real I/O.
   pending?: Promise<unknown>
 }
@@ -91,9 +94,12 @@ Given('git exits with status 128', function (this: UnreadableGitWorld) {
   this.forbidden.push('refs/remotes/origin/main', 'leak-9f3a.md')
 })
 
-// The daemon's own 10 s timeout is what trips: the stub outlives it and execFile kills it.
+// The daemon's own 10 s timeout is what trips: the stub outlives it and execFile kills it. The marker only appears
+// when the stub runs, so a noexec tempdir or an instantly failing spawn cannot pass this row for the same reason.
 Given('git does not answer within 10 s', function (this: UnreadableGitWorld) {
-  this.gitPath = stubGit(this, '#!/bin/sh\nexec sleep 30\n')
+  this.marker = join(this.sandbox, 'stub-ran')
+  this.startedAt = Date.now()
+  this.gitPath = stubGit(this, `#!/bin/sh\ntouch '${this.marker}'\nexec sleep 30\n`)
 })
 
 // The stub prints a path-bearing sentinel on stderr, then floods stdout past the daemon's 1 MiB bound.
@@ -130,6 +136,10 @@ Then('the snapshot carries exactly one git-changes error', { timeout: 30_000 }, 
   assert.equal(errors.length, 1, JSON.stringify(errors))
   const expected = this.gitPath === null ? 'git-changes · git is not installed' : 'git-changes · cannot be read from git'
   assert.equal(errors[0], expected, JSON.stringify(errors))
+  if (this.marker !== undefined) {
+    assert.equal(existsSync(this.marker), true, 'the hanging stub never ran, so its timeout was never what failed the read')
+    assert.ok(Date.now() - (this.startedAt as number) >= 9_500, "the read failed before the daemon's 10 s timeout")
+  }
 })
 
 Then(
