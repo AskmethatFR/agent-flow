@@ -58,7 +58,7 @@ Feature: The same failure three runs in a row marks the step Looping
       | "boom after 41 ms"         | "boom after 87 ms"        | "boom after 1203 ms"       |
       | "\u001b[31mboom\u001b[39m" | "boom"                    | "\u001b[31mboom\u001b[39m" |
 
-  @scenario:S6 @wip
+  @scenario:S6
   Scenario: A cucumber-js scenario failing three runs in a row marks the step Looping
     Given a plan with step "s2" in progress
     And three captured cucumber-js runs on "s2" in which the scenario "features/phase-4/queue-core.feature:S4" fails with the same message

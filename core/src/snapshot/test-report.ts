@@ -10,7 +10,8 @@ export type ParsedTestReport = {
 // A failed test of the report: its suite file as the report names it (vitest writes an absolute
 // path), its name, and its failure message text. Untrusted, kept in memory only: core's
 // drift/failure.ts turns it into a relative id and a fingerprint before anything is stored.
-export type FailedTest = { readonly file: string; readonly name: string; readonly message: string }
+// separator joins file and name into the test id: ' > ' for vitest (the default), ':' for a cucumber-js scenario.
+export type FailedTest = { readonly file: string; readonly name: string; readonly message: string; readonly separator?: string }
 
 export type ReadTestReportResult =
   | { readonly accepted: true; readonly report: ParsedTestReport; readonly failedTests: readonly FailedTest[] }
@@ -72,6 +73,34 @@ const suiteFailedTestsOf = (suite: unknown): FailedTest[] =>
 const vitestFailedTestsOf = ({ testResults }: Record<string, unknown>): readonly FailedTest[] =>
   Array.isArray(testResults) ? testResults.flatMap(suiteFailedTestsOf) : []
 
+// A failed cucumber-js scenario is its feature uri and its @scenario:<id> tag; the message is the
+// error of its first failed step. A scenario with no such tag or step is skipped, as a malformed vitest entry is.
+const scenarioIdOf = (element: Record<string, unknown>): string | undefined => {
+  const tags = Array.isArray(element.tags) ? element.tags : []
+  const tag = tags.map((item) => (isRecord(item) ? item.name : undefined)).find((name) => typeof name === 'string' && name.startsWith('@scenario:'))
+  return typeof tag === 'string' ? tag.slice('@scenario:'.length) : undefined
+}
+
+// An accepted cucumber-js report has record elements with a steps array (cucumberReportOf refuses
+// the rest), so only the uri, the tags and the error message are checked here.
+const failedScenarioOf =
+  (file: string) =>
+  (element: unknown): FailedTest[] => {
+    const { steps } = element as { steps: unknown[] }
+    const name = scenarioIdOf(element as Record<string, unknown>)
+    const failed = steps.find((step) => (step as { result: { status: unknown } }).result.status === 'failed') as
+      | { result: { error_message?: unknown } }
+      | undefined
+    const message = failed?.result.error_message
+    return name !== undefined && typeof message === 'string' ? [{ file, name, message, separator: ':' }] : []
+  }
+
+const cucumberFailedTestsOf = (features: readonly unknown[]): readonly FailedTest[] =>
+  features.flatMap((feature) => {
+    const { uri, elements } = feature as { uri: unknown; elements: unknown[] }
+    return typeof uri === 'string' ? elements.flatMap(failedScenarioOf(uri)) : []
+  })
+
 const reportOf = (document: unknown): ParsedTestReport | null => {
   if (Array.isArray(document)) return cucumberReportOf(document)
   return isRecord(document) ? vitestReportOf(document) : null
@@ -88,6 +117,9 @@ export const readTestReport = (text: string): ReadTestReportResult => {
   const report = reportOf(document)
   return report === null
     ? refusedWith('is not a vitest or cucumber-js JSON report')
-    : // A cucumber-js report is an array, so it has no testResults: no failed test until slice S25.
-      { accepted: true, report, failedTests: vitestFailedTestsOf(document as Record<string, unknown>) }
+    : {
+        accepted: true,
+        report,
+        failedTests: Array.isArray(document) ? cucumberFailedTestsOf(document) : vitestFailedTestsOf(document as Record<string, unknown>),
+      }
 }

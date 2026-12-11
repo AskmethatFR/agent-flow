@@ -228,6 +228,45 @@ Given(
   },
 )
 
+// S6: a cucumber-js JSON report as the formatter writes it: the feature under uri (relative), each
+// scenario with its @scenario tag and steps, the failed step carrying error_message.
+const cucumberCommand = 'npx cucumber-js --format json:reports/cucumber/cucumber.json'
+
+const writeCucumberReport = (world: LoopWorld, uri: string, scenario: string, message: string): void => {
+  mkdirSync(join(world.root, 'reports', 'cucumber'), { recursive: true })
+  writeFileSync(
+    join(world.root, 'reports', 'cucumber', 'cucumber.json'),
+    JSON.stringify([
+      {
+        uri,
+        elements: [{ tags: [{ name: `@scenario:${scenario}` }], steps: [{ result: { status: 'failed', error_message: message } }] }],
+      },
+    ]),
+  )
+}
+
+Given(
+  'three captured cucumber-js runs on {string} in which the scenario {string} fails with the same message',
+  function (this: LoopWorld, step: string, test: string): void {
+    this.steps = stepsOfPlan(this)
+    assert.deepEqual(
+      this.steps.filter((candidate) => candidate.status === 'in_progress').map((candidate) => candidate.id),
+      [step],
+      `step ${step} is not the only step in progress`,
+    )
+    const home = beginCapture(this)
+    const at = test.lastIndexOf(':')
+    for (let run = 0; run < 3; run += 1) {
+      this.loopFailure = { test, message: loopMessage }
+      writeCucumberReport(this, test.slice(0, at), test.slice(at + 1), loopMessage)
+      captureRun(this, home, cucumberCommand)
+    }
+    const lines = readFileSync(join(this.root, '.agent-flow', 'verified-facts.jsonl'), 'utf8').split('\n').filter((line) => line !== '')
+    assert.equal(lines.length, 3, 'three cucumber-js runs recorded')
+    for (const line of lines) assert.equal((JSON.parse(line) as { failures?: { test: string }[] }).failures?.[0]?.test, test)
+  },
+)
+
 // S4: one captured run per <runs> token through the real hook, on the one step in progress. The
 // recorded line count fails the step when a token captured no run, so the Then's absence of the mark
 // cannot pass because no fact reached the rail (the S22 barrier F4 guard).
