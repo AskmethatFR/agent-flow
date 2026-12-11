@@ -47,7 +47,48 @@ const failuresOfReport = (
   return failuresOf(read.failedTests, fingerprintOf, fileOf)
 }
 
+const scenarioTag = (id: string) => ({ name: `@scenario:${id}` })
+const failedStep = (message: string) => ({ result: { status: 'failed', error_message: message } })
+const cucumberReport = (elements: unknown[], uri: unknown = 'features/phase-4/queue-core.feature'): string =>
+  JSON.stringify([{ uri, elements }])
+
 describe('failuresOf', () => {
+  // Slice S25: a failed cucumber-js scenario is `<feature uri>:<scenario id>`, its message fingerprinted like a vitest one.
+  it('names a failed cucumber-js scenario by its feature and scenario id, with the fingerprint of its message', () => {
+    const text = cucumberReport([
+      { tags: [{ name: '@x' }, scenarioTag('S4')], steps: [{ result: { status: 'passed' } }, failedStep('boom at /tmp/a/x.ts:1')] },
+      { tags: [scenarioTag('S5')], steps: [{ result: { status: 'passed' } }] },
+    ])
+    expect(failuresOfReport(text)).toEqual({
+      failures: [{ test: 'features/phase-4/queue-core.feature:S4', fingerprint: 'fp(boom at <path>)' }],
+    })
+  })
+
+  it('reads the scenario id from the first @scenario tag, past tags of another shape', () => {
+    const tags = [null, { name: 7 }, { name: '@scenarios' }, scenarioTag('S4'), scenarioTag('S9')]
+    expect(failuresOfReport(cucumberReport([{ tags, steps: [{ result: { status: 'failed', error_message: 'a' } }, failedStep('b')] }]))).toEqual({
+      failures: [{ test: 'features/phase-4/queue-core.feature:S4', fingerprint: 'fp(a)' }],
+    })
+  })
+
+  it.each([
+    ['no tags field', cucumberReport([{ steps: [failedStep('boom')] }])],
+    ['no @scenario tag', cucumberReport([{ tags: [], steps: [failedStep('boom')] }])],
+    ['no error message', cucumberReport([{ tags: [scenarioTag('S4')], steps: [{ result: { status: 'failed' } }] }])],
+    ['a feature with no string uri', cucumberReport([{ tags: [scenarioTag('S4')], steps: [failedStep('boom')] }], 7)],
+  ])('reads no failed test of a cucumber-js report with %s', (_case, text) => {
+    expect(readTestReport(text)).toMatchObject({ accepted: true, failedTests: [] })
+  })
+
+  it('skips a cucumber-js scenario with no tags field', () => {
+    expect(failuresOfReport(cucumberReport([{ steps: [failedStep('boom')] }]))).toEqual({})
+  })
+
+  it('skips a cucumber-js feature with no uri or elements', () => {
+    expect(failuresOfReport(JSON.stringify([{ elements: [] }, { uri: 'a.feature', elements: [] }]))).toEqual({})
+    expect(failuresOfReport(cucumberReport([{ tags: [scenarioTag('S4')], steps: [failedStep('boom')] }], 7))).toEqual({})
+  })
+
   it('names the test by the file the capture gives back for its suite name', () => {
     const text = vitestReport([{ name: '/home/dev/w/a.test.ts', assertionResults: [assertionOf('one', 'failed', ['boom'])] }])
     expect(failuresOfReport(text, (file) => `rel(${file})`)).toEqual({
@@ -82,14 +123,12 @@ describe('failuresOf', () => {
     })
   })
 
-  // cucumber-js failures are slice S25: until then a cucumber-js line keeps the verified-fact:1 shape.
   it.each([
     ['a green vitest report', vitestReport([{ name: 'a.test.ts', assertionResults: [assertionOf('passes', 'passed', [])] }])],
     ['a vitest report with no test', vitestReport([])],
-    [
-      'a red cucumber-js report',
-      JSON.stringify([{ elements: [{ steps: [{ result: { status: 'failed', error_message: 'boom' } }] }] }]),
-    ],
+    ['a red cucumber-js scenario with no @scenario tag', cucumberReport([{ tags: [], steps: [failedStep('boom')] }])],
+    ['a red cucumber-js scenario with no error message', cucumberReport([{ tags: [scenarioTag('S4')], steps: [{ result: { status: 'failed' } }] }])],
+    ['a green cucumber-js scenario', cucumberReport([{ tags: [scenarioTag('S4')], steps: [{ result: { status: 'passed' } }] }])],
   ])('gives no failures field for %s', (_case, text) => {
     expect(failuresOfReport(text)).toEqual({})
   })
