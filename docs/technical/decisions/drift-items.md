@@ -3,7 +3,7 @@ id: "drift-items"
 type: "technical"
 owner: "architect"
 status: "current"
-updated: "2026-12-10"
+updated: "2026-12-11"
 relations:
   depends-on: ["drift-detection", "drift-digest", "queue-core"]
   related: ["queue-snapshot", "snapshot-rpc", "request-scope-contracts", "scope-runs"]
@@ -19,6 +19,7 @@ decided_in:
   - "#217"
   - "#218"
   - "#225"
+  - "#228"
 ---
 
 # Drift items: computed in core on every snapshot build, never written
@@ -79,7 +80,7 @@ Design section 6 ([[drift-detection]]) names the threats; this section records w
 
 Known limits (ruled by the user on #225):
 
-- **Approve and Reject are refused until S13.** The panel offers them on an out-of-scope item, but the answer handler checks the id with `isListedDriftId`, which knows the plan-step items only, so the answer is refused as not listed. S13 makes an answer to an out-of-scope item count.
+- **An answer to an out_of_scope item counts since S13 (#228)** (this bullet said "refused until S13" on #225): the answer record's `Approve` line for `drift:out_of_scope:<digestOf(path)>` drops that exact path before the scope matches, and a `Reject` line leaves the item answered and filters nothing, the recorded scope byte for byte untouched ([[approved-out-of-scope-paths]]). An out_of_scope id passes `isListedDriftId` by shape alone ([[drift-approval]]).
 - **A repository that tracks `.agent-flow/`** lists its own `plan.json` and `scope.json` (and any other tracked file there) as out of scope whenever they change, since nothing exempts that folder. This repository ignores `.agent-flow/`.
 - **`role` is empty** on an issue-level item: no step, no role; the wire keeps `role` a string.
 - **Submodule work trees** are not inspected (`--ignore-submodules=dirty`, above).
