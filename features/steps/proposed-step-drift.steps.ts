@@ -194,4 +194,5 @@ Then('the plan rail shows {string} with the mark {string}', function (this: Drif
 Then('the plan rail shows {string} with no mark', function (this: DriftWorld, id: string) {
   const rows = railRowsOf(this, id)
   assert.ok(!rows.includes('Proposed'), JSON.stringify(rows))
+  assert.ok(!rows.includes('Looping'), JSON.stringify(rows))
 })

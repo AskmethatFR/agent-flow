@@ -433,7 +433,7 @@ describe('buildSnapshot', () => {
       | 'errors'
     >()
     expectTypeOf<keyof SnapshotStep>().toEqualTypeOf<
-      'id' | 'title' | 'role' | 'status' | 'origin' | 'timeSpent' | 'decisions' | 'omittedDecisions' | 'facts' | 'omittedFacts' | 'ranTool'
+      'id' | 'title' | 'role' | 'status' | 'origin' | 'timeSpent' | 'decisions' | 'omittedDecisions' | 'facts' | 'omittedFacts' | 'ranTool' | 'looping'
     >()
   })
 

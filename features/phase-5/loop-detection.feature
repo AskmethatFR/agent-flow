@@ -20,7 +20,7 @@ Feature: The same failure three runs in a row marks the step Looping
     When the run is captured
     Then the new line of verified-facts.jsonl holds no failure
 
-  @scenario:S3 @wip
+  @scenario:S3
   Scenario: The same test failing three runs in a row with the same message marks the step Looping
     Given a plan with step "s2" in progress
     And three captured runs on "s2" in which "core/src/drift/loop.test.ts > counts three" fails with the same message
@@ -65,7 +65,7 @@ Feature: The same failure three runs in a row marks the step Looping
     When I open the panel
     Then the plan rail shows "s2" with the mark "Looping"
 
-  @scenario:S7 @wip
+  @scenario:S7
   Scenario: Failures on different steps do not add up
     Given a plan with steps "s2" and "s3" in progress
     And the same test fails with the same message on "s2", then on "s3", then on "s2"

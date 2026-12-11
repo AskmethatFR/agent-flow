@@ -1469,3 +1469,21 @@ describe('AgentFlowPanel answer form', () => {
     })
   })
 })
+
+// S22 (F2 of the feature barrier): the plan rail shows the loop mark, and only on a looping step.
+describe('AgentFlowPanel, the loop mark (S22)', () => {
+  const loopingStep = (id: string, title: string) => ({ ...step(id, title), looping: true })
+
+  it('shows Looping on the step the snapshot marks and on no other', async () => {
+    const invoke = async () =>
+      snapshotReply({ steps: [loopingStep('s1', 'Write tests'), step('s2', 'Implement'), step('s3', 'Open PR')] })
+    const panel = await renderPanel(invoke, { workspaceId: 'w7' })
+    expect(panel.texts().filter((text: string) => text === 'Looping')).toHaveLength(1)
+  })
+
+  it('shows no Looping when no step carries the mark', async () => {
+    const invoke = async () => snapshotReply()
+    const panel = await renderPanel(invoke, { workspaceId: 'w7' })
+    expect(panel.texts().filter((text: string) => text === 'Looping')).toHaveLength(0)
+  })
+})

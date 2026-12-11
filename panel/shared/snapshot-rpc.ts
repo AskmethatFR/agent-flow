@@ -56,6 +56,8 @@ const SnapshotStepSchema = z.object({
   facts: z.array(SnapshotFactSchema).readonly(),
   omittedFacts: z.number().int().nonnegative(),
   ranTool: z.boolean(),
+  // S22 (epic #213): additive and optional — a step reader that knows no looping reads `undefined`.
+  looping: z.boolean().optional(),
 }).readonly()
 
 export const SnapshotSchema = z.object({

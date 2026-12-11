@@ -303,3 +303,26 @@ describe('getSnapshotRpc', () => {
     expect(getSnapshotRpc.input.safeParse({ workspaceId: 'w1', extra: 1 }).success).toBe(false)
   })
 })
+
+// S22 (F2 of the feature barrier): the loop mark is additive and optional on the wire.
+describe('getSnapshotRpc, the loop mark of a step (S22)', () => {
+  const withLooping = (looping: unknown) => ({ ...snapshot, steps: [{ ...snapshot.steps[0], looping }] })
+
+  it('keeps a step marked Looping and accepts a step without the key', () => {
+    const marked = withLooping(true)
+    expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot: marked })).toMatchObject({
+      snapshot: { steps: [{ looping: true }] },
+    })
+    expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot })).toEqual({ kind: 'snapshot', snapshot })
+    expect(Object.hasOwn(snapshot.steps[0] as object, 'looping')).toBe(false)
+  })
+
+  it.each([
+    ['a string', 'yes'],
+    ['a number', 1],
+    ['null', null],
+  ])('rejects %s as the loop mark', (_, looping) => {
+    const bad = withLooping(looping)
+    expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: bad }).success).toBe(false)
+  })
+})
