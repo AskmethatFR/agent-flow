@@ -2324,6 +2324,18 @@ describe('buildSnapshot with the changes git lists', () => {
     expect(snapshot.errors).toStrictEqual([])
   })
 
+  it.each([{ unavailable: 'unreadable' }, { unavailable: 'too-large' }] as const)(
+    'lists one scope_tamper item with a stable id at every poll when scope.json is %o',
+    (scopeFile) => {
+      const files = { plan, scopeRuns: scopeRuns('core/**'), scopeFile }
+      const tampers = (snapshot: Snapshot) => snapshot.queue.filter(({ type }) => type === 'scope_tamper')
+      const [first, ...others] = tampers(buildSnapshot(files, now))
+      expect(others).toStrictEqual([])
+      expect(first?.options).toStrictEqual(['Acknowledge'])
+      expect(tampers(buildSnapshot(files, now)).map(({ id }) => id)).toStrictEqual([first?.id])
+    },
+  )
+
   it('lists nothing out of scope without a recorded scope, or without the changes git lists', () => {
     expect(outOfScopeTexts(buildSnapshot({ plan, gitChanges: 'daemon/src/main.ts\0' }, now))).toStrictEqual([])
     expect(outOfScopeTexts(buildSnapshot({ plan, scopeRuns: scopeRuns('core/**') }, now))).toStrictEqual([])

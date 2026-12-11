@@ -62,19 +62,14 @@ export const scopeRecordOf = (file: AgentFlowFile): ScopeRecordRead => {
   return { record: { base: first.base, target: last.target, paths, scope: last.scope }, errors: [] }
 }
 
-// The writer replaces scope.json with the text it recorded, so any other text was written outside the writer. The
-// recorded scope applies either way (design section 1, row 3); the item only tells the operator. The subject holds
-// the digest of the text, so acknowledging one edit does not hide the next. A missing file is no tamper.
-export const scopeTamperOf = (record: ScopeRecord | null, worktreeCopy: AgentFlowFile | undefined): DriftCandidate[] =>
-  record === null || typeof worktreeCopy !== 'string' || worktreeCopy === record.scope
-    ? []
-    : [
-        {
-          kind: 'scope_tamper',
-          subject: `scope.json ${digestOf(worktreeCopy)}`,
-          location: null,
-          step: null,
-          text: 'scope.json',
-          options: ['Acknowledge'],
-        },
-      ]
+// The writer leaves an atomically replaced regular file within the read limit, so any other text, or a file the
+// daemon cannot read as such (a link, a FIFO, a directory, too large), was made outside the writer. The recorded
+// scope applies either way (design section 1, row 3); the item only tells the operator. A text's subject holds its
+// digest, so acknowledging one edit does not hide the next; an unavailable file has one fixed subject. Only a missing
+// file is exempt (the agent deleting it changes nothing the detector trusts).
+export const scopeTamperOf = (record: ScopeRecord | null, worktreeCopy: AgentFlowFile | undefined): DriftCandidate[] => {
+  if (record === null || worktreeCopy === undefined) return []
+  if (typeof worktreeCopy === 'string' ? worktreeCopy === record.scope : worktreeCopy.unavailable === 'missing') return []
+  const subject = typeof worktreeCopy === 'string' ? `scope.json ${digestOf(worktreeCopy)}` : 'scope.json unavailable'
+  return [{ kind: 'scope_tamper', subject, location: null, step: null, text: 'scope.json', options: ['Acknowledge'] }]
+}

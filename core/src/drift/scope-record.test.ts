@@ -142,6 +142,19 @@ describe('scopeTamperOf', () => {
     expect(first?.subject).not.toBe(second?.subject)
   })
 
+  it.each(['unreadable', 'too-large'] as const)('lists one item with a fixed subject when scope.json is %s', (unavailable) => {
+    const [item, ...others] = scopeTamperOf(recorded, { unavailable })
+    expect(others).toEqual([])
+    expect(item).toEqual({
+      kind: 'scope_tamper',
+      subject: 'scope.json unavailable',
+      location: null,
+      step: null,
+      text: 'scope.json',
+      options: ['Acknowledge'],
+    })
+  })
+
   it.each([
     ['the worktree copy equals the recorded text', recorded, recorded.scope],
     ['no scope.json is in the worktree', recorded, { unavailable: 'missing' } as const],
