@@ -35,7 +35,7 @@ Feature: A file changed outside the scope is listed to decide
     When the panel polls the snapshot
     Then the To decide queue lists no out_of_scope item
 
-  @scenario:S5 @wip
+  @scenario:S5
   Scenario: An approved path is not listed again
     Given a recorded scope with the entry "core/src/drift/**" and the recorded base "a1b2c3d"
     And the file "daemon/src/main.ts" is modified since the recorded base and listed as an out_of_scope item
@@ -43,7 +43,7 @@ Feature: A file changed outside the scope is listed to decide
     When the panel polls the snapshot
     Then the To decide queue lists no out_of_scope item for "daemon/src/main.ts"
 
-  @scenario:S6 @wip
+  @scenario:S6
   Scenario: A rejected path leaves the queue
     Given a recorded scope with the entry "core/src/drift/**" and the recorded base "a1b2c3d"
     And the file "daemon/src/main.ts" is modified since the recorded base and listed as an out_of_scope item
@@ -52,7 +52,7 @@ Feature: A file changed outside the scope is listed to decide
     Then the To decide queue no longer lists that item
     And the recorded scope is unchanged
 
-  @scenario:S7 @wip
+  @scenario:S7
   Scenario: An answer to an agent's own out_of_scope request widens nothing
     Given a recorded scope with the entry "core/src/drift/**" and the recorded base "a1b2c3d"
     And the agent raised a request "dev-a-3" of type "out_of_scope" about "daemon/src/main.ts"
@@ -96,7 +96,7 @@ Feature: A file changed outside the scope is listed to decide
     Then the To decide queue lists one item asking for a writer re-run, offering the single option "Acknowledge"
     And the To decide queue lists no out_of_scope item
 
-  @scenario:S13 @wip
+  @scenario:S13
   Scenario: An approval of one path leaves another path listed
     Given a recorded scope with the entry "core/src/drift/**" and the recorded base "a1b2c3d"
     And the files "daemon/src/main.ts" and "daemon/src/other.ts" are modified since the recorded base

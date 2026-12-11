@@ -89,10 +89,15 @@ export const driftOf = (
   return { items: [...proposed.items, ...changed.items], errors: [...proposed.errors, ...changed.errors, ...recordErrors] }
 }
 
+// The shape of the id drift.ts builds for an issue-level out_of_scope item: a sha256/128 digest, lowercase hex.
+const outOfScopeId = /^drift:out_of_scope:[0-9a-f]{32}$/
+
 // An answer may name only an item the worktree lists now (the #219 security review): the plan-step items, read as the
-// snapshot reads them. Out-of-scope items are not checked here, so an answer to one is refused until S13 lets it count.
-// A plan that cannot be read lists none.
+// snapshot reads them. An out_of_scope id (S13, #228) is well-formed by shape alone — driftOf computed it from a path
+// git listed, so listing stays the snapshot's job and the answer never re-reads it for one. A plan that cannot be
+// read lists none.
 export const isListedDriftId = (plan: AgentFlowFile, standardSteps: AgentFlowFile, id: string): boolean => {
+  if (outOfScopeId.test(id)) return true
   const read = readPlanFile(plan)
   return read.accepted && driftOf(read.plan.steps, standardTitlesOf(standardSteps).titles).items.some((item) => item.id === id)
 }
