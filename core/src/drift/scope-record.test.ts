@@ -155,6 +155,13 @@ describe('scopeTamperOf', () => {
     })
   })
 
+  it('gives the fixed subject to a copy that was not valid UTF-8, whose bytes the decoder replaced with U+FFFD', () => {
+    const [first] = scopeTamperOf(recorded, `${recorded.scope}\uFFFD`)
+    const [second] = scopeTamperOf(recorded, `${recorded.scope}\uFFFD\uFFFD`)
+    expect(first?.subject).toBe('scope.json unavailable')
+    expect(second?.subject).toBe('scope.json unavailable')
+  })
+
   it.each([
     ['the worktree copy equals the recorded text', recorded, recorded.scope],
     ['no scope.json is in the worktree', recorded, { unavailable: 'missing' } as const],

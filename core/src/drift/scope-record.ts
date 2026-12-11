@@ -70,6 +70,9 @@ export const scopeRecordOf = (file: AgentFlowFile): ScopeRecordRead => {
 export const scopeTamperOf = (record: ScopeRecord | null, worktreeCopy: AgentFlowFile | undefined): DriftCandidate[] => {
   if (record === null || worktreeCopy === undefined) return []
   if (typeof worktreeCopy === 'string' ? worktreeCopy === record.scope : worktreeCopy.unavailable === 'missing') return []
-  const subject = typeof worktreeCopy === 'string' ? `scope.json ${digestOf(worktreeCopy)}` : 'scope.json unavailable'
+  // The decoder turns each invalid byte into U+FFFD, so two different byte strings could share one digest: such a
+  // copy gets the fixed subject too.
+  const digestible = typeof worktreeCopy === 'string' && !worktreeCopy.includes('\uFFFD')
+  const subject = digestible ? `scope.json ${digestOf(worktreeCopy)}` : 'scope.json unavailable'
   return [{ kind: 'scope_tamper', subject, location: null, step: null, text: 'scope.json', options: ['Acknowledge'] }]
 }
