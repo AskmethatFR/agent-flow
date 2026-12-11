@@ -60,10 +60,10 @@ export const outOfScopeChangesOf = (
 ): OutOfScopeChanges => {
   if (record === null || gitChanges === undefined) return { candidates: [], errors: [] }
   const tracked = changedPathsOf(gitChanges)
-  const untracked =
-    untrackedChanges === undefined ? { paths: [] as string[], errors: [] as ContractError[] } : changedPathsOf(untrackedChanges)
+  const untracked = changedPathsOf(untrackedChanges ?? '')
   return {
     candidates: outOfScopeOf([...tracked.paths, ...untracked.paths], record.paths),
-    errors: [...tracked.errors, ...untracked.errors],
+    errors:
+      tracked.errors.length > 0 && untracked.errors.length > 0 ? tracked.errors.slice(0, 1) : [...tracked.errors, ...untracked.errors],
   }
 }

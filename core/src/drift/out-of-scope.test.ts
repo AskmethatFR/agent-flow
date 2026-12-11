@@ -115,4 +115,11 @@ describe('outOfScopeChangesOf', () => {
     expect(result.candidates).toHaveLength(MAX_CHANGED_FILES)
     expect(result.errors).toEqual([expect.objectContaining({ file: 'git-changes', location: null, field: null })])
   })
+
+  it(`gives one git-changes error when both reads list more than ${MAX_CHANGED_FILES} files`, () => {
+    const many = (prefix: string) => Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, index) => `${prefix}${index}\0`).join('')
+    const result = outOfScopeChangesOf(record, many('tracked/f'), many('untracked/f'))
+    expect(result.errors).toHaveLength(1)
+    expect(result.candidates).toHaveLength(MAX_CHANGED_FILES * 2)
+  })
 })

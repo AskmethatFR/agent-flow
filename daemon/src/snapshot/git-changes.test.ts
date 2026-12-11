@@ -58,7 +58,7 @@ describe('createGitRunner', () => {
       },
       {
         file: git,
-        args: ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'ls-files', '--others', '--exclude-standard', '-z', '--'],
+        args: ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'ls-files', '--others', '--exclude-standard', '-z', '--', ':(exclude).agent-flow'],
         options: {
           cwd: '/work/tree',
           timeout: 10_000,
@@ -138,6 +138,28 @@ describe('createGitRunner', () => {
     expect(await createGitRunner(exec, git, {})('/work/tree', 'origin/main')).toEqual({ unavailable: 'git-failed' })
     expect(calls).toHaveLength(2)
   })
+
+  it('reports a git failure when the untracked read throws', async () => {
+    const throwingUntracked: ExecFile = (file, args, options, callback) => {
+      if (args.includes('ls-files')) throw new Error('boom')
+      callback(null, 'a\0')
+    }
+    expect(await createGitRunner(throwingUntracked, git, {})('/work/tree', 'origin/main')).toEqual({ unavailable: 'git-failed' })
+  })
+
+  it('starts both reads at once: the second exec call is made before the first callback answers', async () => {
+    const calls: Call[] = []
+    const answers: ((error: (Error & { code?: unknown }) | null, stdout: string) => void)[] = []
+    const exec: ExecFile = (file, args, options, callback) => {
+      calls.push({ file, args, options })
+      answers.push(callback)
+    }
+    const pending = createGitRunner(exec, git, {})('/work/tree', 'origin/main')
+    expect(calls).toHaveLength(2)
+    answers[0]?.(null, 'tracked\0')
+    answers[1]?.(null, 'untracked\0')
+    expect(await pending).toEqual({ changes: 'tracked\0', untracked: 'untracked\0' })
+  })
 })
 
 describe('gitChangesErrorOf', () => {
@@ -215,6 +237,12 @@ describe('with git on disk', () => {
     appendFileSync(join(worktree, '.git', 'info', 'exclude'), 'dist/\n')
     write('dist/bundle.js', '1')
     expect(await changes()).toEqual({ changes: '', untracked: '' })
+  })
+
+  it('lists no file under the agent state folder .agent-flow, though untracked and not ignored', async () => {
+    write('.agent-flow/plan.json', '{}')
+    write('notes/kept.md', '1')
+    expect(await changes()).toEqual({ changes: '', untracked: 'notes/kept.md\0' })
   })
 
   it('takes origin/main as the remote-tracking ref, never a local branch of that name', async () => {

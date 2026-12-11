@@ -214,6 +214,7 @@ const settled = async (world: OutOfScopeWorld): Promise<string[]> => {
 // named as the remote-tracking ref so no local branch can stand in for it.
 Then('the daemon diffs from the merge-base of HEAD and the recorded target ref', async function (this: OutOfScopeWorld) {
   await settled(this)
+  assert.equal(gitCalls.length, 2, JSON.stringify(gitCalls))
   const [call] = gitCalls.filter((candidate) => candidate.args.includes('diff'))
   assert.ok(call !== undefined, JSON.stringify(gitCalls))
   assert.equal(call.cwd, this.root)
@@ -238,6 +239,7 @@ Then(
 
 Then('the To decide queue lists one out_of_scope item for {string}', async function (this: OutOfScopeWorld, path: string) {
   const rows = await settled(this)
+  assert.equal(gitCalls.length, 2, JSON.stringify(gitCalls))
   const typeRows = outOfScopeRows(rows)
   assert.equal(typeRows.length, 1, JSON.stringify(rows))
   assert.equal(rows[(typeRows[0] as number) - 1], `Detected: ${path}`)
@@ -246,6 +248,7 @@ Then('the To decide queue lists one out_of_scope item for {string}', async funct
 // git ran, the panel shows no error, and no item is listed out of scope.
 Then('the To decide queue lists no out_of_scope item', async function (this: OutOfScopeWorld) {
   const rows = await settled(this)
+  assert.equal(gitCalls.length, 2, JSON.stringify(gitCalls))
   assert.deepEqual(outOfScopeRows(rows), [], JSON.stringify(rows))
   const [untracked] = gitCalls.filter((call) => call.args.includes('ls-files'))
   assert.ok(untracked !== undefined, JSON.stringify(gitCalls))
