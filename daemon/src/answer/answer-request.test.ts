@@ -835,6 +835,41 @@ describe('answerRequest for a drift item', () => {
     })
   })
 
+  // S13 (#228): an out_of_scope id names the item driftOf computes for a path git listed; the answer accepts it
+  // by shape alone, whether or not the plan lists anything of it.
+  const pathDigest = digestOf('daemon/src/main.ts')
+  const outOfScope = (digest: string) => ({ ...drift, requestId: `drift:out_of_scope:${digest}` })
+  const outOfScopeLine = (answer: string): string =>
+    `${JSON.stringify({ id: `drift:out_of_scope:${pathDigest}`, at: answeredAt.toISOString(), answer })}\n`
+
+  it('records the answer to a well-formed out_of_scope id the plan lists nothing of', async () => {
+    expect(await answerWith(outOfScope(pathDigest))).toStrictEqual({ kind: 'answered', delivered: false })
+    expect(readFileSync(responses, 'utf8')).toBe(outOfScopeLine('Approve'))
+    expect(existsSync(recordPath()) && readFileSync(recordPath(), 'utf8')).toBe(outOfScopeLine('Approve'))
+  })
+
+  it.each([
+    ['31 hex characters', 'a'.repeat(31)],
+    ['33 hex characters', 'a'.repeat(33)],
+    ['an uppercase hex character', 'A'.repeat(32)],
+    ['a trailing byte', `${'a'.repeat(32)}b`],
+    ['an empty digest', ''],
+  ])('refuses invalid-answer and writes nothing for an out_of_scope id with %s', async (_name, digest) => {
+    expect(await answerWith(outOfScope(digest))).toStrictEqual({ kind: 'refused', reason: 'invalid-answer' })
+    expect(existsSync(responses)).toBe(false)
+    expect(existsSync(recordPath())).toBe(false)
+  })
+
+  it('refuses already-answered and writes nothing when the answer record holds an out_of_scope id', async () => {
+    expect(await answerWith(outOfScope(pathDigest))).toStrictEqual({ kind: 'answered', delivered: false })
+    expect(await answerWith({ ...outOfScope(pathDigest), answer: 'Reject' })).toStrictEqual({
+      kind: 'refused',
+      reason: 'already-answered',
+    })
+    expect(readFileSync(responses, 'utf8')).toBe(outOfScopeLine('Approve'))
+    expect(readFileSync(recordPath(), 'utf8')).toBe(outOfScopeLine('Approve'))
+  })
+
   describe("with the operator's standard steps file", () => {
     const env = (): Record<string, string> => ({ XDG_CONFIG_HOME: join(home, 'config') })
 
