@@ -47,7 +47,7 @@ const listedOf = (candidates: readonly DriftCandidate[], file: string, answered:
   const refused: ContractError[] = []
   // Two subjects can share an id (two git paths decoded to the same U+FFFD text); the panel keys rows by id.
   const listed = new Set<string>()
-  for (const { kind, subject, location, step, text } of candidates) {
+  for (const { kind, subject, location, step, text, options } of candidates) {
     const refusal = refusalOf(subject)
     if (refusal !== null) {
       refused.push({ file, location, field: 'id', message: refusal })
@@ -62,7 +62,7 @@ const listedOf = (candidates: readonly DriftCandidate[], file: string, answered:
       role: step?.role ?? '',
       type: kind,
       text,
-      options: ['Approve', 'Reject'],
+      options: options ?? ['Approve', 'Reject'],
       blocking: false,
       waitingTime: null,
       origin: 'detected',

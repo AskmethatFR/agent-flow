@@ -187,6 +187,12 @@ describe('driftOf', () => {
     })
   })
 
+  it('lists a candidate with its own options instead of Approve and Reject', () => {
+    const tamper = { kind: 'scope_tamper', subject: 'scope.json x', location: null, step: null, text: 'scope.json', options: ['Acknowledge'] }
+    const [item] = driftOf([], new Set(), undefined, [tamper]).items
+    expect(item).toMatchObject({ id: `drift:scope_tamper:${digestOf('scope.json x')}`, type: 'scope_tamper', options: ['Acknowledge'] })
+  })
+
   it('lists no issue-level item whose subject is past the cap, and gives one git-changes error naming no path', () => {
     const { items, errors } = driftOf([], new Set(), undefined, [outOfScope('a'.repeat(1025)), outOfScope('b.ts')])
     expect(items.map((item) => item.text)).toEqual(['b.ts'])

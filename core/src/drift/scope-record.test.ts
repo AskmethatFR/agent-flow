@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { scopeRecordOf } from './scope-record'
+import { digestOf } from './digest'
+import { scopeRecordOf, scopeTamperOf } from './scope-record'
 
 const base = 'a1b2c3d'.padEnd(40, '0')
 const later = 'e4f5a6b'.padEnd(40, '0')
@@ -25,7 +26,7 @@ const notARun = (location: number, field: string | null, message: string) => ({
 describe('scopeRecordOf', () => {
   it('reads the recorded base, the target ref and the scope entries of a single run', () => {
     expect(scopeRecordOf(runsOf(run()))).toEqual({
-      record: { base, target: 'origin/main', paths: ['core/src/drift/**'] },
+      record: { base, target: 'origin/main', paths: ['core/src/drift/**'], scope: scopeText('core/src/drift/**') },
       errors: [],
     })
   })
@@ -36,7 +37,7 @@ describe('scopeRecordOf', () => {
       run({ base: later, target: 'origin/release/1.2', scope: scopeText('core/**', 'package.json'), invoker: 'main' }),
     )
     expect(scopeRecordOf(text)).toEqual({
-      record: { base, target: 'origin/release/1.2', paths: ['core/**', 'package.json'] },
+      record: { base, target: 'origin/release/1.2', paths: ['core/**', 'package.json'], scope: scopeText('core/**', 'package.json') },
       errors: [],
     })
   })
@@ -115,5 +116,37 @@ describe('scopeRecordOf', () => {
     const read = scopeRecordOf(runsOf(rest))
     expect(read.record).toBeNull()
     expect(read.errors).toHaveLength(1)
+  })
+})
+
+describe('scopeTamperOf', () => {
+  const recorded = { base, target: 'origin/main', paths: ['core/src/drift/**'], scope: scopeText('core/src/drift/**') }
+  const edited = scopeText('core/src/drift/**', 'daemon/**')
+
+  it('lists one Acknowledge-only item when the worktree copy differs from the recorded text', () => {
+    expect(scopeTamperOf(recorded, edited)).toEqual([
+      {
+        kind: 'scope_tamper',
+        subject: `scope.json ${digestOf(edited)}`,
+        location: null,
+        step: null,
+        text: 'scope.json',
+        options: ['Acknowledge'],
+      },
+    ])
+  })
+
+  it('gives another subject to another edit, so acknowledging one does not hide the next', () => {
+    const [first] = scopeTamperOf(recorded, edited)
+    const [second] = scopeTamperOf(recorded, scopeText('core/src/drift/**', 'web/**'))
+    expect(first?.subject).not.toBe(second?.subject)
+  })
+
+  it.each([
+    ['the worktree copy equals the recorded text', recorded, recorded.scope],
+    ['no scope.json is in the worktree', recorded, { unavailable: 'missing' } as const],
+    ['no scope is recorded', null, edited],
+  ])('lists nothing when %s', (_case, record, file) => {
+    expect(scopeTamperOf(record, file)).toEqual([])
   })
 })

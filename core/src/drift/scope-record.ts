@@ -4,10 +4,18 @@ import type { JsonlContract, LocatedRecord } from '../contracts/jsonl'
 import { validateScope } from '../contracts/scope'
 import { unavailableErrors } from '../snapshot/agent-flow-file'
 import type { AgentFlowFile } from '../snapshot/agent-flow-file'
+import { digestOf } from './digest'
+import type { DriftCandidate } from './drift-candidate'
 
 // What the detector trusts of the writer runs in host state (scope-runs.md): the first run's base, an ancestry
 // anchor only, and the target ref and scope entries of the last run.
-export type ScopeRecord = { readonly base: string; readonly target: string; readonly paths: readonly string[] }
+// `scope` is the text of the last run, what the writer put in scope.json: the worktree copy is checked against it.
+export type ScopeRecord = {
+  readonly base: string
+  readonly target: string
+  readonly paths: readonly string[]
+  readonly scope: string
+}
 
 export type ScopeRecordRead = { readonly record: ScopeRecord | null; readonly errors: readonly ContractError[] }
 
@@ -51,5 +59,22 @@ export const scopeRecordOf = (file: AgentFlowFile): ScopeRecordRead => {
   const first = (records[0] as LocatedRecord).record as ScopeRun
   const last = (records.at(-1) as LocatedRecord).record as ScopeRun
   const { paths } = JSON.parse(last.scope) as { paths: string[] }
-  return { record: { base: first.base, target: last.target, paths }, errors: [] }
+  return { record: { base: first.base, target: last.target, paths, scope: last.scope }, errors: [] }
 }
+
+// The writer replaces scope.json with the text it recorded, so any other text was written outside the writer. The
+// recorded scope applies either way (design section 1, row 3); the item only tells the operator. The subject holds
+// the digest of the text, so acknowledging one edit does not hide the next. A missing file is no tamper.
+export const scopeTamperOf = (record: ScopeRecord | null, worktreeCopy: AgentFlowFile): DriftCandidate[] =>
+  record === null || typeof worktreeCopy !== 'string' || worktreeCopy === record.scope
+    ? []
+    : [
+        {
+          kind: 'scope_tamper',
+          subject: `scope.json ${digestOf(worktreeCopy)}`,
+          location: null,
+          step: null,
+          text: 'scope.json',
+          options: ['Acknowledge'],
+        },
+      ]

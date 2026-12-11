@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
@@ -109,6 +109,8 @@ const recordScope = (world: OutOfScopeWorld, entries: string[], base: string, ta
   mkdirSync(hostFolderOf(world), { recursive: true, mode: 0o700 })
   writeFileSync(join(hostFolderOf(world), 'scope-runs.jsonl'), `${JSON.stringify(run)}\n`, { mode: 0o600 })
   mkdirSync(join(world.root, '.agent-flow'))
+  // The writer replaces scope.json with the text it recorded (scope-runs.md), so the worktree copy starts equal.
+  writeFileSync(join(world.root, '.agent-flow', 'scope.json'), scope)
   const plan = { issue, title: 'Out of scope', steps: [stepOf('s1', 'Implement', 'in_progress', '2026-12-10T09:00:00Z')] }
   writeFileSync(join(world.root, '.agent-flow', 'plan.json'), JSON.stringify(plan))
 }
@@ -150,6 +152,17 @@ Given(
     modify(this, second)
   },
 )
+
+Given('the file {string} is modified since the recorded base', function (this: OutOfScopeWorld, path: string) {
+  modify(this, path)
+})
+
+// A hand edit: the entry goes into the worktree copy only; the writer's record in host state is not touched.
+Given('.agent-flow\\/scope.json was edited by hand to add the entry {string}', function (this: OutOfScopeWorld, entry: string) {
+  const file = join(this.root, '.agent-flow', 'scope.json')
+  const scope = JSON.parse(readFileSync(file, 'utf8')) as { paths: string[] }
+  writeFileSync(file, `${JSON.stringify({ ...scope, paths: [...scope.paths, entry] }, null, 2)}\n`)
+})
 
 Given('the file {string} is new, untracked and not ignored', function (this: OutOfScopeWorld, path: string) {
   write(this, path, `${path}, new\n`)
@@ -255,3 +268,16 @@ Then('the To decide queue lists no out_of_scope item', async function (this: Out
   assert.equal(untracked.cwd, this.root)
   assert.ok(untracked.args.includes('--exclude-standard'), JSON.stringify(untracked.args))
 })
+
+// The item's rows, then its one option; the last row of an item is its answer form's send button.
+Then(
+  'the To decide queue lists one tamper item for scope.json offering the single option {string}',
+  async function (this: OutOfScopeWorld, option: string) {
+    const rows = await settled(this)
+    const types = rows.flatMap((row, index) => (row === 'Type: scope_tamper' ? [index] : []))
+    assert.equal(types.length, 1, JSON.stringify(rows))
+    const [typeRow] = types as [number]
+    assert.deepEqual(rows.slice(typeRow - 1, typeRow + 3), ['Detected: scope.json', 'Type: scope_tamper', 'Step: Issue-level', option])
+    assert.notEqual(rows[typeRow + 3], 'Reject', JSON.stringify(rows))
+  },
+)

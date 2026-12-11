@@ -12,7 +12,7 @@ import { verifiedFactsContract } from '../contracts/verified-facts'
 import { DRIFT_ID_PREFIX, driftOf } from '../drift/drift'
 import { loopingStepsOf, runsOf } from '../drift/loop'
 import { outOfScopeChangesOf } from '../drift/out-of-scope'
-import { scopeRecordOf } from '../drift/scope-record'
+import { scopeRecordOf, scopeTamperOf } from '../drift/scope-record'
 import { standardTitlesOf } from '../drift/standard-steps'
 import { readPlanFile, unavailableError, unavailableErrors } from './agent-flow-file'
 import type { AgentFlowFile, FileUnavailable } from './agent-flow-file'
@@ -64,6 +64,8 @@ export type SnapshotFiles = {
   // The writer runs the host recorded (scope-runs.md), and the -z output of the git diff the daemon ran from the
   // merge-base of HEAD and the recorded target ref; without both, no path is listed out of scope.
   readonly scopeRuns?: AgentFlowFile
+  // The worktree's scope.json: only checked against the record, never the scope that applies.
+  readonly scopeFile?: AgentFlowFile
   readonly gitChanges?: string
   readonly untrackedChanges?: string
 }
@@ -620,7 +622,10 @@ export const buildSnapshot = (
   const standard = standardTitlesOf(files.standardSteps ?? missingFile)
   const { record, errors: scopeErrors } = scopeRecordOf(files.scopeRuns ?? missingFile)
   const outOfScope = outOfScopeChangesOf(record, files.gitChanges, files.untrackedChanges)
-  const drift = driftOf(plan.steps, standard.titles, files.answerRecord, outOfScope.candidates)
+  const drift = driftOf(plan.steps, standard.titles, files.answerRecord, [
+    ...scopeTamperOf(record, files.scopeFile ?? missingFile),
+    ...outOfScope.candidates,
+  ])
   const shownDrift = drift.items.slice(0, MAX_QUEUED_REQUESTS - queue.length)
   return {
     issue: plan.issue,

@@ -40,10 +40,12 @@ type FileName =
   | 'standard-steps.json'
   | 'answers.jsonl'
   | 'scope-runs.jsonl'
+  | 'scope.json'
 
 const readLimits: Record<FileName, number> = {
   'answers.jsonl': MAX_TEXT_LENGTH,
   'scope-runs.jsonl': MAX_TEXT_LENGTH,
+  'scope.json': MAX_TEXT_LENGTH,
   'plan.json': 4 * MAX_TEXT_LENGTH,
   'decisions.jsonl': 4 * MAX_TEXT_LENGTH,
   'verified-facts.jsonl': MAX_TEXT_LENGTH,

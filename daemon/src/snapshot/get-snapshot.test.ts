@@ -353,7 +353,7 @@ describe('getSnapshot', () => {
       expect(snapshot.steps[0]?.facts).toEqual([])
     })
 
-    it('opens only the five agent-flow files and reads no report at a default tool path', async () => {
+    it('opens only the six agent-flow files and reads no report at a default tool path', async () => {
       const worktree = worktreeWith('a', planWith('#1', 'todo'))
       for (const report of ['reports/vitest/vitest.json', 'reports/mutation/mutation.json', '.vitest/json/output.json']) {
         mkdirSync(join(worktree, report, '..'), { recursive: true })
@@ -361,7 +361,7 @@ describe('getSnapshot', () => {
       }
       const snapshot = await snapshotOf(worktree)
       expect([...opened].sort()).toEqual(
-        ['plan.json', 'decisions.jsonl', 'verified-facts.jsonl', 'requests.jsonl', 'responses.jsonl'].map((name) => join(worktree, '.agent-flow', name)).sort(),
+        ['plan.json', 'decisions.jsonl', 'verified-facts.jsonl', 'requests.jsonl', 'responses.jsonl', 'scope.json'].map((name) => join(worktree, '.agent-flow', name)).sort(),
       )
       expect(snapshot.errors).toEqual([])
       expect(snapshot.steps[0]?.facts).toEqual([])
