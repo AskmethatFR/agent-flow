@@ -272,6 +272,10 @@ describe('isListedDriftId', () => {
   // so the answer does not re-read the listing for one.
   const outOfScopeId = (digest: string): string => `drift:out_of_scope:${digest}`
 
+  it('does not hold an id that only ends like an out_of_scope id', () => {
+    expect(isListedDriftId(missing, missing, `x${outOfScopeId('a'.repeat(32))}`, [])).toBe(false)
+  })
+
   it('holds a well-formed out_of_scope id whether or not the plan lists it', () => {
     expect(isListedDriftId(missing, missing, outOfScopeId('a'.repeat(32)), [])).toBe(true)
   })
