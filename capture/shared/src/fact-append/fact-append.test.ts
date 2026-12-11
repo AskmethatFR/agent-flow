@@ -526,20 +526,6 @@ describe('appendFact', () => {
     )
   })
 
-  // #239: a failed scenario is filed as `<feature>:<scenario id>` with a fingerprint, never its message;
-  // a feature outside the worktree (an absolute uri) is dropped, as a vitest suite outside it is.
-  it('appends a failed cucumber-js scenario as its feature and scenario id with a fingerprint only', () => {
-    const scenario = (message: string) => ({ tags: [{ name: '@scenario:S4' }], steps: [{ result: { status: 'failed', error_message: message } }] })
-    writeReport(cucumberPath, JSON.stringify([
-      { uri: 'features/phase-4/queue-core.feature', elements: [scenario('secret boom')] },
-      { uri: '/elsewhere/x.feature', elements: [scenario('other')] },
-    ]))
-    expect(appendFact(worktree, { agentType: 'qa', tool: 'cucumber-js', at })).toEqual({ accepted: true })
-    const text = readFileSync(factsPath, 'utf8')
-    expect(text).not.toContain('secret boom')
-    expect(JSON.parse(text).failures).toEqual([{ test: 'features/phase-4/queue-core.feature:S4', fingerprint: expect.stringMatching(/^[0-9a-f]{32}$/) }])
-  })
-
   const refusedBy = (file: string, message: string) => ({ accepted: false, errors: [{ file, message }] })
 
   it.each<[string, () => string, object]>([
@@ -625,6 +611,20 @@ describe('appendFact of cucumber-js and Stryker runs', () => {
     expect(readFileSync(factsPath, 'utf8')).toBe(
       `${JSON.stringify({ at, tool, step: '2', attachment: 'role', role: 'qa', roleFrom: 'host', ...counts })}\n`,
     )
+  })
+
+  // #239: a failed scenario is filed as `<feature>:<scenario id>` with a fingerprint, never its message;
+  // a feature outside the worktree (an absolute uri) is dropped, as a vitest suite outside it is.
+  it('appends a failed cucumber-js scenario as its feature and scenario id with a fingerprint only', () => {
+    const scenario = (message: string) => ({ tags: [{ name: '@scenario:S4' }], steps: [{ result: { status: 'failed', error_message: message } }] })
+    writeReport(cucumberPath, JSON.stringify([
+      { uri: 'features/phase-4/queue-core.feature', elements: [scenario('secret boom')] },
+      { uri: '/elsewhere/x.feature', elements: [scenario('other')] },
+    ]))
+    expect(appendFact(worktree, { agentType: 'qa', tool: 'cucumber-js', at })).toEqual({ accepted: true })
+    const text = readFileSync(factsPath, 'utf8')
+    expect(text).not.toContain('secret boom')
+    expect(JSON.parse(text).failures).toEqual([{ test: 'features/phase-4/queue-core.feature:S4', fingerprint: expect.stringMatching(/^[0-9a-f]{32}$/) }])
   })
 
   const refusedBy = (file: string, message: string) => ({ accepted: false, errors: [{ file, location: null, field: null, message }] })
