@@ -240,6 +240,20 @@ Given(/^the captured runs on "([^"]*)" are (.*)$/, function (this: LoopWorld, st
   const recorded = readFileSync(join(this.root, '.agent-flow', 'verified-facts.jsonl'), 'utf8')
   const lines = recorded.split('\n').filter((line) => line !== '')
   assert.equal(lines.length, tokens.length, `${tokens.length} runs captured, ${lines.length} lines recorded`)
+  // F2 of the S23 feature barrier: row 3 must reset through a different fingerprint, not through
+  // absence, so every `fail` token records one failure and F1 and F2 record different ones.
+  const fingerprints = tokens.map((token, index) => {
+    const failures = (JSON.parse(lines[index] as string) as { readonly failures?: readonly { readonly fingerprint: string }[] }).failures
+    if (token === 'pass') {
+      assert.equal(failures, undefined, 'the pass run recorded failures')
+      return undefined
+    }
+    if (token === 'other test run') return undefined
+    assert.equal(failures?.length, 1, `the ${token} run recorded ${failures?.length ?? 0} failures`)
+    return (failures as readonly { readonly fingerprint: string }[])[0]?.fingerprint
+  })
+  const [first, , third] = fingerprints
+  if (first !== undefined && third !== undefined) assert.notEqual(first, third, 'F1 and F2 recorded the same fingerprint')
 })
 
 // The same test fails on each named step in turn: every run states the role of its step, so the hook
