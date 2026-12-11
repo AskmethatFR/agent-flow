@@ -619,7 +619,7 @@ export const buildSnapshot = (
   // Drift items follow the requests, as an undated request does, inside the same cap of 50.
   const standard = standardTitlesOf(files.standardSteps ?? missingFile)
   const { record, errors: scopeErrors } = scopeRecordOf(files.scopeRuns ?? missingFile)
-  const outOfScope = outOfScopeChangesOf(record, files.gitChanges, files.untrackedChanges)
+  const outOfScope = outOfScopeChangesOf(record, files.gitChanges, files.untrackedChanges, files.answerRecord)
   const drift = driftOf(plan.steps, standard.titles, files.answerRecord, outOfScope.candidates)
   const shownDrift = drift.items.slice(0, MAX_QUEUED_REQUESTS - queue.length)
   return {

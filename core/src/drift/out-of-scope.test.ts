@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { digestOf } from './digest'
 import { MAX_CHANGED_FILES, changedPathsOf, outOfScopeChangesOf, outOfScopeOf } from './out-of-scope'
 
 const item = (path: string) => ({ kind: 'out_of_scope', subject: path, location: null, step: null, text: path })
@@ -121,5 +122,70 @@ describe('outOfScopeChangesOf', () => {
     const result = outOfScopeChangesOf(record, many('tracked/f'), many('untracked/f'))
     expect(result.errors).toHaveLength(1)
     expect(result.candidates).toHaveLength(MAX_CHANGED_FILES * 2)
+  })
+})
+
+// S13: the daemon's answer record approves exact paths; the path is never read back from the id, only matched
+// against the digest of a path git listed, so an approval can drop a path and widen nothing.
+describe('outOfScopeChangesOf with the daemon answer record (S13)', () => {
+  const record = { base: 'a'.repeat(40), target: 'origin/main', paths: ['core/**'] }
+  const changed = 'daemon/src/main.ts\0daemon/src/other.ts\0'
+  const both = [item('daemon/src/main.ts'), item('daemon/src/other.ts')]
+  const answerLine = (id: string, answer: string): string => `${JSON.stringify({ id, at: '2026-12-10T11:00:00Z', answer })}\n`
+  const approved = (path: string): string => answerLine(`drift:out_of_scope:${digestOf(path)}`, 'Approve')
+
+  it('does not list an approved exact path, and still lists its sibling', () => {
+    const result = outOfScopeChangesOf(record, changed, undefined, approved('daemon/src/main.ts'))
+    expect(result.candidates).toStrictEqual([item('daemon/src/other.ts')])
+    expect(result.errors).toStrictEqual([])
+  })
+
+  it('filters nothing on a Reject line and leaves the recorded scope byte-identical', () => {
+    const paths = ['core/kept.ts']
+    const scope = { base: 'a'.repeat(40), target: 'origin/main', paths }
+    const rejected = outOfScopeChangesOf(
+      scope,
+      changed,
+      undefined,
+      answerLine(`drift:out_of_scope:${digestOf('daemon/src/main.ts')}`, 'Reject'),
+    )
+    expect(rejected.candidates).toStrictEqual(both)
+    expect(scope.paths).toStrictEqual(['core/kept.ts'])
+  })
+
+  it('filters no out_of_scope path on an Approve line whose id names another item kind', () => {
+    const result = outOfScopeChangesOf(
+      record,
+      changed,
+      undefined,
+      answerLine(`drift:added_step:${digestOf('daemon/src/main.ts')}`, 'Approve'),
+    )
+    expect(result.candidates).toStrictEqual(both)
+  })
+
+  it('filters nothing on an answer that is not the exact word Approve', () => {
+    const result = outOfScopeChangesOf(record, changed, undefined, approved('daemon/src/main.ts').replace('Approve', 'approve'))
+    expect(result.candidates).toStrictEqual(both)
+  })
+
+  it('filters nothing on an Approve line whose 32-hex id no changed path digests to', () => {
+    const result = outOfScopeChangesOf(record, changed, undefined, answerLine(`drift:out_of_scope:${'f'.repeat(32)}`, 'Approve'))
+    expect(result.candidates).toStrictEqual(both)
+  })
+
+  it.each([
+    ['the record is unavailable', { unavailable: 'unreadable' } as const],
+    ['the record is not valid JSONL', 'not json\n'],
+    ['no record is given', undefined],
+  ])('filters nothing and crashes nowhere when %s', (_case, answerRecord) => {
+    const result = outOfScopeChangesOf(record, changed, undefined, answerRecord)
+    expect(result.candidates).toStrictEqual(both)
+    expect(result.errors).toStrictEqual([])
+  })
+
+  it('does not treat an approved path as a scope entry: the lockfile exemption stays locked', () => {
+    const noManifest = { base: 'a'.repeat(40), target: 'origin/main', paths: ['notes/**'] }
+    const result = outOfScopeChangesOf(noManifest, 'package.json\0package-lock.json\0', undefined, approved('package.json'))
+    expect(result.candidates).toStrictEqual([item('package-lock.json')])
   })
 })

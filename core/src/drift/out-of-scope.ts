@@ -1,4 +1,8 @@
 import type { ContractError } from '../contracts/contract-error'
+import { readJsonl } from '../contracts/jsonl'
+import { responsesContract } from '../contracts/responses'
+import type { AgentFlowFile } from '../snapshot/agent-flow-file'
+import { digestOf } from './digest'
 import type { DriftCandidate } from './drift-candidate'
 import { inScope } from './scope-match'
 import type { ScopeRecord } from './scope-record'
@@ -52,17 +56,39 @@ export const outOfScopeOf = (paths: readonly string[], entries: readonly string[
 
 export type OutOfScopeChanges = { readonly candidates: readonly DriftCandidate[]; readonly errors: readonly ContractError[] }
 
-// Without the host's record of a scope, or without the paths git listed, no path is out of scope.
+// The id of the out_of_scope item a path is listed under, the shape drift.ts builds for it (S13).
+const itemIdOf = (path: string): string => `drift:out_of_scope:${digestOf(path)}`
+
+// S13: the listed paths whose out_of_scope item the answer record holds an "Approve" answer for. The path is never
+// read back from the id: a listed path is approved when the record holds an "Approve" line whose id is exactly the
+// item the path digests to, so an approval drops a path and widens nothing. A record that is not text, or whose lines
+// fail the responses contract, approves nothing (as in drift.ts).
+export const approvedPathsOf = (answerRecord: AgentFlowFile | undefined, paths: readonly string[]): ReadonlySet<string> => {
+  if (typeof answerRecord !== 'string') return new Set()
+  const approvals = new Set(
+    readJsonl(responsesContract, answerRecord)
+      .records.filter(({ record }) => (record as { answer: string }).answer === 'Approve')
+      .map(({ record }) => (record as { id: string }).id),
+  )
+  return new Set(paths.filter((path) => approvals.has(itemIdOf(path))))
+}
+
+// Without the host's record of a scope, or without the paths git listed, no path is out of scope. A path the answer
+// record approved is filtered out before the scope matches, so an approval drops a path, never widens the recorded
+// scope and never clears another kind of item (S13).
 export const outOfScopeChangesOf = (
   record: ScopeRecord | null,
   gitChanges: string | undefined,
   untrackedChanges?: string,
+  answerRecord?: AgentFlowFile,
 ): OutOfScopeChanges => {
   if (record === null || gitChanges === undefined) return { candidates: [], errors: [] }
   const tracked = changedPathsOf(gitChanges)
   const untracked = changedPathsOf(untrackedChanges ?? '')
+  const changed = [...tracked.paths, ...untracked.paths]
+  const approved = approvedPathsOf(answerRecord, changed)
   return {
-    candidates: outOfScopeOf([...tracked.paths, ...untracked.paths], record.paths),
+    candidates: outOfScopeOf(changed.filter((path) => !approved.has(path)), record.paths),
     errors:
       tracked.errors.length > 0 && untracked.errors.length > 0 ? tracked.errors.slice(0, 1) : [...tracked.errors, ...untracked.errors],
   }
