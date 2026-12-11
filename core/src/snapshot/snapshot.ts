@@ -64,6 +64,7 @@ export type SnapshotFiles = {
   // merge-base of HEAD and the recorded target ref; without both, no path is listed out of scope.
   readonly scopeRuns?: AgentFlowFile
   readonly gitChanges?: string
+  readonly untrackedChanges?: string
 }
 
 export type FactEntries = {
@@ -609,7 +610,7 @@ export const buildSnapshot = (
   // Drift items follow the requests, as an undated request does, inside the same cap of 50.
   const standard = standardTitlesOf(files.standardSteps ?? missingFile)
   const { record, errors: scopeErrors } = scopeRecordOf(files.scopeRuns ?? missingFile)
-  const outOfScope = outOfScopeChangesOf(record, files.gitChanges)
+  const outOfScope = outOfScopeChangesOf(record, files.gitChanges, files.untrackedChanges)
   const drift = driftOf(plan.steps, standard.titles, files.answerRecord, outOfScope.candidates)
   const shownDrift = drift.items.slice(0, MAX_QUEUED_REQUESTS - queue.length)
   return {

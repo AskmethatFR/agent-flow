@@ -53,8 +53,17 @@ export const outOfScopeOf = (paths: readonly string[], entries: readonly string[
 export type OutOfScopeChanges = { readonly candidates: readonly DriftCandidate[]; readonly errors: readonly ContractError[] }
 
 // Without the host's record of a scope, or without the paths git listed, no path is out of scope.
-export const outOfScopeChangesOf = (record: ScopeRecord | null, gitChanges: string | undefined): OutOfScopeChanges => {
+export const outOfScopeChangesOf = (
+  record: ScopeRecord | null,
+  gitChanges: string | undefined,
+  untrackedChanges?: string,
+): OutOfScopeChanges => {
   if (record === null || gitChanges === undefined) return { candidates: [], errors: [] }
-  const { paths, errors } = changedPathsOf(gitChanges)
-  return { candidates: outOfScopeOf(paths, record.paths), errors }
+  const tracked = changedPathsOf(gitChanges)
+  const untracked = changedPathsOf(untrackedChanges ?? '')
+  return {
+    candidates: outOfScopeOf([...tracked.paths, ...untracked.paths], record.paths),
+    errors:
+      tracked.errors.length > 0 && untracked.errors.length > 0 ? tracked.errors.slice(0, 1) : [...tracked.errors, ...untracked.errors],
+  }
 }

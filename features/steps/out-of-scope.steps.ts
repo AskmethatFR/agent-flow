@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
@@ -157,6 +157,15 @@ Given('the file {string} is new, untracked and not ignored', function (this: Out
 })
 
 Given(
+  '{string} is gitignored and the file {string} exists under it',
+  function (this: OutOfScopeWorld, folder: string, file: string) {
+    appendFileSync(join(this.root, '.git', 'info', 'exclude'), `${folder}\n`)
+    write(this, file, `${file}\n`)
+    assert.equal(git(this, 'check-ignore', '--', file).status, 0, `${file} is not ignored`)
+  },
+)
+
+Given(
   '{string} gained {int} commits changing {string} and {string} after the recorded base',
   function (this: OutOfScopeWorld, target: string, count: number, first: string, second: string) {
     gitOk(this, 'switch', '-q', '-c', 'upstream', `refs/remotes/${target}`)
@@ -201,14 +210,15 @@ const settled = async (world: OutOfScopeWorld): Promise<string[]> => {
   return world.texts.slice(start + 1, end)
 }
 
-// The one git call of the poll ran in the worktree and diffed from the merge-base of HEAD and the recorded target ref,
+// The poll's diff call ran in the worktree and diffed from the merge-base of HEAD and the recorded target ref,
 // named as the remote-tracking ref so no local branch can stand in for it.
 Then('the daemon diffs from the merge-base of HEAD and the recorded target ref', async function (this: OutOfScopeWorld) {
   await settled(this)
-  assert.equal(gitCalls.length, 1, JSON.stringify(gitCalls))
-  const [call] = gitCalls
-  assert.equal(call?.cwd, this.root)
-  const { args } = call as { args: readonly string[] }
+  assert.equal(gitCalls.length, 2, JSON.stringify(gitCalls))
+  const [call] = gitCalls.filter((candidate) => candidate.args.includes('diff'))
+  assert.ok(call !== undefined, JSON.stringify(gitCalls))
+  assert.equal(call.cwd, this.root)
+  const { args } = call
   assert.deepEqual(args.slice(args.indexOf('--merge-base'), args.indexOf('--merge-base') + 2), ['--merge-base', 'refs/remotes/origin/main'])
   assert.ok(!args.includes(this.commits['a1b2c3d'] as string), 'the recorded base is never the diff origin')
 })
@@ -229,6 +239,7 @@ Then(
 
 Then('the To decide queue lists one out_of_scope item for {string}', async function (this: OutOfScopeWorld, path: string) {
   const rows = await settled(this)
+  assert.equal(gitCalls.length, 2, JSON.stringify(gitCalls))
   const typeRows = outOfScopeRows(rows)
   assert.equal(typeRows.length, 1, JSON.stringify(rows))
   assert.equal(rows[(typeRows[0] as number) - 1], `Detected: ${path}`)
@@ -237,6 +248,10 @@ Then('the To decide queue lists one out_of_scope item for {string}', async funct
 // git ran, the panel shows no error, and no item is listed out of scope.
 Then('the To decide queue lists no out_of_scope item', async function (this: OutOfScopeWorld) {
   const rows = await settled(this)
-  assert.equal(gitCalls.length, 1, JSON.stringify(gitCalls))
+  assert.equal(gitCalls.length, 2, JSON.stringify(gitCalls))
   assert.deepEqual(outOfScopeRows(rows), [], JSON.stringify(rows))
+  const [untracked] = gitCalls.filter((call) => call.args.includes('ls-files'))
+  assert.ok(untracked !== undefined, JSON.stringify(gitCalls))
+  assert.equal(untracked.cwd, this.root)
+  assert.ok(untracked.args.includes('--exclude-standard'), JSON.stringify(untracked.args))
 })

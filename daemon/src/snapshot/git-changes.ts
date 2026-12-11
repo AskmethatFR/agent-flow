@@ -7,7 +7,7 @@ import type { ExecFile } from './ci-status'
 
 export type GitChangesUnavailable = { readonly unavailable: 'git-missing' | 'git-failed' }
 
-export type GitChangesRead = { readonly changes: string } | GitChangesUnavailable
+export type GitChangesRead = { readonly changes: string; readonly untracked: string } | GitChangesUnavailable
 
 // The target is a ref name core validated from the host's run record (scope-record.ts), never one git config gives.
 export type GitChangesSource = (worktree: string, target: string) => Promise<GitChangesRead>
@@ -17,10 +17,10 @@ const GIT_TIMEOUT_MS = 10_000
 // Design section 6: fixed arguments, -z paths, no fsmonitor hook, external diff or textconv program, no optional
 // lock on the agent's index. --merge-base diffs the worktree from merge-base(HEAD, target) (R-A, R-E); the full
 // remote-tracking ref name is never shadowed by a local branch named like it.
+const hardenedPrefix: readonly string[] = ['--no-optional-locks', '-c', 'core.fsmonitor=false']
+
 const argsOf = (target: string): string[] => [
-  '--no-optional-locks',
-  '-c',
-  'core.fsmonitor=false',
+  ...hardenedPrefix,
   'diff',
   '--name-only',
   '-z',
@@ -34,6 +34,17 @@ const argsOf = (target: string): string[] => [
   '--',
 ]
 
+const untrackedArgs: readonly string[] = [
+  ...hardenedPrefix,
+  'ls-files',
+  '--others',
+  '--exclude-standard',
+  '-z',
+  '--',
+  // The host keeps its own state under .agent-flow/ in the worktree, and a target repo need not gitignore it.
+  ':(exclude).agent-flow',
+]
+
 const failureOf = (error: { code?: unknown }): GitChangesUnavailable =>
   ({ unavailable: error.code === 'ENOENT' ? 'git-missing' : 'git-failed' })
 
@@ -42,7 +53,7 @@ const failureOf = (error: { code?: unknown }): GitChangesUnavailable =>
 export const createGitRunner =
   (execFile: ExecFile, git: string | null, env: NodeJS.ProcessEnv = process.env): GitChangesSource =>
   (worktree, target) =>
-    new Promise((resolve) => {
+    new Promise<GitChangesRead>((resolve) => {
       if (git === null) {
         resolve({ unavailable: 'git-missing' })
         return
@@ -54,15 +65,24 @@ export const createGitRunner =
         encoding: 'utf8' as const,
         // A minimal environment: no HOME, so no global git config, and no GIT_* variable the daemon inherited.
         // GIT_NO_LAZY_FETCH: a partial clone never fetches a missing object through the repository's transport config.
+        // Accepted limit: with no HOME or XDG_CONFIG_HOME a user's global git ignore file is not honoured (design section 6).
         env: { PATH: absolutePathEntries(env.PATH).join(delimiter), GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' },
       }
-      try {
-        execFile(git, argsOf(target), options, (error, stdout) => {
-          resolve(error === null ? { changes: stdout } : failureOf(error))
+      const read = (args: readonly string[]): Promise<{ readonly stdout: string } | GitChangesUnavailable> =>
+        new Promise((resolveRead) => {
+          try {
+            execFile(git, args, options, (error, stdout) => {
+              resolveRead(error === null ? { stdout } : failureOf(error))
+            })
+          } catch {
+            resolveRead({ unavailable: 'git-failed' })
+          }
         })
-      } catch {
-        resolve({ unavailable: 'git-failed' })
-      }
+      Promise.all([read(argsOf(target)), read(untrackedArgs)]).then(([tracked, untracked]) => {
+        if ('unavailable' in tracked) resolve(tracked)
+        else if ('unavailable' in untracked) resolve(untracked)
+        else resolve({ changes: tracked.stdout, untracked: untracked.stdout })
+      })
     })
 
 const unavailableMessages: Record<GitChangesUnavailable['unavailable'], string> = {
