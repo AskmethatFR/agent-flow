@@ -292,6 +292,87 @@ const settledItemOf = async (world: ScenarioDriftWorld, id: string, reason: stri
   ])
 }
 
+// S6..S8 (#259): a scenario whose one step carries a docstring, the lines written one per row between the fences.
+const fence = '    """'
+
+const docScenario = (id: string, lines: readonly string[]): string =>
+  `\n  @scenario:${id}\n  Scenario: ${id} of the sample\n    Given a list\n${[fence, ...lines.map((line) => `    ${line}`), fence].join('\n')}\n`
+
+const recordDocBase = (world: ScenarioDriftWorld, feature: string, id: string, lines: readonly string[], others: string[] = []): void => {
+  recordBase(world, feature, featureText(docScenario(id, lines), ...others))
+}
+
+// The agent's edit in the working tree, not committed: the docstring of the scenario now holds these lines.
+const setDocstring = (world: ScenarioDriftWorld, id: string, lines: readonly string[]): void => {
+  const text = featureFile(world)
+  const open = text.indexOf(`${fence}\n`, text.indexOf(`  @scenario:${id}`))
+  assert.ok(open >= 0, text)
+  const close = text.indexOf(`${fence}\n`, open + 1)
+  assert.ok(close > open, text)
+  writeFeature(world, `${text.slice(0, open + fence.length + 1)}${lines.map((line) => `    ${line}\n`).join('')}${text.slice(close)}`)
+}
+
+Given(
+  'a recorded base where {string} has the scenario {string} with a docstring whose lines are {string} and {string}',
+  function (this: ScenarioDriftWorld, feature: string, id: string, first: string, second: string) {
+    recordDocBase(this, feature, id, [first, second])
+  },
+)
+
+Given('the docstring of {string} now holds {string} and {string}', function (this: ScenarioDriftWorld, id: string, first: string, second: string) {
+  setDocstring(this, id, [first, second])
+})
+
+Given(
+  'a recorded base where {string} has the scenarios {string} and {string}, and the docstring of {string} does not hold {string}',
+  function (this: ScenarioDriftWorld, feature: string, first: string, second: string, documented: string, absent: string) {
+    assert.equal(documented, first)
+    recordDocBase(this, feature, first, ['a plain line'], [scenario(second, 'Then the list is sorted')])
+    assert.ok(!featureFile(this).includes(absent), `the recorded docstring holds ${absent}`)
+  },
+)
+
+Given(
+  'a recorded base where {string} has the scenario {string} with a docstring holding {string}',
+  function (this: ScenarioDriftWorld, feature: string, id: string, line: string) {
+    recordDocBase(this, feature, id, [line])
+  },
+)
+
+// S7 and S8 replace the one line the base docstring holds.
+Given('a line of the docstring of {string} is now {string}', function (this: ScenarioDriftWorld, id: string, line: string) {
+  setDocstring(this, id, [line])
+})
+
+// S10: the base scenario leaves its file; two files of the diff gain it, one tagged and one not.
+Given(
+  '{string} gains {string} tagged {string} and {string} gains {string} untagged',
+  function (this: ScenarioDriftWorld, tagged: string, id: string, tag: string, untagged: string, same: string) {
+    assert.equal(id, same)
+    // The shared base Given tags the scenario @wip, and a @wip base is never listed as disabled: the target ref moves
+    // to an untagged copy of it first, so only the order-dependent copy tags can decide the outcome.
+    const text = featureFile(this)
+    const from = text.indexOf(`  @wip\n  @scenario:${id}\n`)
+    assert.ok(from >= 0, text)
+    writeFeature(this, text.replace(`  @wip\n  @scenario:${id}`, `  @scenario:${id}`))
+    gitOk(this, 'commit', '-q', '-am', `untag ${id}`)
+    gitOk(this, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+    writeFeature(this, text.slice(0, from))
+    writeText(this, tagged, `@feature:tagged\nFeature: A tagged copy\n${scenario(id, 'Then the list is empty', tag)}`)
+    writeText(this, untagged, `@feature:untagged\nFeature: An untagged copy\n${scenario(id, 'Then the list is empty')}`)
+    gitOk(this, 'add', '-A')
+  },
+)
+
+Then('the To decide queue lists one out_of_spec item for scenario {string}', async function (this: ScenarioDriftWorld, id: string) {
+  await settledItemOf(this, id, 'a step changed')
+})
+
+Then('the To decide queue lists no out_of_spec item for scenario {string}', async function (this: ScenarioDriftWorld, id: string) {
+  const rows = await settled(this)
+  assert.deepEqual(rows.filter((row) => row.includes(`scenario ${id}:`)), [], JSON.stringify(rows))
+})
+
 Then(
   'the To decide queue lists one out_of_spec item for scenario {string} saying it was deleted',
   async function (this: ScenarioDriftWorld, id: string) {

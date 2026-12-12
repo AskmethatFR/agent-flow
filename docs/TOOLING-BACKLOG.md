@@ -334,3 +334,15 @@ and `panel/client/{answer-form,plan-rail,step-detail}.tsx`. `npm run lint` is no
 wired into CI, so neither the warnings nor a new error blocks a PR. Fix: clean
 those files, restore the three rules to `error`, and add `npm run lint` to the CI
 workflow.
+
+## 2026-12-12 — `team-mutate` and `team-impact` do not handle this TypeScript repo, and a worktree's Cucumber run resolves the main checkout's core (observed on #259, qa-F1)
+
+`team-mutate <base>` exits 4 ("UNSUPPORTED") on `core/**/*.ts`: it only handles
+Python, Rust, C# and Java, so the lane's required last step cannot run here and
+StrykerJS has to be run by hand (`npx stryker run`, `break: 100`).
+`team-impact` cannot select a TypeScript file either, so no gate report reaches
+qa (no gaming scan, lint or impacted-run evidence). Separately, a worktree has no
+`node_modules`: `cucumber-js` there resolves `@agent-flow/*` to the main
+checkout's core unless the links are rebuilt by hand. Fix: add a vitest/Stryker
+adapter to both tools and a worktree bootstrap that links `@agent-flow/*` to the
+worktree.

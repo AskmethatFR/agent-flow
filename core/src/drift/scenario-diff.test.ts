@@ -266,9 +266,9 @@ describe('scenarioDriftOf', () => {
     expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [], errors: [] })
   })
 
-  // A new-side duplicate whose first copy carries @wip keeps the flag on the record: the base copy was not tagged, so
+  // A new-side duplicate whose second copy carries @wip keeps the flag on the record: the base copy was not tagged, so
   // the duplicate still lists as disabled (qa F1's :113:102 mutants).
-  it('lists a scenario whose new side repeats its id with the first copy tagged @wip as disabled', () => {
+  it('lists a scenario whose new side repeats its id with the second copy tagged @wip as disabled', () => {
     const lines = [
       ' @feature:sample',
       ' Feature: A sample',
@@ -661,6 +661,146 @@ describe('scenarioDriftOf', () => {
       '+    Then the list shows 1 item',
     ]
     expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [item('a.feature', 'S4')], errors: [] })
+  })
+
+  // S6..S9 of features/phase-5/scenario-drift.feature (#259): a docstring's contents are compared as written, and
+  // never read as tags or keywords.
+  const sample = (...body: string[]): string[] => [
+    ' @feature:sample',
+    ' Feature: A sample',
+    ' ',
+    '   @scenario:S4',
+    '   Scenario: S4 of the sample',
+    '     Given a list',
+    ...body,
+  ]
+  const fence = '     """'
+
+  it('lists a scenario whose docstring lost the relative indentation of a line as changed', () => {
+    const lines = sample(' ' + fence, '-      key:', '-        child: 1', '+      key:', '+      child: 1', ' ' + fence)
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [item('a.feature', 'S4')], errors: [] })
+  })
+
+  it('lists nothing for a docstring that is only re-indented as a whole', () => {
+    const lines = sample('-    """', '-    key:', '-      child: 1', '-    """', '+      """', '+      key:', '+        child: 1', '+      """')
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [], errors: [] })
+  })
+
+  // The scenario after a docstring is read again once the docstring closes: its own step change is listed, and its
+  // @wip stays unset, whatever the docstring held.
+  const followedByS5 = [' ', '   @scenario:S5', '   Scenario: S5 of the sample', '-    Given a list', '+    Given a list now']
+
+  // A fence line is no content: moving the closing fence alone changes nothing the docstring holds.
+  it('lists nothing when only the closing fence of a docstring is re-indented', () => {
+    const lines = sample(' ' + fence, '     key:', '-     """', '+         """')
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [], errors: [] })
+  })
+
+  it.each(['@wip', '@scenario:S5'])('reads a docstring line %s as no tag of the scenario that follows', (tag) => {
+    const lines = [...sample(' ' + fence, '+     ' + tag, ' ' + fence), ...followedByS5]
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({
+      candidates: [item('a.feature', 'S4'), item('a.feature', 'S5')],
+      errors: [],
+    })
+  })
+
+  // A fence at column 0 is a fence all the same: its content is not read as tags, and the lines after it are read again.
+  it('reads a docstring fenced at column 0 as body text, and the scenario after it again', () => {
+    const lines = [...sample(' """', '-a line', '+@wip', ' """'), ...followedByS5]
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({
+      candidates: [item('a.feature', 'S4'), item('a.feature', 'S5')],
+      errors: [],
+    })
+  })
+
+  // A fence may name a content type after its quotes.
+  it('reads a docstring opened with a content type as body text', () => {
+    const lines = sample(' ' + fence + 'json', '-     a line', '+     @wip', ' ' + fence, ...followedByS5)
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({
+      candidates: [item('a.feature', 'S4'), item('a.feature', 'S5')],
+      errors: [],
+    })
+  })
+
+  const bothListed = { candidates: [item('a.feature', 'S4'), item('a.feature', 'S5')], errors: [] }
+  const ticks = '     ```'
+
+  it('reads a line inside a ``` block as body text, never as a tag', () => {
+    const lines = sample(' ' + ticks, '-     a line', '+     @wip', ' ' + ticks, ...followedByS5)
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual(bothListed)
+  })
+
+  it('reads a """ line inside a ``` block as neither an opening nor a closing fence', () => {
+    const lines = sample(' ' + ticks, '-     a line', '+     """', '+     @wip', ' ' + ticks, ...followedByS5)
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual(bothListed)
+  })
+
+  it('reads a ``` line inside a """ block as neither an opening nor a closing fence', () => {
+    const lines = sample(' ' + fence, '-     a line', '+     ```', '+     @wip', ' ' + fence, ...followedByS5)
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual(bothListed)
+  })
+
+  // A docstring the file never closes runs to its end: what follows is body text, never a tag or a keyword.
+  it('reads every line after an unterminated docstring as its body text', () => {
+    const lines = sample(' ' + fence, '-     a line', '+     @wip', '+   Scenario: S5 of the sample')
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [item('a.feature', 'S4')], errors: [] })
+  })
+
+  // A content line indented less than its fence loses only the indentation it has.
+  it('reads a docstring line indented less than its fence as body text', () => {
+    const lines = sample(' ' + fence, '-  a line', '+  @wip', ' ' + fence, ...followedByS5)
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual(bothListed)
+  })
+
+  it('reads a keyword line inside a docstring as no end of the scenario', () => {
+    const lines = sample(' ' + fence, '-     a step line', '+     Scenario: not a scenario', ' ' + fence, '     Then the list is empty')
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [item('a.feature', 'S4')], errors: [] })
+  })
+
+  // A line outside any scenario that merely mentions Feature: is no Feature line: the tag above it stays pending.
+  it('keeps the tag above a line that only mentions Feature: for the scenario below', () => {
+    const lines = [
+      ' @feature:sample',
+      ' Feature: A sample',
+      ' ',
+      '   @scenario:S4',
+      '   A note on the Feature: above',
+      '   Scenario: S4 of the sample',
+      '-    Given a list',
+      '+    Given a list now',
+    ]
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [item('a.feature', 'S4')], errors: [] })
+  })
+
+  it('reads a step line beginning Feature: as a step', () => {
+    const lines = sample('-    Feature: toggle is on', '+    Feature: toggle is off')
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [item('a.feature', 'S4')], errors: [] })
+  })
+
+  // S10: a scenario that moved onto two copies, the @wip one listed last, still moves onto the untagged copy.
+  it('lists nothing when a scenario moved onto an untagged copy and a later copy tagged @wip', () => {
+    const copy = (path: string, tag: string[]) =>
+      fileDiff(path, [
+        '+@feature:other',
+        '+Feature: Another',
+        '+',
+        ...tag,
+        '+  @scenario:S4',
+        '+  Scenario: S4 of the sample',
+        '+    Given a list',
+      ])
+    const diff =
+      fileDiff('a.feature', [
+        ' @feature:sample',
+        ' Feature: A sample',
+        ' ',
+        '-  @scenario:S4',
+        '-  Scenario: S4 of the sample',
+        '-    Given a list',
+      ]) +
+      copy('b.feature', []) +
+      copy('c.feature', ['+  @wip'])
+    expect(scenarioDriftOf(diff)).toEqual({ candidates: [], errors: [] })
   })
 
   // The daemon's buffer already bounds the output; core refuses a longer one rather than read part of it.
