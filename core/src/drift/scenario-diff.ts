@@ -80,6 +80,60 @@ const featureKeyword = /^Feature:/
 // the last one adds a blank line to its body; a comment above a scenario would change the body of the one before it.
 const meaningless = (text: string): boolean => text === '' || text.startsWith('#')
 
+// A line of a file: its text, and whether it is a docstring's content line (never a tag or a keyword).
+type ReadLine = { readonly text: string; readonly doc: boolean }
+
+const fenceDelimiters = ['"""', '```']
+
+// The delimiter a line fences with when it opens a docstring or closes the open one: another delimiter inside a
+// docstring is content (#259).
+const fenceOf = (text: string, open: string | undefined): string | undefined => {
+  const delimiter = text.slice(0, 3)
+  return fenceDelimiters.includes(delimiter) && (open === undefined || delimiter === open) ? delimiter : undefined
+}
+
+// A docstring's lines keep their indentation relative to the fence, so a change to it is a change to the body (#259);
+// every other line is trimmed, as its indentation carries no meaning (S19). A docstring the file never closes runs to
+// its end.
+const docstringsOf = (lines: readonly string[]): ReadLine[] => {
+  // The delimiter of the open docstring, if any, and the indentation of its fence.
+  let open: string | undefined
+  let fenceIndent: number
+  return lines.map((line) => {
+    const text = line.trim()
+    const fence = fenceOf(text, open)
+    if (fence !== undefined) {
+      open = open === undefined ? fence : undefined
+      fenceIndent = line.search(/\S/)
+      // Stryker disable next-line BooleanLiteral: equivalent, a fence line reads as text whether or not it is doc
+      return { text, doc: false }
+    }
+    // A content line loses the fence's indentation, or the less it has (a blank line has none: it reads as empty).
+    return open === undefined ? { text, doc: false } : { text: line.slice(Math.min(fenceIndent, line.search(/\S/))).trimEnd(), doc: true }
+  })
+}
+
+// No kind: a line that carries no meaning is read as nothing.
+type LineKind = 'tag' | 'block' | 'feature' | 'text'
+
+const kindOf = ({ text, doc }: ReadLine): LineKind | undefined => {
+  if (doc) return 'text'
+  if (text.startsWith('@')) return 'tag'
+  if (blockKeyword.test(text)) return 'block'
+  if (featureKeyword.test(text)) return 'feature'
+  return meaningless(text) ? undefined : 'text'
+}
+
+// A Feature: line after a Scenario keyword is a step of its body, never the start of a feature (#259).
+const kindsOf = (lines: readonly string[]): { text: string; kind: LineKind | undefined }[] => {
+  let open = false
+  return docstringsOf(lines).map((line) => {
+    const kind = kindOf(line)
+    open = open || kind === 'block'
+    return { text: line.text, kind: kind === 'feature' && open ? 'text' : kind }
+  })
+}
+
 // The body and the @wip flag of each scenario that carries an @scenario: tag, keyed by that id: the lines after its
 // keyword line up to the next keyword.
 const scenariosOf = (lines: readonly string[]): Map<string, ScenarioRecord> => {
@@ -87,26 +141,32 @@ const scenariosOf = (lines: readonly string[]): Map<string, ScenarioRecord> => {
   let pending: string | null = null
   let body: string[] | null = null
   let wip = false
-  for (const line of lines) {
-    const text = line.trim()
-    if (text.startsWith('@')) {
-      const tag = tagLineOf(text, pending, wip)
-      pending = tag.pending
-      wip = tag.wip
-    } else if (blockKeyword.test(text)) {
-      body = null
-      if (pending !== null) {
-        body = []
-        scenarios.push([pending, body, wip])
+  for (const { text, kind } of kindsOf(lines)) {
+    // complexity: a flat switch over the line kinds, one case each
+    switch (kind) {
+      case 'tag': {
+        const tag = tagLineOf(text, pending, wip)
+        pending = tag.pending
+        wip = tag.wip
+        break
       }
-      pending = null
-      wip = false
-    } else if (featureKeyword.test(text)) {
-      pending = null
-      wip = false
-    } else if (!meaningless(text)) {
-      // A step's indentation carries no meaning either, so a body holds its lines trimmed (S19).
-      body?.push(text)
+      case 'block':
+        body = null
+        if (pending !== null) {
+          // Stryker disable next-line ArrayDeclaration: equivalent, the same prefix would lead every body
+          body = []
+          scenarios.push([pending, body, wip])
+        }
+        pending = null
+        wip = false
+        break
+      case 'feature':
+        pending = null
+        wip = false
+        break
+      case 'text':
+        body?.push(text)
+        break
     }
   }
   return keyedOf(scenarios)
@@ -154,7 +214,8 @@ const movedIndexOf = (parsed: readonly ParsedFile[]): MovedCopies => {
         bodies = new Map()
         index.set(id, bodies)
       }
-      bodies.set(record.body, record.wip)
+      // An untagged copy wins over a @wip one, so the answer does not depend on file order.
+      bodies.set(record.body, (bodies.get(record.body) ?? true) && record.wip)
     }
   }
   return index
