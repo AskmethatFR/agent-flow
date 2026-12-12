@@ -739,6 +739,27 @@ describe('getSnapshot', () => {
       expect(reply.snapshot.errors).toEqual([])
     })
 
+    // scenario-drift S1: the .feature diff git gave reaches core, which lists the changed scenario.
+    it('lists a scenario the .feature diff git gave shows changed', async () => {
+      const worktree = worktreeWith('a', planWith('#1', 'todo'))
+      writeScopeRuns(worktree, scopeRun())
+      const features = ['diff --git a/f.feature b/f.feature', '+++ b/f.feature', '@@ -1,3 +1,3 @@', ' @scenario:S4', ' Scenario: s', '-  Then old', '+  Then new', ''].join('\n')
+      gitRead = async () => ({ changes: 'core/f.feature\0', untracked: '', features })
+      const snapshot = await snapshotOf(worktree)
+      expect(snapshot.queue.filter(({ type }) => type === 'out_of_spec').map(({ text }) => text)).toEqual(['f.feature, scenario S4: a step changed'])
+    })
+
+    // Security F3: a failed .feature diff still lists each path outside the scope, and adds its own error.
+    it('lists the out-of-scope paths and adds the features-only error when the .feature diff could not be read', async () => {
+      const worktree = worktreeWith('a', planWith('#1', 'todo'))
+      writeScopeRuns(worktree, scopeRun())
+      const featureError = { file: 'git-changes', location: null, field: null, message: 'the .feature diff cannot be read from git, so no changed scenario is read' }
+      gitRead = async () => ({ changes: 'daemon/x.feature\0', untracked: '', featureError })
+      const snapshot = await snapshotOf(worktree)
+      expect(outOfScope(snapshot)).toEqual([['daemon/x.feature', null]])
+      expect(snapshot.errors).toEqual([featureError])
+    })
+
     it('asks git nothing and lists nothing while no scope run is recorded', async () => {
       const snapshot = await snapshotOf(worktreeWith('a', planWith('#1', 'todo')))
       expect(gitAsked).toEqual([])

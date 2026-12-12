@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { ContractError } from '@agent-flow/core/contracts'
 import { scopeRecordOf } from '@agent-flow/core/drift'
 import { buildSnapshot, factEntriesOf } from '@agent-flow/core/snapshot'
 import type { Snapshot } from '@agent-flow/core/snapshot'
@@ -61,6 +62,13 @@ const gitChangesOf = async (source: GitChangesSource, worktree: string, target: 
   }
 }
 
+// An unreadable git gives its own error; a failed .feature diff gives the features-only one, the changes still listed.
+const gitErrorsOf = (git: GitChangesRead | null): ContractError[] => {
+  if (git === null) return []
+  if ('unavailable' in git) return [gitChangesErrorOf(git)]
+  return git.featureError === undefined ? [] : [git.featureError]
+}
+
 export const createGetSnapshot =
   ({ io, now, ciStatus, home, env, gitChanges }: GetSnapshotDeps) =>
   async (
@@ -104,12 +112,14 @@ export const createGetSnapshot =
       ...(env === undefined ? {} : { standardSteps: readStandardSteps(io, env, home, realWorktree) }),
       scopeRuns,
       scopeFile: readAgentFlowFile(io, realWorktree, 'scope.json'),
-      ...(git !== null && 'changes' in git ? { gitChanges: git.changes, untrackedChanges: git.untracked } : {}),
+      ...(git !== null && 'changes' in git
+        ? { gitChanges: git.changes, untrackedChanges: git.untracked, featureDiff: git.features }
+        : {}),
     }
     const snapshot = buildSnapshot(files, now(), agentStatus)
     const hostErrors = [
       ...('status' in ci ? [] : [ciStatusErrorOf(ci)]),
-      ...(git === null || 'changes' in git ? [] : [gitChangesErrorOf(git)]),
+      ...gitErrorsOf(git),
     ]
     return { kind: 'snapshot', snapshot: { ...snapshot, errors: [...snapshot.errors, ...hostErrors] } }
   }

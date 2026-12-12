@@ -147,6 +147,63 @@ describe('createGitRunner', () => {
     expect(await createGitRunner(throwingUntracked, git, {})('/work/tree', 'origin/main')).toEqual({ unavailable: 'git-failed' })
   })
 
+  // Design section 6: the .feature diff is read only when a tracked .feature file changed, with the whole file as
+  // context, fixed prefixes and quoting whatever the repository configures, and never a path read as an option.
+  it('diffs the .feature files from the same merge-base, whole files as context, once a tracked .feature file changed', async () => {
+    const calls: Call[] = []
+    const exec: ExecFile = (file, args, options, callback) => {
+      calls.push({ file, args, options })
+      callback(null, args.includes('--name-only') ? 'core/a.ts\0features/x.feature\0' : args.includes('ls-files') ? '' : 'the diff')
+    }
+    expect(await createGitRunner(exec, git, { PATH: '/bin' })('/work/tree', 'origin/main')).toEqual({
+      changes: 'core/a.ts\0features/x.feature\0',
+      untracked: '',
+      features: 'the diff',
+    })
+    expect(calls).toHaveLength(3)
+    expect(calls[2]).toEqual({
+      file: git,
+      args: [
+        '--no-optional-locks',
+        '-c',
+        'core.fsmonitor=false',
+        '-c',
+        'core.quotePath=false',
+        'diff',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--text',
+        '--no-renames',
+        '--ignore-submodules=dirty',
+        '--no-color',
+        '--src-prefix=a/',
+        '--dst-prefix=b/',
+        '--unified=1048576',
+        '--merge-base',
+        'refs/remotes/origin/main',
+        '--',
+        '*.feature',
+      ],
+      options: calls[0]?.options,
+    })
+  })
+
+  // Security F3: a failed .feature diff degrades the scenario check only; the changes the other reads gave stay.
+  it.each<[string, Error & { code?: unknown }]>([
+    ['a non-zero exit', failure(128)],
+    ['a timeout', failure(null, { killed: true, signal: 'SIGTERM' })],
+    ['an output over the buffer', failure('ERR_CHILD_PROCESS_STDIO_MAXBUFFER')],
+  ])('keeps the changes and gives a features-only error naming no path when the .feature diff fails on %s', async (_, error) => {
+    const exec: ExecFile = (file, args, options, callback) => {
+      callback(args.includes('*.feature') ? error : null, args.includes('--name-only') ? 'x.feature\0' : '')
+    }
+    expect(await createGitRunner(exec, git, {})('/work/tree', 'origin/main')).toEqual({
+      changes: 'x.feature\0',
+      untracked: '',
+      featureError: { file: 'git-changes', location: null, field: null, message: 'the .feature diff cannot be read from git, so no changed scenario is read' },
+    })
+  })
+
   it('starts both reads at once: the second exec call is made before the first callback answers', async () => {
     const calls: Call[] = []
     const answers: ((error: (Error & { code?: unknown }) | null, stdout: string) => void)[] = []
@@ -297,6 +354,33 @@ describe('with git on disk', () => {
       env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
     })
     expect(await changes()).toEqual({ changes: 'mod\0', untracked: '' })
+  })
+
+  it('diffs a changed .feature file whole, with a/ and b/ prefixes and no colour whatever the repository configures', async () => {
+    write('features/a.feature', 'Feature: a\n  Scenario: s\n    Then old\n')
+    run('update-ref', 'refs/remotes/origin/main', commitAll('feature'))
+    run('config', 'diff.noprefix', 'true')
+    run('config', 'color.diff', 'always')
+    run('config', 'diff.context', '0')
+    write('features/a.feature', 'Feature: a\n  Scenario: s\n    Then new\n')
+    const read = await changes()
+    expect(read).toMatchObject({ changes: 'features/a.feature\0', untracked: '' })
+    expect('features' in read ? read.features : '').toContain(
+      '--- a/features/a.feature\n+++ b/features/a.feature\n@@ -1,3 +1,3 @@\n Feature: a\n   Scenario: s\n-    Then old\n+    Then new\n',
+    )
+  })
+
+  // Security F1: neither a -diff attribute nor a NUL byte turns the .feature diff into "Binary files differ".
+  it('diffs a .feature file as text despite a -diff attribute and a NUL byte', async () => {
+    write('features/a.feature', '@scenario:S4\nScenario: s\n  Then old\n')
+    run('update-ref', 'refs/remotes/origin/main', commitAll('feature'))
+    mkdirSync(join(worktree, '.git', 'info'), { recursive: true })
+    appendFileSync(join(worktree, '.git', 'info', 'attributes'), '*.feature -diff\n')
+    write('features/a.feature', '# \0\n@scenario:S4\nScenario: s\n  Then new\n')
+    const read = await changes()
+    expect('features' in read ? read.features : '').toContain(
+      '+++ b/features/a.feature\n@@ -1,3 +1,4 @@\n+# \0\n @scenario:S4\n Scenario: s\n-  Then old\n+  Then new\n',
+    )
   })
 
   it('reports a git failure when the target ref does not exist', async () => {

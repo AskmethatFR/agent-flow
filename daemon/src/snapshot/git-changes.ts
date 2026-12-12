@@ -7,7 +7,23 @@ import type { ExecFile } from './ci-status'
 
 export type GitChangesUnavailable = { readonly unavailable: 'git-missing' | 'git-failed' }
 
-export type GitChangesRead = { readonly changes: string; readonly untracked: string } | GitChangesUnavailable
+// features: the .feature diff, read only when a tracked .feature file changed; featureError when that read failed.
+export type GitChangesRead =
+  | {
+      readonly changes: string
+      readonly untracked: string
+      readonly features?: string
+      readonly featureError?: ContractError
+    }
+  | GitChangesUnavailable
+
+// Fixed text: git's own message may echo a path, so it is never shown.
+const featureError: ContractError = {
+  file: GIT_CHANGES_FILE,
+  location: null,
+  field: null,
+  message: 'the .feature diff cannot be read from git, so no changed scenario is read',
+}
 
 // The target is a ref name core validated from the host's run record (scope-record.ts), never one git config gives.
 export type GitChangesSource = (worktree: string, target: string) => Promise<GitChangesRead>
@@ -32,6 +48,29 @@ const argsOf = (target: string): string[] => [
   '--merge-base',
   `refs/remotes/${target}`,
   '--',
+]
+
+// The .feature files diffed from the same merge-base, each whole file as context (core rebuilds both sides from one
+// hunk); prefixes, quoting and colour fixed whatever the repository configures; a fixed pathspec, never a path.
+const featureArgsOf = (target: string): string[] => [
+  ...hardenedPrefix,
+  '-c',
+  'core.quotePath=false',
+  'diff',
+  '--no-ext-diff',
+  '--no-textconv',
+  // Neither a -diff or binary attribute nor a NUL byte turns a .feature file into "Binary files differ".
+  '--text',
+  '--no-renames',
+  '--ignore-submodules=dirty',
+  '--no-color',
+  '--src-prefix=a/',
+  '--dst-prefix=b/',
+  `--unified=${MAX_TEXT_LENGTH}`,
+  '--merge-base',
+  `refs/remotes/${target}`,
+  '--',
+  '*.feature',
 ]
 
 const untrackedArgs: readonly string[] = [
@@ -78,10 +117,15 @@ export const createGitRunner =
             resolveRead({ unavailable: 'git-failed' })
           }
         })
-      Promise.all([read(argsOf(target)), read(untrackedArgs)]).then(([tracked, untracked]) => {
-        if ('unavailable' in tracked) resolve(tracked)
-        else if ('unavailable' in untracked) resolve(untracked)
-        else resolve({ changes: tracked.stdout, untracked: untracked.stdout })
+      Promise.all([read(argsOf(target)), read(untrackedArgs)]).then(async ([tracked, untracked]) => {
+        if ('unavailable' in tracked) return resolve(tracked)
+        if ('unavailable' in untracked) return resolve(untracked)
+        const listed = { changes: tracked.stdout, untracked: untracked.stdout }
+        // An untracked .feature file holds only new scenarios, which are no drift.
+        if (!tracked.stdout.split('\0').some((path) => path.endsWith('.feature'))) return resolve(listed)
+        // A failed .feature diff (exit, timeout, buffer) degrades the scenario check only, never the listed changes.
+        const features = await read(featureArgsOf(target))
+        return resolve('unavailable' in features ? { ...listed, featureError } : { ...listed, features: features.stdout })
       })
     })
 
