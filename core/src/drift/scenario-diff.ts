@@ -72,6 +72,10 @@ const tagLineOf = (tags: string, pending: string | null, wip: boolean) => ({
 // A scenario read from one side: its body, and whether its tag lines carry @wip.
 type ScenarioRecord = { readonly body: string | symbol; readonly wip: boolean }
 
+// A Feature line ends whatever preceded it: a tag line above it belongs to the feature, never to the first scenario,
+// so it resets the pending id and the @wip flag (qa F4).
+const featureKeyword = /^Feature:/
+
 // A line that carries no meaning in a scenario body: a blank line, or a '#' comment line. Appending a scenario after
 // the last one adds a blank line to its body; a comment above a scenario would change the body of the one before it.
 const meaningless = (text: string): boolean => text === '' || text.startsWith('#')
@@ -95,6 +99,9 @@ const scenariosOf = (lines: readonly string[]): Map<string, ScenarioRecord> => {
         body = []
         scenarios.push([pending, body, wip])
       }
+      pending = null
+      wip = false
+    } else if (featureKeyword.test(text)) {
       pending = null
       wip = false
     } else if (!meaningless(text)) {
@@ -131,39 +138,62 @@ type ParsedFile = {
   readonly after: Map<string, ScenarioRecord>
 }
 
-// The new side of every file of the diff. A scenario that left its file moved (S2's move row) only when another file's
-// new side holds the same id and an equal body: ids are unique only within a feature file, so an unrelated scenario
-// sharing the id, or a moved copy whose steps changed, is no move — the scenario it left was deleted.
-type NewSides = readonly Map<string, ScenarioRecord>[]
+// The new sides of every file of the diff, one map built once over them: each scenario id holds the bodies the new
+// sides hold, and per body whether that copy carries @wip. A scenario that left its file moved (S2's move row) only
+// when another file's new side holds the same id and an equal body: ids are unique only within a feature file, so an
+// unrelated scenario sharing the id, or a moved copy whose steps changed, is no move — the scenario it left was
+// deleted.
+type MovedCopies = Map<string, Map<string | symbol, boolean>>
 
-const movedOf = (id: string, record: ScenarioRecord, newSides: NewSides): boolean =>
-  newSides.some((after) => after.get(id)?.body === record.body)
+const movedIndexOf = (parsed: readonly ParsedFile[]): MovedCopies => {
+  const index: MovedCopies = new Map()
+  for (const { after } of parsed) {
+    for (const [id, record] of after) {
+      let bodies = index.get(id)
+      if (bodies === undefined) {
+        bodies = new Map()
+        index.set(id, bodies)
+      }
+      bodies.set(record.body, record.wip)
+    }
+  }
+  return index
+}
 
 // The out_of_spec item a base-side scenario's drift names, or null when it keeps its meaning. The @wip flip is the
 // more meaningful drift, so a scenario disabled while a step also changed lists as disabled, not changed (S4 over S18).
+// A scenario gone from its file's new side was deleted, unless it moved (S2's move row): then only a destination copy
+// that gained @wip lists it disabled (F3), the rest keep their meaning.
+const absentItemOf = (path: string, id: string, record: ScenarioRecord, moved: MovedCopies): DriftCandidate | null => {
+  const copyWip = moved.get(id)?.get(record.body)
+  if (copyWip === undefined) return candidateOf(path, id, 'was deleted')
+  return !record.wip && copyWip ? candidateOf(path, id, 'was disabled') : null
+}
+
 const itemOf = (
   path: string,
   id: string,
   record: ScenarioRecord,
   current: ScenarioRecord | undefined,
-  newSides: NewSides,
+  moved: MovedCopies,
 ): DriftCandidate | null => {
-  if (current === undefined) return movedOf(id, record, newSides) ? null : candidateOf(path, id, 'was deleted')
+  if (current === undefined) return absentItemOf(path, id, record, moved)
   if (!record.wip && current.wip) return candidateOf(path, id, 'was disabled')
   return record.body !== current.body ? candidateOf(path, id, 'a step changed') : null
 }
 
-const candidatesOf = (parsed: readonly ParsedFile[], newSides: NewSides): DriftCandidate[] =>
+const candidatesOf = (parsed: readonly ParsedFile[], moved: MovedCopies): DriftCandidate[] =>
   parsed.flatMap(({ path, before, after }) =>
     [...before].flatMap(([id, record]) => {
-      const item = itemOf(path, id, record, after.get(id), newSides)
+      const item = itemOf(path, id, record, after.get(id), moved)
       return item === null ? [] : [item]
     }),
   )
 
 // A scenario present on both sides whose body differs is an issue-level out_of_spec item (design section 1, S18);
 // one gone from the new side was deleted (S3); one newly tagged @wip was disabled (S4). The error names no path. One
-// pass over a bounded text: the parse is linear in the diff's length.
+// pass over a bounded text: the parse and the single move index are linear in the diff's length, and every move test
+// is one map lookup.
 export const scenarioDriftOf = (diff = ''): ScenarioDrift => {
   if (diff.length > MAX_FEATURE_DIFF_LENGTH) {
     const message = `the .feature diff is longer than ${MAX_FEATURE_DIFF_LENGTH} characters, so no changed scenario is read`
@@ -174,7 +204,7 @@ export const scenarioDriftOf = (diff = ''): ScenarioDrift => {
   const message = 'a .feature file of the diff shows no text, so its scenarios are not read'
   const parsed: ParsedFile[] = read.map(({ path, old, now }) => ({ path, before: scenariosOf(old), after: scenariosOf(now) }))
   return {
-    candidates: candidatesOf(parsed, parsed.map(({ after }) => after)),
+    candidates: candidatesOf(parsed, movedIndexOf(parsed)),
     errors: read.length === files.length ? [] : [{ file: GIT_CHANGES_FILE, location: null, field: null, message }],
   }
 }
