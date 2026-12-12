@@ -2405,6 +2405,35 @@ describe('buildSnapshot with the changes git lists', () => {
     const snapshot = buildSnapshot({ plan, scopeRuns: scopeRuns('core/**'), gitChanges }, now)
     expect(snapshot.errors.map(({ file }) => file)).toStrictEqual(['git-changes'])
   })
+
+  // scenario-drift S1: the .feature diff git gave lists a changed scenario after the out_of_scope items, with its error.
+  it('lists a changed scenario of the .feature diff as an issue-level out_of_spec item after the out_of_scope items', () => {
+    const featureDiff = [
+      'diff --git a/f.feature b/f.feature',
+      '--- a/f.feature',
+      '+++ b/f.feature',
+      '@@ -1,3 +1,3 @@',
+      ' @scenario:S4',
+      ' Scenario: s',
+      '-  Then old',
+      '+  Then new',
+      '',
+    ].join('\n')
+    const snapshot = buildSnapshot(
+      { plan, scopeRuns: scopeRuns('core/**'), gitChanges: 'daemon/x.ts\0f.feature\0', featureDiff },
+      now,
+    )
+    expect(snapshot.queue.map(({ type, step, text }) => [type, step, text])).toStrictEqual([
+      ['added_step', 's3', 'Design'],
+      ['out_of_scope', null, 'daemon/x.ts'],
+      ['out_of_scope', null, 'f.feature'],
+      ['out_of_spec', null, 'f.feature, scenario S4: a step changed'],
+    ])
+    expect(snapshot.queue[3]?.id).toBe(`drift:out_of_spec:${digestOf('f.feature\0S4')}`)
+    expect(snapshot.errors).toStrictEqual([])
+    const tooLong = buildSnapshot({ plan, scopeRuns: scopeRuns('core/**'), gitChanges: '', featureDiff: 'x'.repeat(1_048_577) }, now)
+    expect(tooLong.errors.map(({ file }) => file)).toStrictEqual(['git-changes'])
+  })
 })
 
 describe('buildSnapshot with the standard step titles', () => {

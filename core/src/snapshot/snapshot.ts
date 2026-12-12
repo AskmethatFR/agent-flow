@@ -12,6 +12,7 @@ import { verifiedFactsContract } from '../contracts/verified-facts'
 import { DRIFT_ID_PREFIX, driftOf } from '../drift/drift'
 import { loopingStepsOf, runsOf } from '../drift/loop'
 import { outOfScopeChangesOf } from '../drift/out-of-scope'
+import { scenarioDriftOf } from '../drift/scenario-diff'
 import { lostBaseOf, scopeRecordOf, scopeTamperOf, wideningOf } from '../drift/scope-record'
 import { standardTitlesOf } from '../drift/standard-steps'
 import { readPlanFile, unavailableError, unavailableErrors } from './agent-flow-file'
@@ -69,6 +70,8 @@ export type SnapshotFiles = {
   readonly gitChanges?: string
   readonly baseLost?: boolean
   readonly untrackedChanges?: string
+  // The .feature diff git gave from the same merge-base, whole files as context; its changed scenarios are listed.
+  readonly featureDiff?: string
 }
 
 export type FactEntries = {
@@ -623,11 +626,13 @@ export const buildSnapshot = (
   const standard = standardTitlesOf(files.standardSteps ?? missingFile)
   const { record, errors: scopeErrors } = scopeRecordOf(files.scopeRuns ?? missingFile, files.answerRecord)
   const outOfScope = outOfScopeChangesOf(record, files.gitChanges, files.untrackedChanges)
+  const outOfSpec = scenarioDriftOf(files.featureDiff)
   const baseLost = files.baseLost === true
   const drift = driftOf(plan.steps, standard.titles, files.answerRecord, [
     ...scopeTamperOf(record, files.scopeFile),
     ...wideningOf(record),
     ...(baseLost ? lostBaseOf(record) : outOfScope.candidates),
+    ...outOfSpec.candidates,
   ])
   const shownDrift = drift.items.slice(0, MAX_QUEUED_REQUESTS - queue.length)
   return {
@@ -646,6 +651,7 @@ export const buildSnapshot = (
       ...standard.errors,
       ...scopeErrors,
       ...(baseLost ? [] : outOfScope.errors),
+      ...outOfSpec.errors,
       ...drift.errors,
       ...errors,
       ...testReports.errors,

@@ -1,7 +1,7 @@
 # context: Phase 5 drift detection, a changed existing Gherkin scenario is listed to decide
 # origin: epic #6
 # Fixture files named below are created by each scenario's Given in a temporary git repository; they are not files of this repository.
-@feature:scenario-drift @wip
+@feature:scenario-drift
 Feature: A changed existing scenario is listed to decide
   The daemon diffs the .feature files from the merge-base of HEAD and the recorded target ref (the remote-tracking ref of the PR's base branch, for example origin/main; the recorded base must still be an ancestor of HEAD) and hands the bounded output to core, which compares scenarios by their id. A changed step, a deleted scenario or a scenario newly tagged @wip is an out_of_spec item. A new scenario, or a change that keeps the meaning, is no drift.
 
@@ -13,7 +13,7 @@ Feature: A changed existing scenario is listed to decide
     Then the To decide queue lists one out_of_spec item for "features/phase-9/sample.feature" scenario "S4"
     And the item offers the options "Approve" and "Reject"
 
-  @scenario:S2
+  @scenario:S2 @wip
   Scenario Outline: A change that keeps the meaning is not listed
     Given a recorded base where "features/phase-9/sample.feature" has the scenario "S4"
     And the working tree <change>
@@ -28,14 +28,14 @@ Feature: A changed existing scenario is listed to decide
       | moves "S4" unchanged to "features/phase-9/sample-moved.feature" |
       | removes the @wip tag from "S4"                                  |
 
-  @scenario:S3
+  @scenario:S3 @wip
   Scenario: A deleted scenario is listed
     Given a recorded base where "features/phase-9/sample.feature" has the scenarios "S4" and "S5"
     And the scenario "S5" is deleted from the file
     When the panel polls the snapshot
     Then the To decide queue lists one out_of_spec item for scenario "S5" saying it was deleted
 
-  @scenario:S4
+  @scenario:S4 @wip
   Scenario: A scenario newly tagged @wip is listed
     Given a recorded base where "features/phase-9/sample.feature" has the scenario "S4" with no @wip tag
     And the scenario "S4" is now tagged "@wip"

@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest'
+import { MAX_FEATURE_DIFF_LENGTH, scenarioDriftOf } from './scenario-diff'
+
+// A git diff of one .feature file with the whole file as context, as the daemon asks for it.
+const fileDiff = (path: string, lines: readonly string[]): string => {
+  const oldCount = lines.filter((line) => !line.startsWith('+') && !line.startsWith('\\')).length
+  const newCount = lines.filter((line) => !line.startsWith('-') && !line.startsWith('\\')).length
+  return [
+    `diff --git a/${path} b/${path}`,
+    'index da237ef..546d59c 100644',
+    `--- a/${path}`,
+    `+++ b/${path}`,
+    `@@ -1,${oldCount} +1,${newCount} @@`,
+    ...lines,
+    '',
+  ].join('\n')
+}
+
+const changedS4 = [
+  ' @feature:sample',
+  ' Feature: A sample',
+  ' ',
+  '   @scenario:S4',
+  '   Scenario: S4 of the sample',
+  '     Given a list',
+  '-    Then the list is empty',
+  '+    Then the list shows 1 item',
+]
+
+const item = (path: string, id: string) => ({
+  kind: 'out_of_spec',
+  subject: `${path}\0${id}`,
+  location: null,
+  step: null,
+  text: `${path}, scenario ${id}: a step changed`,
+})
+
+describe('scenarioDriftOf', () => {
+  it('lists a scenario whose step changed as one issue-level out_of_spec candidate', () => {
+    expect(scenarioDriftOf(fileDiff('features/phase-9/sample.feature', changedS4))).toEqual({
+      candidates: [item('features/phase-9/sample.feature', 'S4')],
+      errors: [],
+    })
+  })
+
+  // The base ended without a newline and the agent appended S6: the marker belongs to neither side.
+  it("reads git's no-newline marker inside a hunk as no line of either side", () => {
+    const lines = [
+      ...changedS4.slice(0, 6),
+      '-    Then the list is empty',
+      '\\ No newline at end of file',
+      '+    Then the list is empty',
+      '+',
+      '+  @scenario:S6',
+      '+  Scenario: S6 of the sample',
+      '+    Then the list is sorted',
+    ]
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [], errors: [] })
+  })
+
+  // git ends a file header with a tab when the path holds a space.
+  it('names a path that holds a space without the tab git ends its header with', () => {
+    const diff = fileDiff('f d/a b.feature', changedS4).replace('+++ b/f d/a b.feature\n', '+++ b/f d/a b.feature\t\n')
+    expect(scenarioDriftOf(diff).candidates).toEqual([item('f d/a b.feature', 'S4')])
+  })
+
+  // shortcut: a path git quotes (a quote, a backslash or a control byte in it) is named as git quoted it; unquote it
+  // if such feature paths turn up in practice.
+  it('names a path git quoted as git quoted it', () => {
+    const diff = fileDiff('a.feature', changedS4).replace('+++ b/a.feature\n', '+++ "b/q\\"t.feature"\t\n')
+    expect(scenarioDriftOf(diff).candidates).toEqual([item('"b/q\\"t.feature"', 'S4')])
+  })
+
+  it.each(['Background:', 'Rule:'])('ends a scenario at the next %s line, which belongs to no scenario', (keyword) => {
+    const lines = [...changedS4.slice(0, 6), '     Then the list is empty', `-  ${keyword} before`, `+  ${keyword} after`, '-    Given one', '+    Given two']
+    expect(scenarioDriftOf(fileDiff('a.feature', lines)).candidates).toEqual([])
+  })
+
+  it.each([
+    ['a new scenario', [...changedS4.slice(0, 6), '     Then the list is empty', '+', '+  @scenario:S6', '+  Scenario: S6', '+    Then it is new']],
+    ['a new file', changedS4.filter((line) => !line.startsWith('-')).map((line) => `+${line.slice(1)}`)],
+    ['a change in a scenario with no @scenario tag', changedS4.map((line) => line.replace('@scenario:S4', '@smoke'))],
+  ])('lists nothing for %s', (_, lines) => {
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [], errors: [] })
+  })
+
+  it.each(['Scenario Outline:', 'Scenario Template:', 'Example:'])('reads a scenario opened by %s', (keyword) => {
+    const lines = changedS4.map((line) => line.replace('Scenario:', keyword))
+    expect(scenarioDriftOf(fileDiff('a.feature', lines)).candidates).toEqual([item('a.feature', 'S4')])
+  })
+
+  it('finds the @scenario: tag among the other tags of its lines', () => {
+    const lines = changedS4.map((line) => line.replace('@scenario:S4', '@smoke  @scenario:S4\t@slow'))
+    lines.splice(4, 0, '   @wip')
+    expect(scenarioDriftOf(fileDiff('a.feature', lines)).candidates).toEqual([item('a.feature', 'S4')])
+  })
+
+  it('lists the changed scenario of each file under its own path', () => {
+    const diff = fileDiff('a.feature', changedS4) + fileDiff('b.feature', changedS4.map((line) => line.replace('S4', 'S7')))
+    expect(scenarioDriftOf(diff).candidates).toEqual([item('a.feature', 'S4'), item('b.feature', 'S7')])
+  })
+
+  // Security: a hunk line is read by the counts of its header, so a file's text cannot pose as a header of the diff.
+  it('reads a step that looks like a file or hunk header as a line of the file', () => {
+    const lines = [...changedS4, '+++ b/other.feature', '+@@ -1,1 +1,9 @@']
+    expect(scenarioDriftOf(fileDiff('a.feature', lines)).candidates).toEqual([item('a.feature', 'S4')])
+  })
+
+  it.each([
+    ['a step that names a keyword after its start', '    Then it shows Example: one', '    Then it shows Example: two'],
+    ['a step that holds a file header after its start', '    Then diff --git a/x b/x', '    Then diff --git a/y b/y'],
+  ])('lists %s changed, read as a step', (_, before, after) => {
+    const lines = [...changedS4.slice(0, 6), `-${before}`, `+${after}`]
+    expect(scenarioDriftOf(fileDiff('a.feature', lines)).candidates).toEqual([item('a.feature', 'S4')])
+  })
+
+  it('opens a file only at a line that starts with its header, never at a step that holds one', () => {
+    const lines = [...changedS4.slice(0, 5), '     Given diff --git a/x b/x', '-    Then the list is empty', '+    Then the list shows 1 item']
+    expect(scenarioDriftOf(fileDiff('a.feature', lines)).candidates).toEqual([item('a.feature', 'S4')])
+  })
+
+  it('lists nothing for a blank line added between two steps', () => {
+    const lines = [...changedS4.slice(0, 6), '+', '     Then the list is empty']
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [], errors: [] })
+  })
+
+  it('lists a step split over two lines as changed', () => {
+    const lines = [...changedS4.slice(0, 5), '-    Given a', '-    list', '+    Given a    list', '     Then the list is empty']
+    expect(scenarioDriftOf(fileDiff('a.feature', lines)).candidates).toEqual([item('a.feature', 'S4')])
+  })
+
+  it('reads no line of a file whose diff holds no hunk', () => {
+    const diff = `diff --git a/a.feature b/a.feature\nold mode 100644\nnew mode 100755\n${fileDiff('b.feature', changedS4)}`
+    expect(scenarioDriftOf(diff).candidates).toEqual([item('b.feature', 'S4')])
+  })
+
+  // Security F1: a .feature chunk with no hunk (binary, mode only, empty new file) is never read as no change.
+  it('gives one error naming no path for a .feature chunk git shows with no hunk, and still reads the others', () => {
+    const diff = `diff --git a/a.feature b/a.feature\nindex da237ef..546d59c 100644\nBinary files a/a.feature and b/a.feature differ\n${fileDiff('b.feature', changedS4)}`
+    expect(scenarioDriftOf(diff)).toEqual({
+      candidates: [item('b.feature', 'S4')],
+      errors: [{ file: 'git-changes', location: null, field: null, message: 'a .feature file of the diff shows no text, so its scenarios are not read' }],
+    })
+  })
+
+  // Security F2: a repeated @scenario id never lets a later body hide an earlier one.
+  it.each([
+    ['the new side', [...changedS4, '+', '+  @scenario:S4', '+  Scenario: S4 again', '+    Given a list', '+    Then the list is empty']],
+    ['the base side', [...changedS4.slice(0, 6), '     Then the list is empty', '-', '-  @scenario:S4', '-  Scenario: S4 again', '-    Given a list', '-    Then the list shows 1 item']],
+    ['the base side, its last copy holding the new body', [...changedS4, '-', '-  @scenario:S4', '-  Scenario: S4 again', '-    Given a list', '-    Then the list shows 1 item']],
+  ])('lists a scenario whose id repeats on %s', (_, lines) => {
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [item('a.feature', 'S4')], errors: [] })
+  })
+
+  // The daemon's buffer already bounds the output; core refuses a longer one rather than read part of it.
+  const padded = (length: number): string => {
+    const diff = fileDiff('a.feature', changedS4)
+    return diff + 'x'.repeat(length - diff.length)
+  }
+
+  it('reads a diff of exactly the length cap', () => {
+    expect(scenarioDriftOf(padded(MAX_FEATURE_DIFF_LENGTH))).toEqual({ candidates: [item('a.feature', 'S4')], errors: [] })
+  })
+
+  it('lists nothing and gives one error naming no path for a diff one past the length cap', () => {
+    expect(scenarioDriftOf(padded(MAX_FEATURE_DIFF_LENGTH + 1))).toEqual({
+      candidates: [],
+      errors: [{ file: 'git-changes', location: null, field: null, message: 'the .feature diff is longer than 1048576 characters, so no changed scenario is read' }],
+    })
+  })
+})
