@@ -1,0 +1,3 @@
+# Created by team-config write (#1196): the complexity limits cccc holds changed functions to.
+max-cyclomatic = 8
+max-cognitive = 10
