@@ -15,8 +15,8 @@ import { execFile } from '../support/child-process-double.ts'
 import { stepOf } from '../support/panel-host.ts'
 import type { PanelWorld } from '../support/panel-host.ts'
 
-// #232 scenario-drift (S1, S5): the worktree is a real git repository whose origin/main is a remote-tracking ref; the
-// scope writer's run is recorded in the host state of this scenario's home; the daemon runs git for real.
+// #232 scenario-drift (S1, S2, S5): the worktree is a real git repository whose origin/main is a remote-tracking ref;
+// the scope writer's run is recorded in the host state of this scenario's home; the daemon runs git for real.
 type ScenarioDriftWorld = PanelWorld & {
   sandbox: string
   home: string
@@ -45,14 +45,22 @@ const gitOk = (world: ScenarioDriftWorld, ...args: string[]): string => {
   return run.stdout
 }
 
-const scenario = (id: string, step: string): string => `\n  @scenario:${id}\n  Scenario: ${id} of the sample\n    Given a list\n    ${step}\n`
+const scenario = (id: string, step: string, tag = ''): string =>
+  `\n${tag === '' ? '' : `  ${tag}\n`}  @scenario:${id}\n  Scenario: ${id} of the sample\n    Given a list\n    ${step}\n`
 
 const featureText = (...scenarios: string[]): string => `@feature:sample\nFeature: A sample\n${scenarios.join('')}`
 
 const writeFeature = (world: ScenarioDriftWorld, text: string): void => {
-  mkdirSync(join(world.root, world.feature, '..'), { recursive: true })
-  writeFileSync(join(world.root, world.feature), text)
+  writeText(world, world.feature, text)
 }
+
+// Any file of the scenario's worktree, at a worktree-relative path.
+const writeText = (world: ScenarioDriftWorld, path: string, text: string): void => {
+  mkdirSync(join(world.root, path, '..'), { recursive: true })
+  writeFileSync(join(world.root, path), text)
+}
+
+const featureFile = (world: ScenarioDriftWorld): string => fs.readFileSync(join(world.root, world.feature), 'utf8')
 
 const hostFolderOf = (world: ScenarioDriftWorld): string =>
   join(world.home, '.local/state/agent-flow/worktrees', createHash('sha256').update(world.root).digest('hex'))
@@ -115,10 +123,67 @@ Given(
 
 // The agent's edit in the working tree, not committed.
 Given('the step is now {string}', function (this: ScenarioDriftWorld, step: string) {
-  const text = fs.readFileSync(join(this.root, this.feature), 'utf8')
+  const text = featureFile(this)
   const lines = text.split('\n')
   assert.equal(lines.filter((line) => line.trim().startsWith('Then ')).length, 1, text)
   writeFeature(this, lines.map((line) => (line.trim().startsWith('Then ') ? `    ${step}` : line)).join('\n'))
+})
+
+// S2's base: the scenario carries @wip, which the last row removes; every other row leaves its meaning as it is.
+// An unchanged S3 precedes it, so a row that edits around S4 would drift its neighbour if the neighbour's body were
+// wrongly extended: the first-scenario fixture hid that, so this row proves the rule instead of passing by luck.
+Given(
+  'a recorded base where {string} has the scenario {string}',
+  function (this: ScenarioDriftWorld, feature: string, id: string) {
+    recordBase(this, feature, featureText(scenario('S3', 'Then the list is empty'), scenario(id, 'Then the list is empty', '@wip')))
+  },
+)
+
+// The five rows of S2's outline: one meaning-preserving edit of the working tree each, never committed.
+Given(
+  'the working tree adds the new scenario {string} and leaves {string} as it was',
+  function (this: ScenarioDriftWorld, added: string, kept: string) {
+    const text = featureFile(this)
+    assert.ok(text.includes(`  @scenario:${kept}`), text)
+    writeFeature(this, text + scenario(added, 'Then the list is sorted'))
+  },
+)
+
+Given(
+  'the working tree re-indents the steps of {string} and adds trailing spaces',
+  function (this: ScenarioDriftWorld, id: string) {
+    const text = featureFile(this)
+    assert.ok(text.includes(`  @scenario:${id}`), text)
+    const step = /^ {4}(?:Given|When|Then|And|But) /
+    const reindented = (line: string): string => (step.test(line) ? `      ${line.trim()}   ` : line)
+    writeFeature(this, text.split('\n').map(reindented).join('\n'))
+  },
+)
+
+Given('the working tree adds a comment line above {string}', function (this: ScenarioDriftWorld, id: string) {
+  const text = featureFile(this)
+  assert.ok(text.includes(`  @scenario:${id}`), text)
+  writeFeature(this, text.replace(`  @scenario:${id}`, `  # a note kept above ${id}\n  @scenario:${id}`))
+})
+
+Given(
+  'the working tree moves {string} unchanged to {string}',
+  function (this: ScenarioDriftWorld, id: string, target: string) {
+    const text = featureFile(this)
+    const from = text.indexOf(`  @wip\n  @scenario:${id}\n`)
+    assert.ok(from >= 0, text)
+    writeFeature(this, text.slice(0, from))
+    // The scenario keeps its @wip tag: the row moves it and touches nothing else.
+    writeText(this, target, `@feature:sample-moved\nFeature: A sample moved\n${text.slice(from)}`)
+    // Both files must be of the diff: the daemon reads the .feature diff only for tracked changes.
+    gitOk(this, 'add', '-A')
+  },
+)
+
+Given('the working tree removes the @wip tag from {string}', function (this: ScenarioDriftWorld, id: string) {
+  const text = featureFile(this)
+  assert.ok(text.includes(`  @wip\n  @scenario:${id}`), text)
+  writeFeature(this, text.replace(`  @wip\n  @scenario:${id}`, `  @scenario:${id}`))
 })
 
 Given(
