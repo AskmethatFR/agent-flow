@@ -61,8 +61,9 @@ const scenariosOf = (lines: readonly string[]): Map<string, string | symbol> => 
       if (pending !== null) scenarios.push([pending, (body = [])])
       pending = null
     } else if (text !== '') {
-      // A blank line carries no meaning: appending a scenario after the last one adds one to its body.
-      body?.push(line)
+      // A blank line carries no meaning: appending a scenario after the last one adds one to its body. A step's
+      // indentation carries none either, so a body holds its lines trimmed (S19).
+      body?.push(text)
     }
   }
   return keyedOf(scenarios)

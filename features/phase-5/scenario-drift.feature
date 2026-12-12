@@ -13,7 +13,7 @@ Feature: A changed existing scenario is listed to decide
     Then the To decide queue lists one out_of_spec item for "features/phase-9/sample.feature" scenario "S4"
     And the item offers the options "Approve" and "Reject"
 
-  @scenario:S2 @wip
+  @scenario:S2
   Scenario Outline: A change that keeps the meaning is not listed
     Given a recorded base where "features/phase-9/sample.feature" has the scenario "S4"
     And the working tree <change>
