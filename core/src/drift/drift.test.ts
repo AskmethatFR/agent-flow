@@ -289,6 +289,15 @@ describe('isListedDriftId', () => {
     expect(isListedDriftId(missing, missing, `x${outOfScopeId('a'.repeat(32))}`, [])).toBe(false)
   })
 
+  // S12 (#231): a lost_base id is held only while the caller lists it, never by its shape.
+  const lostBase = { kind: 'lost_base', subject: 'base x', location: null, step: null, text: 'x', options: ['Acknowledge'] }
+
+  it('holds the id of a lost_base item the caller lists, and no other well-formed lost_base id', () => {
+    expect(isListedDriftId(planOf(), missing, `drift:lost_base:${digestOf('base x')}`, [lostBase])).toBe(true)
+    expect(isListedDriftId(planOf(), missing, `drift:lost_base:${digestOf('base x')}`, [])).toBe(false)
+    expect(isListedDriftId(planOf(), missing, `drift:lost_base:${digestOf('base y')}`, [lostBase])).toBe(false)
+  })
+
   it('holds a well-formed out_of_scope id whether or not the plan lists it', () => {
     expect(isListedDriftId(missing, missing, outOfScopeId('a'.repeat(32)), [])).toBe(true)
   })

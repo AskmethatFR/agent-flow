@@ -2324,6 +2324,24 @@ describe('buildSnapshot with the changes git lists', () => {
     expect(snapshot.errors).toStrictEqual([])
   })
 
+  it('lists one lost_base item and no out_of_scope item when the daemon says the recorded base is lost (S12)', () => {
+    const gitChanges = Array.from({ length: 30 }, (_, index) => `daemon/${index}.ts\0`).join('')
+    const snapshot = buildSnapshot({ plan, scopeRuns: scopeRuns('core/src/drift/**'), gitChanges, baseLost: true }, now)
+    expect(snapshot.queue.map(({ type, step, options }) => [type, step, options])).toStrictEqual([
+      ['added_step', 's3', ['Approve', 'Reject']],
+      ['lost_base', null, ['Acknowledge']],
+    ])
+    expect(snapshot.queue[1]?.id).toBe(`drift:lost_base:${digestOf(`base ${'a'.repeat(40)}`)}`)
+    expect(snapshot.errors).toStrictEqual([])
+  })
+
+  it('lists no lost_base item while the recorded base is still an ancestor, or without a record', () => {
+    const files = { plan, gitChanges: 'daemon/src/main.ts\0' }
+    const lost = (snapshot: Snapshot) => snapshot.queue.filter(({ type }) => type === 'lost_base')
+    expect(lost(buildSnapshot({ ...files, scopeRuns: scopeRuns('core/**'), baseLost: false }, now))).toStrictEqual([])
+    expect(lost(buildSnapshot({ ...files, baseLost: true }, now))).toStrictEqual([])
+  })
+
   it.each([{ unavailable: 'unreadable' }, { unavailable: 'too-large' }] as const)(
     'lists one scope_tamper item with a stable id at every poll when scope.json is %o',
     (scopeFile) => {

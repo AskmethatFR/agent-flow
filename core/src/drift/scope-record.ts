@@ -127,3 +127,21 @@ export const scopeTamperOf = (record: ScopeRecord | null, worktreeCopy: AgentFlo
   const subject = digestible ? `scope.json ${digestOf(worktreeCopy)}` : 'scope.json unavailable'
   return [{ kind: 'scope_tamper', subject, location: null, step: null, text: 'scope.json', options: ['Acknowledge'] }]
 }
+
+// The daemon found the recorded base no longer an ancestor of HEAD (a history rewrite): the paths git lists would
+// run from a merge-base that no longer says what the agent changed, so one item says so instead of one item per file.
+// Known limit: no writer run moves the recorded base (the first run's is kept), so the item keeps its id, and once
+// acknowledged no out_of_scope item is listed for this worktree until a later slice re-anchors the base.
+export const lostBaseOf = (record: ScopeRecord | null): DriftCandidate[] =>
+  record === null
+    ? []
+    : [
+        {
+          kind: 'lost_base',
+          subject: `base ${record.base}`,
+          location: null,
+          step: null,
+          text: 'The recorded base is no longer an ancestor of HEAD: changes outside the scope are not listed',
+          options: ['Acknowledge'],
+        },
+      ]

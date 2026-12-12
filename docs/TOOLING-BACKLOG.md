@@ -314,3 +314,23 @@ With the launcher in place `.semgrep.yml` (`rules: []` today) is committed,
 
 Secrets scanning is independent: `.gitleaks.toml` (`[extend] useDefault = true`)
 is in place and `team-lint` reports `LINT secrets: none` on a clean diff.
+
+## 2026-12-12 — `team-impact` selects no test for TypeScript changes and the gaming scan skips `.ts` files (observed on #231, qa-F6)
+
+On the S17 lane (#231) the gate printed `IMPACT: no test selected` for a diff
+made of TypeScript files, and the gaming scan does not read `.ts` files, so
+neither check says anything about a TypeScript lane. Such a lane is gated on its
+own runs (`npm test`, `npm run bdd`, `npm run typecheck`) and on the CI runs of
+the PR. Same family as the `team-impact` entries above. Fix: teach `team-impact`
+the vitest layout of this repo and have the gaming scan read `.ts` and `.tsx`.
+
+## 2026-12-12 — `biome.json` downgrades three lint rules to warnings and lint is not run in CI (observed on #231, qa-F8)
+
+`biome.json` sets `noControlCharactersInRegex`, `useIterableCallbackReturn` and
+`noArrayIndexKey` to `warn` because existing code trips them:
+`core/src/drift/failure.ts`, `panel/client/display-text.ts`,
+`core/test/import-boundary.test.ts`, `features/steps/decision-logging.steps.ts`
+and `panel/client/{answer-form,plan-rail,step-detail}.tsx`. `npm run lint` is not
+wired into CI, so neither the warnings nor a new error blocks a PR. Fix: clean
+those files, restore the three rules to `error`, and add `npm run lint` to the CI
+workflow.

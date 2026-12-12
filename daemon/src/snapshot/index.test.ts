@@ -22,6 +22,7 @@ describe('the daemon snapshot wiring', () => {
 
   afterEach(() => {
     for (const name of ['HOME', 'PATH', 'XDG_CONFIG_HOME'] as const) restore(name)
+    vi.doUnmock('node:os')
     vi.resetModules()
     rmSync(root, { recursive: true, force: true })
   })
@@ -56,6 +57,9 @@ describe('the daemon snapshot wiring', () => {
     process.env.HOME = home
     process.env.PATH = bin
     process.env.XDG_CONFIG_HOME = join(root, 'config')
+    // os.homedir() reads the process's own HOME, not the copy a worker thread (Stryker's runner) gets from the line above.
+    vi.resetModules()
+    vi.doMock('node:os', async (original) => ({ ...(await original<typeof import('node:os')>()), homedir: () => home }))
     const { getSnapshot } = await import('./index')
     const workspaces = { ref: () => ({ refresh: async () => ({ project: { checkout: { worktreeRoot: worktree } } }) }) }
     const reply = await getSnapshot({ workspaceId: 'w1' }, workspaces, { list: async () => ({ entries: [] }) })

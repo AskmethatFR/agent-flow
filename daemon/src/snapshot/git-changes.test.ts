@@ -25,11 +25,12 @@ const failure = (code: unknown, extra: object = {}): Error & { code?: unknown } 
   Object.assign(new Error('boom /secret/path'), { code }, extra)
 
 const git = '/opt/bin/git'
+const base = 'a'.repeat(40)
 
 describe('createGitRunner', () => {
-  it('runs the resolved git twice from the worktree: the diff and the untracked read, fixed arguments, the target as a remote-tracking ref, bounded', async () => {
+  it('runs the resolved git three times from the worktree: the diff, the untracked read and the ancestry check of the recorded base, fixed arguments, the target as a remote-tracking ref, bounded', async () => {
     const { exec, calls } = recording({ error: null, stdout: '' })
-    await createGitRunner(exec, git, { PATH: '/bin' })('/work/tree', 'origin/main')
+    await createGitRunner(exec, git, { PATH: '/bin' })('/work/tree', 'origin/main', base)
     expect(calls).toEqual([
       {
         file: git,
@@ -67,6 +68,17 @@ describe('createGitRunner', () => {
           env: { PATH: '/bin', GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' },
         },
       },
+      {
+        file: git,
+        args: ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'merge-base', '--is-ancestor', base, 'HEAD'],
+        options: {
+          cwd: '/work/tree',
+          timeout: 10_000,
+          maxBuffer: 1_048_576,
+          encoding: 'utf8',
+          env: { PATH: '/bin', GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' },
+        },
+      },
     ])
   })
 
@@ -80,7 +92,7 @@ describe('createGitRunner', () => {
       GIT_NO_REPLACE_OBJECTS: '0',
       GIT_NO_LAZY_FETCH: '0',
     }
-    await createGitRunner(exec, git, env)('/work/tree', 'origin/main')
+    await createGitRunner(exec, git, env)('/work/tree', 'origin/main', base)
     expect(calls[0]?.options.env).toEqual({
       PATH: ['/usr/bin', '/bin'].join(delimiter),
       GIT_NO_REPLACE_OBJECTS: '1',
@@ -90,13 +102,13 @@ describe('createGitRunner', () => {
 
   it('hands git an empty PATH when the daemon has none', async () => {
     const { exec, calls } = recording({ error: null, stdout: '' })
-    await createGitRunner(exec, git, {})('/work/tree', 'origin/main')
+    await createGitRunner(exec, git, {})('/work/tree', 'origin/main', base)
     expect(calls[0]?.options.env).toEqual({ PATH: '', GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' })
   })
 
   it('hands back the raw stdout untouched', async () => {
     const { exec } = recording({ error: null, stdout: 'a b\0c\nd\0' })
-    expect(await createGitRunner(exec, git, {})('/work/tree', 'origin/main')).toEqual({
+    expect(await createGitRunner(exec, git, {})('/work/tree', 'origin/main', base)).toEqual({
       changes: 'a b\0c\nd\0',
       untracked: 'a b\0c\nd\0',
     })
@@ -104,13 +116,13 @@ describe('createGitRunner', () => {
 
   it('reports a missing git without running anything when none was resolved', async () => {
     const { exec, calls } = recording({ error: null, stdout: '' })
-    expect(await createGitRunner(exec, null, {})('/work/tree', 'origin/main')).toEqual({ unavailable: 'git-missing' })
+    expect(await createGitRunner(exec, null, {})('/work/tree', 'origin/main', base)).toEqual({ unavailable: 'git-missing' })
     expect(calls).toEqual([])
   })
 
   it('reports a missing git when the spawn fails with ENOENT', async () => {
     const { exec } = recording({ error: failure('ENOENT'), stdout: '' })
-    expect(await createGitRunner(exec, git, {})('/work/tree', 'origin/main')).toEqual({ unavailable: 'git-missing' })
+    expect(await createGitRunner(exec, git, {})('/work/tree', 'origin/main', base)).toEqual({ unavailable: 'git-missing' })
   })
 
   it.each<[string, Outcome]>([
@@ -119,14 +131,14 @@ describe('createGitRunner', () => {
     ['an output over the buffer', { error: failure('ERR_CHILD_PROCESS_STDIO_MAXBUFFER'), stdout: 'x' }],
   ])('reports a git failure on %s', async (_, outcome) => {
     const { exec } = recording(outcome)
-    expect(await createGitRunner(exec, git, {})('/work/tree', 'origin/main')).toEqual({ unavailable: 'git-failed' })
+    expect(await createGitRunner(exec, git, {})('/work/tree', 'origin/main', base)).toEqual({ unavailable: 'git-failed' })
   })
 
   it('reports a git failure when execFile throws', async () => {
     const exploding: ExecFile = () => {
       throw new Error('boom')
     }
-    expect(await createGitRunner(exploding, git, {})('/work/tree', 'origin/main')).toEqual({ unavailable: 'git-failed' })
+    expect(await createGitRunner(exploding, git, {})('/work/tree', 'origin/main', base)).toEqual({ unavailable: 'git-failed' })
   })
 
   it('reports a git failure when the untracked read fails', async () => {
@@ -135,29 +147,69 @@ describe('createGitRunner', () => {
       calls.push({ file, args, options })
       callback(args.includes('ls-files') ? failure(128) : null, 'a\0')
     }
-    expect(await createGitRunner(exec, git, {})('/work/tree', 'origin/main')).toEqual({ unavailable: 'git-failed' })
-    expect(calls).toHaveLength(2)
+    expect(await createGitRunner(exec, git, {})('/work/tree', 'origin/main', base)).toEqual({ unavailable: 'git-failed' })
+    expect(calls).toHaveLength(3)
   })
 
   it('reports a git failure when the untracked read throws', async () => {
-    const throwingUntracked: ExecFile = (file, args, options, callback) => {
+    const throwingUntracked: ExecFile = (_file, args, _options, callback) => {
       if (args.includes('ls-files')) throw new Error('boom')
       callback(null, 'a\0')
     }
-    expect(await createGitRunner(throwingUntracked, git, {})('/work/tree', 'origin/main')).toEqual({ unavailable: 'git-failed' })
+    expect(await createGitRunner(throwingUntracked, git, {})('/work/tree', 'origin/main', base)).toEqual({ unavailable: 'git-failed' })
   })
 
-  it('starts both reads at once: the second exec call is made before the first callback answers', async () => {
+  // `git merge-base --is-ancestor` exits 1 when the base is not an ancestor and 128 or more when it cannot tell.
+  const ancestryOutcome = (error: (Error & { code?: unknown }) | null): ExecFile => (_file, args, _options, callback) => {
+    if (args.includes('--is-ancestor')) callback(error, '')
+    else callback(null, 'a\0')
+  }
+
+  it('reports the recorded base lost, whatever the diffs read, when git says it is not an ancestor of HEAD', async () => {
+    expect(await createGitRunner(ancestryOutcome(failure(1)), git, {})('/work/tree', 'origin/main', base)).toEqual({ baseLost: true })
+  })
+
+  it('reports the recorded base lost even when the diff fails, as it does when the rewritten branch shares no merge-base', async () => {
+    const noMergeBase: ExecFile = (_file, args, _options, callback) => {
+      callback(args.includes('diff') ? failure(128) : args.includes('--is-ancestor') ? failure(1) : null, '')
+    }
+    expect(await createGitRunner(noMergeBase, git, {})('/work/tree', 'origin/main', base)).toEqual({ baseLost: true })
+  })
+
+  it('hands back the changes when the recorded base is an ancestor', async () => {
+    expect(await createGitRunner(ancestryOutcome(null), git, {})('/work/tree', 'origin/main', base)).toEqual({
+      changes: 'a\0',
+      untracked: 'a\0',
+    })
+  })
+
+  it.each([failure(128), failure(null, { killed: true }), failure('ERR_CHILD_PROCESS_STDIO_MAXBUFFER')])(
+    'reports a git failure, not a lost base, when the ancestry check fails with %o',
+    async (error) => {
+      expect(await createGitRunner(ancestryOutcome(error), git, {})('/work/tree', 'origin/main', base)).toEqual({ unavailable: 'git-failed' })
+    },
+  )
+
+  it('reports a git failure when the ancestry check throws', async () => {
+    const throwing: ExecFile = (_file, args, _options, callback) => {
+      if (args.includes('--is-ancestor')) throw new Error('boom')
+      callback(null, 'a\0')
+    }
+    expect(await createGitRunner(throwing, git, {})('/work/tree', 'origin/main', base)).toEqual({ unavailable: 'git-failed' })
+  })
+
+  it('starts the three reads at once: the third exec call is made before the first callback answers', async () => {
     const calls: Call[] = []
     const answers: ((error: (Error & { code?: unknown }) | null, stdout: string) => void)[] = []
     const exec: ExecFile = (file, args, options, callback) => {
       calls.push({ file, args, options })
       answers.push(callback)
     }
-    const pending = createGitRunner(exec, git, {})('/work/tree', 'origin/main')
-    expect(calls).toHaveLength(2)
+    const pending = createGitRunner(exec, git, {})('/work/tree', 'origin/main', base)
+    expect(calls).toHaveLength(3)
     answers[0]?.(null, 'tracked\0')
     answers[1]?.(null, 'untracked\0')
+    answers[2]?.(null, '')
     expect(await pending).toEqual({ changes: 'tracked\0', untracked: 'untracked\0' })
   })
 })
@@ -176,6 +228,7 @@ describe('gitChangesErrorOf', () => {
 describe('with git on disk', () => {
   let root: string
   let worktree: string
+  let recordedBase: string
 
   const run = (...args: string[]): string =>
     execFileSync(
@@ -196,7 +249,7 @@ describe('with git on disk', () => {
   }
 
   const changes = () =>
-    createGitRunner(execFile, resolveOnPath(process.env, 'git'), process.env)(worktree, 'origin/main')
+    createGitRunner(execFile, resolveOnPath(process.env, 'git'), process.env)(worktree, 'origin/main', recordedBase)
 
   beforeEach(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), 'git-changes-')))
@@ -205,7 +258,7 @@ describe('with git on disk', () => {
     run('init', '-q', '-b', 'work')
     write('core/a.ts', '1')
     write('daemon/main.ts', '1')
-    const base = commitAll('base')
+    recordedBase = commitAll('base')
     run('branch', 'main')
     run('switch', '-q', '-c', 'upstream')
     write('daemon/main.ts', '2')
@@ -213,7 +266,7 @@ describe('with git on disk', () => {
     run('update-ref', 'refs/remotes/origin/main', commitAll('upstream'))
     run('switch', '-q', 'work')
     run('merge', '-q', '--no-edit', 'origin/main')
-    expect(run('rev-parse', 'main')).toBe(base)
+    expect(run('rev-parse', 'main')).toBe(recordedBase)
   })
 
   afterEach(() => {
@@ -225,6 +278,15 @@ describe('with git on disk', () => {
     write('core/b c.ts', '1')
     run('add', 'core/b c.ts')
     expect(await changes()).toEqual({ changes: 'core/a.ts\0core/b c.ts\0', untracked: '' })
+  })
+
+  it('reports the recorded base lost once a history rewrite left it out of HEAD, and failed when git cannot find it', async () => {
+    run('switch', '-q', '--orphan', 'rewritten')
+    run('commit', '-q', '--allow-empty', '-m', 'rewritten')
+    expect(await changes()).toEqual({ baseLost: true })
+    expect(await createGitRunner(execFile, resolveOnPath(process.env, 'git'), process.env)(worktree, 'origin/main', 'f'.repeat(40))).toEqual({
+      unavailable: 'git-failed',
+    })
   })
 
   it('lists the untracked files that are not ignored, NUL-terminated', async () => {

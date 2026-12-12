@@ -12,7 +12,7 @@ import { verifiedFactsContract } from '../contracts/verified-facts'
 import { DRIFT_ID_PREFIX, driftOf } from '../drift/drift'
 import { loopingStepsOf, runsOf } from '../drift/loop'
 import { outOfScopeChangesOf } from '../drift/out-of-scope'
-import { scopeRecordOf, scopeTamperOf, wideningOf } from '../drift/scope-record'
+import { lostBaseOf, scopeRecordOf, scopeTamperOf, wideningOf } from '../drift/scope-record'
 import { standardTitlesOf } from '../drift/standard-steps'
 import { readPlanFile, unavailableError, unavailableErrors } from './agent-flow-file'
 import type { AgentFlowFile, FileUnavailable } from './agent-flow-file'
@@ -67,6 +67,7 @@ export type SnapshotFiles = {
   // The worktree's scope.json: only checked against the record, never the scope that applies.
   readonly scopeFile?: AgentFlowFile
   readonly gitChanges?: string
+  readonly baseLost?: boolean
   readonly untrackedChanges?: string
 }
 
@@ -622,10 +623,11 @@ export const buildSnapshot = (
   const standard = standardTitlesOf(files.standardSteps ?? missingFile)
   const { record, errors: scopeErrors } = scopeRecordOf(files.scopeRuns ?? missingFile, files.answerRecord)
   const outOfScope = outOfScopeChangesOf(record, files.gitChanges, files.untrackedChanges)
+  const baseLost = files.baseLost === true
   const drift = driftOf(plan.steps, standard.titles, files.answerRecord, [
     ...scopeTamperOf(record, files.scopeFile),
     ...wideningOf(record),
-    ...outOfScope.candidates,
+    ...(baseLost ? lostBaseOf(record) : outOfScope.candidates),
   ])
   const shownDrift = drift.items.slice(0, MAX_QUEUED_REQUESTS - queue.length)
   return {
@@ -643,7 +645,7 @@ export const buildSnapshot = (
     errors: [
       ...standard.errors,
       ...scopeErrors,
-      ...outOfScope.errors,
+      ...(baseLost ? [] : outOfScope.errors),
       ...drift.errors,
       ...errors,
       ...testReports.errors,

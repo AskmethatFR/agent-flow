@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { digestOf } from './digest'
-import { scopeRecordOf, scopeTamperOf, wideningOf } from './scope-record'
+import { lostBaseOf, scopeRecordOf, scopeTamperOf, wideningOf } from './scope-record'
 
 const base = 'a1b2c3d'.padEnd(40, '0')
 const later = 'e4f5a6b'.padEnd(40, '0')
@@ -293,5 +293,26 @@ describe('scopeTamperOf', () => {
     ['no scope is recorded', null, edited],
   ])('lists nothing when %s', (_case, record, file) => {
     expect(scopeTamperOf(record, file)).toEqual([])
+  })
+})
+
+describe('lostBaseOf', () => {
+  const recorded = { base, target: 'origin/main', paths: ['core/src/drift/**'], scope: scopeText('core/src/drift/**'), widening: [] }
+
+  it('lists one issue-level Acknowledge item saying changes outside the scope are not listed, its subject the recorded base', () => {
+    expect(lostBaseOf(recorded)).toEqual([
+      {
+        kind: 'lost_base',
+        subject: `base ${base}`,
+        location: null,
+        step: null,
+        text: 'The recorded base is no longer an ancestor of HEAD: changes outside the scope are not listed',
+        options: ['Acknowledge'],
+      },
+    ])
+  })
+
+  it('lists nothing when no scope is recorded', () => {
+    expect(lostBaseOf(null)).toEqual([])
   })
 })
