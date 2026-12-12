@@ -28,14 +28,14 @@ Feature: A changed existing scenario is listed to decide
       | moves "S4" unchanged to "features/phase-9/sample-moved.feature" |
       | removes the @wip tag from "S4"                                  |
 
-  @scenario:S3 @wip
+  @scenario:S3
   Scenario: A deleted scenario is listed
     Given a recorded base where "features/phase-9/sample.feature" has the scenarios "S4" and "S5"
     And the scenario "S5" is deleted from the file
     When the panel polls the snapshot
     Then the To decide queue lists one out_of_spec item for scenario "S5" saying it was deleted
 
-  @scenario:S4 @wip
+  @scenario:S4
   Scenario: A scenario newly tagged @wip is listed
     Given a recorded base where "features/phase-9/sample.feature" has the scenario "S4" with no @wip tag
     And the scenario "S4" is now tagged "@wip"
