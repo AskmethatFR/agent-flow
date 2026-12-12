@@ -124,6 +124,128 @@ describe('scenarioDriftOf', () => {
     expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [], errors: [] })
   })
 
+  // S2's re-indent row: a step's indentation carries no meaning, so a scenario that only re-indents is not drift.
+  it('lists nothing when a step keeps its text and is re-indented', () => {
+    const lines = [...changedS4.slice(0, 6), '-    Then the list is empty', '+      Then the list is empty']
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [], errors: [] })
+  })
+
+  it('lists nothing when a step keeps its text and gains trailing spaces', () => {
+    const lines = [...changedS4.slice(0, 6), '-    Then the list is empty', '+    Then the list is empty   ']
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [], errors: [] })
+  })
+
+  // S2's comment row. A '#' line carries no meaning, so it belongs to no scenario: without the skip, a comment added
+  // above a scenario extends the body of the scenario before it, which is drift though its text never changed.
+  it('lists nothing for a comment line added above a scenario that follows another', () => {
+    const lines = [
+      ' @feature:sample',
+      ' Feature: A sample',
+      ' ',
+      '   @scenario:S3',
+      '   Scenario: S3 of the sample',
+      '     Given a list',
+      '     Then the list is empty',
+      ' ',
+      '+  # a note kept above S4',
+      '   @scenario:S4',
+      '   Scenario: S4 of the sample',
+      '     Given a list',
+      '     Then the list is empty',
+    ]
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [], errors: [] })
+  })
+
+  it('lists nothing for a comment line added between two steps of a scenario', () => {
+    const lines = [...changedS4.slice(0, 6), '+    # a note between two steps', '     Then the list is empty']
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [], errors: [] })
+  })
+
+  // The skip must not blind the detector: a step that only starts with '#' is no comment, so it stays a step.
+  it('reads a step whose text starts with # as a step', () => {
+    const lines = [...changedS4.slice(0, 6), '-    Then the list is empty', '+    Then the list is #1 sorted']
+    expect(scenarioDriftOf(fileDiff('a.feature', lines)).candidates).toEqual([item('a.feature', 'S4')])
+  })
+
+  // The trim must not blind the detector: a real text change stays listed whatever the indentation.
+  it('lists a step whose text changed as well as its indentation', () => {
+    const lines = [...changedS4.slice(0, 6), '-    Then the list is empty', '+      Then the list shows 1 item']
+    expect(scenarioDriftOf(fileDiff('a.feature', lines)).candidates).toEqual([item('a.feature', 'S4')])
+  })
+
+  // S2's move row. Today nothing is listed for a scenario that left a file, so this pins the shape S20's
+  // deleted-scenario item must consult before flagging a scenario that only moved: S20 stays green on it.
+  it('lists nothing when a scenario left one file of the diff and sits unchanged under another path', () => {
+    const diff =
+      fileDiff('features/phase-9/sample.feature', [
+        ' @feature:sample',
+        ' Feature: A sample',
+        ' ',
+        '-  @wip',
+        '-  @scenario:S4',
+        '-  Scenario: S4 of the sample',
+        '-    Given a list',
+        '-    Then the list is empty',
+      ]) +
+      fileDiff('features/phase-9/sample-moved.feature', [
+        '+@feature:sample-moved',
+        '+Feature: A sample moved',
+        '+',
+        '+  @wip',
+        '+  @scenario:S4',
+        '+  Scenario: S4 of the sample',
+        '+    Given a list',
+        '+    Then the list is empty',
+      ])
+    expect(scenarioDriftOf(diff)).toEqual({ candidates: [], errors: [] })
+  })
+
+  // A body keeps its own lines apart: a step split in two is a change even when the two halves spell the old text.
+  it('lists a step whose single written line is split in two as changed', () => {
+    const split = [...changedS4.slice(0, 5), '-    Given alist', '+    Given a', '+    list', '     Then the list is empty']
+    expect(scenarioDriftOf(fileDiff('a.feature', split)).candidates).toEqual([item('a.feature', 'S4')])
+  })
+
+  // S2's re-indent row on a file of two scenarios: the trims of the second scenario's body must not be seeded
+  // from the first, so a re-indented S7 after an unchanged S4 stays no drift.
+  it('lists nothing when the second scenario of a file is re-indented', () => {
+    const lines = [
+      ' @feature:sample',
+      ' Feature: A sample',
+      ' ',
+      '   @scenario:S4',
+      '   Scenario: S4 of the sample',
+      '     Given a list',
+      '     Then the list is empty',
+      ' ',
+      '   @scenario:S7',
+      '   Scenario: S7 of the sample',
+      '     Given a list',
+      '-    Then the list is sorted',
+      '+      Then the list is sorted   ',
+    ]
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [], errors: [] })
+  })
+
+  // A scenario with no step yet keeps an empty body: a step added to it is a change, and the empty body of the
+  // scenario before it must not stand in for it.
+  it('lists a step added to a scenario that had none', () => {
+    const lines = [
+      ' @feature:sample',
+      ' Feature: A sample',
+      ' ',
+      '   @scenario:S4',
+      '   Scenario: S4 of the sample',
+      '     Given a list',
+      '     Then the list is empty',
+      ' ',
+      '   @scenario:S7',
+      '   Scenario: S7 of the sample',
+      '+    Given a list',
+    ]
+    expect(scenarioDriftOf(fileDiff('a.feature', lines)).candidates).toEqual([item('a.feature', 'S7')])
+  })
+
   it('lists a step split over two lines as changed', () => {
     const lines = [...changedS4.slice(0, 5), '-    Given a', '-    list', '+    Given a    list', '     Then the list is empty']
     expect(scenarioDriftOf(fileDiff('a.feature', lines)).candidates).toEqual([item('a.feature', 'S4')])
