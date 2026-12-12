@@ -135,6 +135,38 @@ describe('scenarioDriftOf', () => {
     expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [], errors: [] })
   })
 
+  // S2's comment row. A '#' line carries no meaning, so it belongs to no scenario: without the skip, a comment added
+  // above a scenario extends the body of the scenario before it, which is drift though its text never changed.
+  it('lists nothing for a comment line added above a scenario that follows another', () => {
+    const lines = [
+      ' @feature:sample',
+      ' Feature: A sample',
+      ' ',
+      '   @scenario:S3',
+      '   Scenario: S3 of the sample',
+      '     Given a list',
+      '     Then the list is empty',
+      ' ',
+      '+  # a note kept above S4',
+      '   @scenario:S4',
+      '   Scenario: S4 of the sample',
+      '     Given a list',
+      '     Then the list is empty',
+    ]
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [], errors: [] })
+  })
+
+  it('lists nothing for a comment line added between two steps of a scenario', () => {
+    const lines = [...changedS4.slice(0, 6), '+    # a note between two steps', '     Then the list is empty']
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [], errors: [] })
+  })
+
+  // The skip must not blind the detector: a step that only starts with '#' is no comment, so it stays a step.
+  it('reads a step whose text starts with # as a step', () => {
+    const lines = [...changedS4.slice(0, 6), '-    Then the list is empty', '+    Then the list is #1 sorted']
+    expect(scenarioDriftOf(fileDiff('a.feature', lines)).candidates).toEqual([item('a.feature', 'S4')])
+  })
+
   // The trim must not blind the detector: a real text change stays listed whatever the indentation.
   it('lists a step whose text changed as well as its indentation', () => {
     const lines = [...changedS4.slice(0, 6), '-    Then the list is empty', '+      Then the list shows 1 item']

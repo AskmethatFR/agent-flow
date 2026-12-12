@@ -46,6 +46,10 @@ const filesOf = (diff: string): (FileSides | null)[] => diff.split(/^diff --git 
 const scenarioIdOf = (tags: string): string | undefined =>
   tags.split(/\s/).find((tag) => tag.startsWith(scenarioTag))?.slice(scenarioTag.length)
 
+// A line that carries no meaning in a scenario body: a blank line, or a '#' comment line. Appending a scenario after
+// the last one adds a blank line to its body; a comment above a scenario would change the body of the one before it.
+const meaningless = (text: string): boolean => text === '' || text.startsWith('#')
+
 // The body of each scenario that carries an @scenario: tag, keyed by that id: the lines after its keyword line up to
 // the next keyword.
 const scenariosOf = (lines: readonly string[]): Map<string, string | symbol> => {
@@ -60,9 +64,8 @@ const scenariosOf = (lines: readonly string[]): Map<string, string | symbol> => 
       body = null
       if (pending !== null) scenarios.push([pending, (body = [])])
       pending = null
-    } else if (text !== '') {
-      // A blank line carries no meaning: appending a scenario after the last one adds one to its body. A step's
-      // indentation carries none either, so a body holds its lines trimmed (S19).
+    } else if (!meaningless(text)) {
+      // A step's indentation carries no meaning either, so a body holds its lines trimmed (S19).
       body?.push(text)
     }
   }

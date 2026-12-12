@@ -130,10 +130,12 @@ Given('the step is now {string}', function (this: ScenarioDriftWorld, step: stri
 })
 
 // S2's base: the scenario carries @wip, which the last row removes; every other row leaves its meaning as it is.
+// An unchanged S3 precedes it, so a row that edits around S4 would drift its neighbour if the neighbour's body were
+// wrongly extended: the first-scenario fixture hid that, so this row proves the rule instead of passing by luck.
 Given(
   'a recorded base where {string} has the scenario {string}',
   function (this: ScenarioDriftWorld, feature: string, id: string) {
-    recordBase(this, feature, featureText(scenario(id, 'Then the list is empty', '@wip')))
+    recordBase(this, feature, featureText(scenario('S3', 'Then the list is empty'), scenario(id, 'Then the list is empty', '@wip')))
   },
 )
 
@@ -171,7 +173,8 @@ Given(
     const from = text.indexOf(`  @wip\n  @scenario:${id}\n`)
     assert.ok(from >= 0, text)
     writeFeature(this, text.slice(0, from))
-    writeText(this, target, `@feature:sample-moved\nFeature: A sample moved\n${text.slice(from + '  @wip\n'.length)}`)
+    // The scenario keeps its @wip tag: the row moves it and touches nothing else.
+    writeText(this, target, `@feature:sample-moved\nFeature: A sample moved\n${text.slice(from)}`)
     // Both files must be of the diff: the daemon reads the .feature diff only for tracked changes.
     gitOk(this, 'add', '-A')
   },
