@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { act } from 'react-test-renderer'
 import { After, Before, Given, Then } from '@cucumber/cucumber'
-import { digestOf } from '@agent-flow/core/drift'
+import { digestOf, scopeRecordOf } from '@agent-flow/core/drift'
 import { createAnswerRequest } from '@agent-flow/daemon/answer'
 import type { AnswerAgents } from '@agent-flow/daemon/answer'
 import { createGetSnapshot, createGhRunner, createGitRunner, resolveOnPath } from '@agent-flow/daemon/snapshot'
@@ -222,6 +222,42 @@ Given('the file {string} is modified since the merge', function (this: OutOfScop
   modify(this, path)
 })
 
+// A history rewrite: the branch is rebuilt as one parentless commit of the same tree, so the recorded base commit
+// still exists but is no longer an ancestor of HEAD. The target ref stays on it, as a remote-tracking ref does.
+Given('the recorded base {string} is no longer an ancestor of HEAD after a history rewrite', function (this: OutOfScopeWorld, base: string) {
+  const rewritten = gitOk(this, 'commit-tree', 'HEAD^{tree}', '-m', 'rewritten')
+  gitOk(this, 'reset', '-q', '--soft', rewritten)
+  assert.equal(git(this, 'merge-base', '--is-ancestor', this.commits[base] as string, 'HEAD').status, 1)
+})
+
+Given('{int} tracked files outside scope are modified', function (this: OutOfScopeWorld, count: number) {
+  for (let index = 0; index < count; index += 1) {
+    write(this, `daemon/src/file-${index}.ts`, 'at the base\n')
+  }
+  gitOk(this, 'add', '-A')
+  gitOk(this, 'commit', '-q', '-m', 'track the files')
+  for (let index = 0; index < count; index += 1) modify(this, `daemon/src/file-${index}.ts`)
+})
+
+// The one item says the recorded base was lost (it never asks for a writer re-run: no run moves the base, see
+// drift-items.md) and offers the single option; the last row of an item is its send button.
+Then(
+  'the To decide queue lists one item saying the recorded base was lost, offering the single option {string}',
+  async function (this: OutOfScopeWorld, option: string) {
+    const rows = await settled(this)
+    const types = rows.flatMap((row, index) => (row === 'Type: lost_base' ? [index] : []))
+    assert.equal(types.length, 1, JSON.stringify(rows))
+    const [typeRow] = types as [number]
+    assert.deepEqual(rows.slice(typeRow - 1, typeRow + 3), [
+      'Detected: The recorded base is no longer an ancestor of HEAD: changes outside the scope are not listed',
+      'Type: lost_base',
+      'Step: Issue-level',
+      option,
+    ])
+    assert.notEqual(rows[typeRow + 3], 'Reject', JSON.stringify(rows))
+  },
+)
+
 // The panel shows the daemon's reply once git answered: the wait runs inside act so the panel renders it.
 const settled = async (world: OutOfScopeWorld): Promise<string[]> => {
   await act(async () => {
@@ -240,7 +276,7 @@ const settled = async (world: OutOfScopeWorld): Promise<string[]> => {
 // named as the remote-tracking ref so no local branch can stand in for it.
 Then('the daemon diffs from the merge-base of HEAD and the recorded target ref', async function (this: OutOfScopeWorld) {
   await settled(this)
-  assert.equal(gitCalls.length, 2, JSON.stringify(gitCalls))
+  assert.equal(gitCalls.length, 3, JSON.stringify(gitCalls))
   const [call] = gitCalls.filter((candidate) => candidate.args.includes('diff'))
   assert.ok(call !== undefined, JSON.stringify(gitCalls))
   assert.equal(call.cwd, this.root)
@@ -265,7 +301,7 @@ Then(
 
 Then('the To decide queue lists one out_of_scope item for {string}', async function (this: OutOfScopeWorld, path: string) {
   const rows = await settled(this)
-  assert.equal(gitCalls.length, 2, JSON.stringify(gitCalls))
+  assert.equal(gitCalls.length, 3, JSON.stringify(gitCalls))
   const typeRows = outOfScopeRows(rows)
   assert.equal(typeRows.length, 1, JSON.stringify(rows))
   assert.equal(rows[(typeRows[0] as number) - 1], `Detected: ${path}`)
@@ -274,7 +310,7 @@ Then('the To decide queue lists one out_of_scope item for {string}', async funct
 // git ran, the panel shows no error, and no item is listed out of scope.
 Then('the To decide queue lists no out_of_scope item', async function (this: OutOfScopeWorld) {
   const rows = await settled(this)
-  assert.equal(gitCalls.length, 2, JSON.stringify(gitCalls))
+  assert.equal(gitCalls.length, 3, JSON.stringify(gitCalls))
   assert.deepEqual(outOfScopeRows(rows), [], JSON.stringify(rows))
   const [untracked] = gitCalls.filter((call) => call.args.includes('ls-files'))
   assert.ok(untracked !== undefined, JSON.stringify(gitCalls))
@@ -389,6 +425,75 @@ Then('the To decide queue no longer lists that item', async function (this: OutO
   for (const row of outOfScopeRows(rows)) {
     assert.notEqual(rows[row - 1], `Detected: ${this.listedPath}`, JSON.stringify(rows))
   }
+})
+
+// #230 widening (S9, S10, S17): each writer run appends its line to scope-runs.jsonl and replaces scope.json with the
+// text it recorded, so a later run leaves no tamper item; the recorded base stays the first run's commit.
+Given('a first writer run recorded the scope entry {string}', function (this: OutOfScopeWorld, entry: string) {
+  recordScope(this, [entry], 'a1b2c3d')
+})
+
+Given('a first writer run recorded the entries {string} and {string}', function (this: OutOfScopeWorld, first: string, second: string) {
+  recordScope(this, [first, second], 'a1b2c3d')
+})
+
+const recordLaterRun = (world: OutOfScopeWorld, entries: string[]): void => {
+  const scope = `${JSON.stringify({ issue, paths: entries }, null, 2)}\n`
+  const run = { at: '2026-12-10T10:00:00.000Z', invoker: 'main', base: gitOk(world, 'rev-parse', 'HEAD'), target: 'origin/main', scope }
+  appendFileSync(join(hostFolderOf(world), 'scope-runs.jsonl'), `${JSON.stringify(run)}\n`)
+  writeFileSync(join(world.root, '.agent-flow', 'scope.json'), scope)
+}
+
+Given(
+  'a later writer run recorded the entries {string} and {string}',
+  function (this: OutOfScopeWorld, first: string, second: string) {
+    recordLaterRun(this, [first, second])
+  },
+)
+
+Given('a later writer run recorded the entry {string} only', function (this: OutOfScopeWorld, entry: string) {
+  recordLaterRun(this, [entry])
+})
+
+const wideningRows = (rows: readonly string[]): number[] =>
+  rows.flatMap((row, index) => (row === 'Type: widening' ? [index] : []))
+
+Then('the To decide queue lists one widening item for the entry {string}', async function (this: OutOfScopeWorld, entry: string) {
+  const rows = await settled(this)
+  const typeRows = wideningRows(rows)
+  assert.equal(typeRows.length, 1, JSON.stringify(rows))
+  assert.deepEqual(rows.slice((typeRows[0] as number) - 1, (typeRows[0] as number) + 2), [
+    `Detected: ${entry}`,
+    'Type: widening',
+    'Step: Issue-level',
+  ])
+})
+
+Then('the To decide queue lists no widening item', async function (this: OutOfScopeWorld) {
+  const rows = await settled(this)
+  assert.deepEqual(wideningRows(rows), [], JSON.stringify(rows))
+})
+
+// The scope the detector applies, read as the daemon reads it: the writer runs and the answer record in host state.
+Then('the scope in force is {string}', function (this: OutOfScopeWorld, entry: string) {
+  const hostFile = (name: string) => {
+    const path = join(hostFolderOf(this), name)
+    return fs.existsSync(path) ? readFileSync(path, 'utf8') : ({ unavailable: 'missing' } as const)
+  }
+  const { record } = scopeRecordOf(hostFile('scope-runs.jsonl'), hostFile('answers.jsonl'))
+  assert.deepEqual(record?.paths, [entry])
+})
+
+// The widening item must be listed before its approval counts, as for an out_of_scope path (S13).
+Given('the widening item for the entry {string} was approved', async function (this: OutOfScopeWorld, entry: string) {
+  const seen = gitCalls.length
+  const reply = (await invoke(this, getSnapshotRpc.name, { workspaceId: 'w1' })) as SnapshotReply
+  gitCalls.splice(seen, gitCalls.length - seen)
+  assert.equal(reply.kind, 'snapshot')
+  const listed = (reply.kind === 'snapshot' ? reply.snapshot.queue : []).filter((item) => item.type === 'widening')
+  assert.deepEqual(listed.map((item) => item.text), [entry], JSON.stringify(listed))
+  // The id names this run's offer of the entry (the D4 ruling), so the panel answers the id the item was listed under.
+  await answerItem(this, (listed[0] as { id: string }).id, 'Approve')
 })
 
 Then('the recorded scope is unchanged', function (this: OutOfScopeWorld) {

@@ -3,7 +3,7 @@ import type { PlanStep } from '../contracts/plan'
 import { MAX_ERRORS } from '../contracts/contract-error'
 import { digestOf } from './digest'
 import { outOfScopeOf } from './out-of-scope'
-import { MAX_SUBJECT_BYTES, driftOf, isListedDriftId } from './drift'
+import { MAX_SUBJECT_BYTES, driftIdOf, driftOf, isListedDriftId } from './drift'
 
 const step = (id: string, origin: PlanStep['origin'], title = `Title of ${id}`): PlanStep => ({
   id,
@@ -236,6 +236,19 @@ describe('driftOf', () => {
 })
 
 // The #219 security review: an answer may name only a drift item the worktree lists now.
+describe('driftIdOf', () => {
+  it('builds the id driftOf lists an item under', () => {
+    expect(driftIdOf('widening', 'daemon/**')).toBe(`drift:widening:${digestOf('daemon/**')}`)
+  })
+
+  it.each([
+    ['a lone surrogate', 'daemon/\uD800'],
+    ['a subject one byte past the limit', 'a'.repeat(MAX_SUBJECT_BYTES + 1)],
+  ])('gives no id to a subject with %s, which driftOf refuses', (_case, subject) => {
+    expect(driftIdOf('widening', subject)).toBeNull()
+  })
+})
+
 describe('isListedDriftId', () => {
   const planOf = (...steps: PlanStep[]): string => JSON.stringify({ issue: '#219', title: 'Drift approval', steps })
   const idOf = (stepId: string): string => `drift:added_step:${digestOf(stepId)}`
@@ -274,6 +287,15 @@ describe('isListedDriftId', () => {
 
   it('does not hold an id that only ends like an out_of_scope id', () => {
     expect(isListedDriftId(missing, missing, `x${outOfScopeId('a'.repeat(32))}`, [])).toBe(false)
+  })
+
+  // S12 (#231): a lost_base id is held only while the caller lists it, never by its shape.
+  const lostBase = { kind: 'lost_base', subject: 'base x', location: null, step: null, text: 'x', options: ['Acknowledge'] }
+
+  it('holds the id of a lost_base item the caller lists, and no other well-formed lost_base id', () => {
+    expect(isListedDriftId(planOf(), missing, `drift:lost_base:${digestOf('base x')}`, [lostBase])).toBe(true)
+    expect(isListedDriftId(planOf(), missing, `drift:lost_base:${digestOf('base x')}`, [])).toBe(false)
+    expect(isListedDriftId(planOf(), missing, `drift:lost_base:${digestOf('base y')}`, [lostBase])).toBe(false)
   })
 
   it('holds a well-formed out_of_scope id whether or not the plan lists it', () => {

@@ -693,7 +693,7 @@ describe('getSnapshot', () => {
   // merge-base of HEAD and that ref.
   describe('changes git lists', () => {
     const base = 'a'.repeat(40)
-    let gitAsked: [string, string][]
+    let gitAsked: [string, string, string][]
     let gitRead: () => Promise<GitChangesRead>
 
     const scopeRunsPathOf = (worktree: string): string =>
@@ -707,8 +707,8 @@ describe('getSnapshot', () => {
     const scopeRun = (target = 'origin/main'): string =>
       `${JSON.stringify({ at: '2026-11-01T09:00:00.000Z', invoker: 'pm', base, target, scope: JSON.stringify({ issue: '#1', paths: ['core/**'] }) })}\n`
 
-    const gitChanges: GitChangesSource = (worktree, target) => {
-      gitAsked.push([worktree, target])
+    const gitChanges: GitChangesSource = (worktree, target, recorded) => {
+      gitAsked.push([worktree, target, recorded])
       return gitRead()
     }
 
@@ -734,7 +734,7 @@ describe('getSnapshot', () => {
       symlinkSync(worktree, link)
       const reply = await getSnapshot({ workspaceId: 'w1' }, sourceOf({ w1: at(link) }))
       if (reply.kind !== 'snapshot') throw new Error('expected a snapshot')
-      expect(gitAsked).toEqual([[worktree, 'origin/release/2']])
+      expect(gitAsked).toEqual([[worktree, 'origin/release/2', base]])
       expect(outOfScope(reply.snapshot)).toEqual([['daemon/src/main.ts', null]])
       expect(reply.snapshot.errors).toEqual([])
     })
@@ -758,6 +758,15 @@ describe('getSnapshot', () => {
       const snapshot = await snapshotOf(worktree)
       expect(outOfScope(snapshot)).toEqual([['daemon/x.feature', null]])
       expect(snapshot.errors).toEqual([featureError])
+    })
+
+    it('lists one lost_base item and no error when git says the recorded base is no longer an ancestor (S12)', async () => {
+      gitRead = async () => ({ baseLost: true })
+      const worktree = worktreeWith('a', planWith('#1', 'todo'))
+      writeScopeRuns(worktree, scopeRun())
+      const snapshot = await snapshotOf(worktree)
+      expect(snapshot.queue.map(({ type, options }) => [type, options])).toEqual([['lost_base', ['Acknowledge']]])
+      expect(snapshot.errors).toEqual([])
     })
 
     it('asks git nothing and lists nothing while no scope run is recorded', async () => {

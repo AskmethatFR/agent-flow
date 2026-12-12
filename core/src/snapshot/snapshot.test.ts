@@ -2324,6 +2324,24 @@ describe('buildSnapshot with the changes git lists', () => {
     expect(snapshot.errors).toStrictEqual([])
   })
 
+  it('lists one lost_base item and no out_of_scope item when the daemon says the recorded base is lost (S12)', () => {
+    const gitChanges = Array.from({ length: 30 }, (_, index) => `daemon/${index}.ts\0`).join('')
+    const snapshot = buildSnapshot({ plan, scopeRuns: scopeRuns('core/src/drift/**'), gitChanges, baseLost: true }, now)
+    expect(snapshot.queue.map(({ type, step, options }) => [type, step, options])).toStrictEqual([
+      ['added_step', 's3', ['Approve', 'Reject']],
+      ['lost_base', null, ['Acknowledge']],
+    ])
+    expect(snapshot.queue[1]?.id).toBe(`drift:lost_base:${digestOf(`base ${'a'.repeat(40)}`)}`)
+    expect(snapshot.errors).toStrictEqual([])
+  })
+
+  it('lists no lost_base item while the recorded base is still an ancestor, or without a record', () => {
+    const files = { plan, gitChanges: 'daemon/src/main.ts\0' }
+    const lost = (snapshot: Snapshot) => snapshot.queue.filter(({ type }) => type === 'lost_base')
+    expect(lost(buildSnapshot({ ...files, scopeRuns: scopeRuns('core/**'), baseLost: false }, now))).toStrictEqual([])
+    expect(lost(buildSnapshot({ ...files, baseLost: true }, now))).toStrictEqual([])
+  })
+
   it.each([{ unavailable: 'unreadable' }, { unavailable: 'too-large' }] as const)(
     'lists one scope_tamper item with a stable id at every poll when scope.json is %o',
     (scopeFile) => {
@@ -2354,6 +2372,21 @@ describe('buildSnapshot with the changes git lists', () => {
     )
     expect(outOfScopeTexts(snapshot)).toStrictEqual(['daemon/src/other.ts'])
     expect(snapshot.errors).toStrictEqual([])
+  })
+
+  // S9, S17: a widening counts only once the host's answer record approves it, never on a responses.jsonl line.
+  it.each([
+    ['the agent-writable responses.jsonl', 'responses'],
+    ['the answer record', 'answerRecord'],
+  ] as const)('widens the scope by an Approve in %s only when it is the answer record', (_case, file) => {
+    const files = { plan, scopeRuns: `${scopeRuns('core/**')}${scopeRuns('core/**', 'daemon/**')}`, gitChanges: 'daemon/src/main.ts\0' }
+    const [offer] = buildSnapshot(files, now).queue.filter(({ type }) => type === 'widening')
+    const approval = JSON.stringify({ id: offer?.id, at: '2026-12-10T11:00:00Z', answer: 'Approve' })
+    const snapshot = buildSnapshot({ ...files, [file]: `${approval}\n` }, now)
+    const listed = snapshot.queue.filter(({ step }) => step === null).map(({ type, text }) => [type, text])
+    expect(listed).toStrictEqual(
+      file === 'answerRecord' ? [] : [['widening', 'daemon/**'], ['out_of_scope', 'daemon/src/main.ts']],
+    )
   })
 
   it('lists nothing out of scope without a recorded scope, or without the changes git lists', () => {

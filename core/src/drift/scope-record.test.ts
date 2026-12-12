@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { digestOf } from './digest'
-import { scopeRecordOf, scopeTamperOf } from './scope-record'
+import { lostBaseOf, scopeRecordOf, scopeTamperOf, wideningOf } from './scope-record'
 
 const base = 'a1b2c3d'.padEnd(40, '0')
 const later = 'e4f5a6b'.padEnd(40, '0')
@@ -26,7 +26,7 @@ const notARun = (location: number, field: string | null, message: string) => ({
 describe('scopeRecordOf', () => {
   it('reads the recorded base, the target ref and the scope entries of a single run', () => {
     expect(scopeRecordOf(runsOf(run()))).toEqual({
-      record: { base, target: 'origin/main', paths: ['core/src/drift/**'], scope: scopeText('core/src/drift/**') },
+      record: { base, target: 'origin/main', paths: ['core/src/drift/**'], scope: scopeText('core/src/drift/**'), widening: [] },
       errors: [],
     })
   })
@@ -37,7 +37,18 @@ describe('scopeRecordOf', () => {
       run({ base: later, target: 'origin/release/1.2', scope: scopeText('core/**', 'package.json'), invoker: 'main' }),
     )
     expect(scopeRecordOf(text)).toEqual({
-      record: { base, target: 'origin/release/1.2', paths: ['core/**', 'package.json'], scope: scopeText('core/**', 'package.json') },
+      // Both entries of the later run are new to the first run's scope, so they wait for approval (S9).
+      record: {
+        base,
+        target: 'origin/release/1.2',
+        paths: [],
+        scope: scopeText('core/**', 'package.json'),
+        // Each offer's subject names the issue and the line of the run that offered it (the D4 ruling).
+        widening: [
+          { entry: 'core/**', subject: JSON.stringify(['#225', 2, 'core/**']) },
+          { entry: 'package.json', subject: JSON.stringify(['#225', 2, 'package.json']) },
+        ],
+      },
       errors: [],
     })
   })
@@ -119,8 +130,122 @@ describe('scopeRecordOf', () => {
   })
 })
 
+// S9, S10, S17: an entry a later run adds stays out of the scope in force until the host's answer record approves it.
+describe('scopeRecordOf with later runs', () => {
+  const runOf = (...paths: string[]) => run({ scope: scopeText(...paths) })
+  const issueRunOf = (issue: string, ...paths: string[]) => run({ scope: `${JSON.stringify({ issue, paths }, null, 2)}\n` })
+  // The id the panel answers: the one widening item the runs list now.
+  const offeredIdOf = (runs: string): string => {
+    const [item, ...others] = wideningOf(scopeRecordOf(runs).record)
+    expect(others).toEqual([])
+    return `drift:widening:${digestOf(item?.subject as string)}`
+  }
+  const answerTo = (id: string, answer: string): string =>
+    `${JSON.stringify({ id, at: '2026-12-10T11:00:00Z', answer })}\n`
+  const offered = runsOf(runOf('core/**'), runOf('core/**', 'daemon/**'))
+  const inForce = (runs: string, answers?: string) => {
+    const { record } = scopeRecordOf(runs, answers)
+    return { paths: record?.paths, widening: record?.widening.map(({ entry }) => entry) }
+  }
+
+  it('keeps an entry a later run adds out of scope and lists it as a widening', () => {
+    expect(inForce(runsOf(runOf('core/**'), runOf('core/**', 'daemon/**')))).toEqual({
+      paths: ['core/**'],
+      widening: ['daemon/**'],
+    })
+  })
+
+  it('takes a narrowing run as is, with no widening', () => {
+    expect(inForce(runsOf(runOf('core/**', 'daemon/**'), runOf('core/**')))).toEqual({ paths: ['core/**'], widening: [] })
+  })
+
+  it('brings an entry into scope once the answer record approves its widening', () => {
+    expect(inForce(offered, answerTo(offeredIdOf(offered), 'Approve'))).toEqual({
+      paths: ['core/**', 'daemon/**'],
+      widening: [],
+    })
+  })
+
+  it.each([
+    ['a Reject answer', () => answerTo(offeredIdOf(offered), 'Reject')],
+    ['an approval of another entry', () => answerTo(offeredIdOf(runsOf(runOf('core/**'), runOf('core/**', 'web/**'))), 'Approve')],
+    ['an answer record that is not a run of answers', () => 'not json\n'],
+  ])('widens nothing on %s', (_case, answers) => {
+    expect(inForce(offered, answers())).toEqual({ paths: ['core/**'], widening: ['daemon/**'] })
+  })
+
+  // The D4 ruling: an approval answers one offer; a run that drops the entry ends it, and adding it back is a new offer.
+  it('asks for a fresh approval of an approved entry a run dropped and a later run adds back', () => {
+    const runs = runsOf(runOf('core/**'), runOf('core/**', 'daemon/**'), runOf('core/**'), runOf('core/**', 'daemon/**'))
+    expect(inForce(runs, answerTo(offeredIdOf(offered), 'Approve'))).toEqual({ paths: ['core/**'], widening: ['daemon/**'] })
+  })
+
+  it('does not carry an approval over to the runs of another issue', () => {
+    const otherIssue = runsOf(issueRunOf('#300', 'core/**'), issueRunOf('#300', 'core/**', 'daemon/**'))
+    expect(inForce(otherIssue, answerTo(offeredIdOf(offered), 'Approve'))).toEqual({
+      paths: ['core/**'],
+      widening: ['daemon/**'],
+    })
+  })
+
+  // A run for another issue starts over: nothing in force under the first issue carries into it without approval.
+  it('carries no entry in force across a run that names another issue', () => {
+    const runs = `${offered}${runsOf(issueRunOf('#300', 'core/**', 'daemon/**'))}`
+    expect(inForce(runs, answerTo(offeredIdOf(offered), 'Approve'))).toEqual({
+      paths: [],
+      widening: ['core/**', 'daemon/**'],
+    })
+  })
+
+  // A rejected offer stays rejected: every run that repeats the entry keeps the offer's id, which the record answered.
+  it('keeps the id of an offer through every later run that repeats its entry', () => {
+    const repeated = runsOf(runOf('core/**'), runOf('core/**', 'daemon/**'), runOf('core/**', 'daemon/**'))
+    expect(offeredIdOf(repeated)).toBe(offeredIdOf(offered))
+  })
+
+  it('keeps each pending offer its own subject when a later run repeats several', () => {
+    const twoOffers = runsOf(runOf('core/**'), runOf('core/**', 'daemon/**', 'web/**'))
+    const repeated = `${twoOffers}${runsOf(runOf('core/**', 'daemon/**', 'web/**'))}`
+    expect(scopeRecordOf(repeated).record?.widening).toEqual(scopeRecordOf(twoOffers).record?.widening)
+  })
+
+  it.each(['unreadable', 'too-large', 'missing'] as const)('widens nothing when the answer record is %s', (unavailable) => {
+    const { record } = scopeRecordOf(runsOf(runOf('core/**'), runOf('core/**', 'daemon/**')), { unavailable })
+    expect(record?.paths).toEqual(['core/**'])
+  })
+
+  it('keeps an unapproved entry out through every later run that repeats it', () => {
+    const runs = runsOf(runOf('core/**'), runOf('core/**', 'daemon/**'), runOf('core/**', 'daemon/**', 'web/**'))
+    expect(inForce(runs)).toEqual({ paths: ['core/**'], widening: ['daemon/**', 'web/**'] })
+  })
+
+  it('asks again for an entry a run dropped and a later run adds back', () => {
+    const runs = runsOf(runOf('core/**', 'daemon/**'), runOf('core/**'), runOf('core/**', 'daemon/**'))
+    expect(inForce(runs)).toEqual({ paths: ['core/**'], widening: ['daemon/**'] })
+  })
+})
+
+describe('wideningOf', () => {
+  it('lists one issue-level Approve or Reject item per entry waiting for approval', () => {
+    const { record } = scopeRecordOf(runsOf(run(), run({ scope: scopeText('core/src/drift/**', 'daemon/**') })))
+    expect(wideningOf(record)).toEqual([
+      { kind: 'widening', subject: JSON.stringify(['#225', 2, 'daemon/**']), location: null, step: null, text: 'daemon/**' },
+    ])
+  })
+
+  it('lists nothing when no scope is recorded', () => {
+    expect(wideningOf(null)).toEqual([])
+  })
+})
+
 describe('scopeTamperOf', () => {
-  const recorded = { base, target: 'origin/main', paths: ['core/src/drift/**'], scope: scopeText('core/src/drift/**') }
+  const recorded = {
+    base,
+    target: 'origin/main',
+    paths: ['core/src/drift/**'],
+    scope: scopeText('core/src/drift/**'),
+    widening: [],
+  }
   const edited = scopeText('core/src/drift/**', 'daemon/**')
 
   it('lists one Acknowledge-only item when the worktree copy differs from the recorded text', () => {
@@ -168,5 +293,26 @@ describe('scopeTamperOf', () => {
     ['no scope is recorded', null, edited],
   ])('lists nothing when %s', (_case, record, file) => {
     expect(scopeTamperOf(record, file)).toEqual([])
+  })
+})
+
+describe('lostBaseOf', () => {
+  const recorded = { base, target: 'origin/main', paths: ['core/src/drift/**'], scope: scopeText('core/src/drift/**'), widening: [] }
+
+  it('lists one issue-level Acknowledge item saying changes outside the scope are not listed, its subject the recorded base', () => {
+    expect(lostBaseOf(recorded)).toEqual([
+      {
+        kind: 'lost_base',
+        subject: `base ${base}`,
+        location: null,
+        step: null,
+        text: 'The recorded base is no longer an ancestor of HEAD: changes outside the scope are not listed',
+        options: ['Acknowledge'],
+      },
+    ])
+  })
+
+  it('lists nothing when no scope is recorded', () => {
+    expect(lostBaseOf(null)).toEqual([])
   })
 })

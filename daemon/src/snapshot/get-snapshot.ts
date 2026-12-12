@@ -54,9 +54,9 @@ const lookupOf = async (
 }
 
 // Asked only once the host's run record names a target ref; a runner that throws or rejects reads as a git failure.
-const gitChangesOf = async (source: GitChangesSource, worktree: string, target: string): Promise<GitChangesRead> => {
+const gitChangesOf = async (source: GitChangesSource, worktree: string, target: string, base: string): Promise<GitChangesRead> => {
   try {
-    return await source(worktree, target)
+    return await source(worktree, target, base)
   } catch {
     return { unavailable: 'git-failed' }
   }
@@ -66,6 +66,8 @@ const gitChangesOf = async (source: GitChangesSource, worktree: string, target: 
 const gitErrorsOf = (git: GitChangesRead | null): ContractError[] => {
   if (git === null) return []
   if ('unavailable' in git) return [gitChangesErrorOf(git)]
+  // A lost base is a queue item (S12), never an error.
+  if ('baseLost' in git) return []
   return git.featureError === undefined ? [] : [git.featureError]
 }
 
@@ -98,7 +100,7 @@ export const createGetSnapshot =
     const [agentStatus, ci, git] = await Promise.all([
       agentStatusOf(agents, io, realWorktree),
       ciStatusOf(ciStatus, realWorktree),
-      record === null || gitChanges === undefined ? null : gitChangesOf(gitChanges, realWorktree, record.target),
+      record === null || gitChanges === undefined ? null : gitChangesOf(gitChanges, realWorktree, record.target, record.base),
     ])
     const files = {
       plan,
@@ -115,6 +117,7 @@ export const createGetSnapshot =
       ...(git !== null && 'changes' in git
         ? { gitChanges: git.changes, untrackedChanges: git.untracked, featureDiff: git.features }
         : {}),
+      ...(git !== null && 'baseLost' in git ? { baseLost: true } : {}),
     }
     const snapshot = buildSnapshot(files, now(), agentStatus)
     const hostErrors = [

@@ -15,6 +15,7 @@ export type GitChangesRead =
       readonly features?: string
       readonly featureError?: ContractError
     }
+  | { readonly baseLost: true }
   | GitChangesUnavailable
 
 // Fixed text: git's own message may echo a path, so it is never shown.
@@ -26,7 +27,7 @@ const featureError: ContractError = {
 }
 
 // The target is a ref name core validated from the host's run record (scope-record.ts), never one git config gives.
-export type GitChangesSource = (worktree: string, target: string) => Promise<GitChangesRead>
+export type GitChangesSource = (worktree: string, target: string, base: string) => Promise<GitChangesRead>
 
 const GIT_TIMEOUT_MS = 10_000
 
@@ -84,6 +85,10 @@ const untrackedArgs: readonly string[] = [
   ':(exclude).agent-flow',
 ]
 
+// Exit 0: the recorded base is an ancestor of HEAD; exit 1: it is not (a history rewrite). `base` is hex from the
+// record (scope-record.ts), so it cannot read as an option.
+const ancestorArgs = (base: string): readonly string[] => [...hardenedPrefix, 'merge-base', '--is-ancestor', base, 'HEAD']
+
 const failureOf = (error: { code?: unknown }): GitChangesUnavailable =>
   ({ unavailable: error.code === 'ENOENT' ? 'git-missing' : 'git-failed' })
 
@@ -91,7 +96,7 @@ const failureOf = (error: { code?: unknown }): GitChangesUnavailable =>
 // isolation waits on a git-version spike); add it once the spike names the git versions that support it.
 export const createGitRunner =
   (execFile: ExecFile, git: string | null, env: NodeJS.ProcessEnv = process.env): GitChangesSource =>
-  (worktree, target) =>
+  (worktree, target, base) =>
     new Promise<GitChangesRead>((resolve) => {
       if (git === null) {
         resolve({ unavailable: 'git-missing' })
@@ -107,19 +112,25 @@ export const createGitRunner =
         // Accepted limit: with no HOME or XDG_CONFIG_HOME a user's global git ignore file is not honoured (design section 6).
         env: { PATH: absolutePathEntries(env.PATH).join(delimiter), GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' },
       }
-      const read = (args: readonly string[]): Promise<{ readonly stdout: string } | GitChangesUnavailable> =>
+      const read = (
+        args: readonly string[],
+      ): Promise<{ readonly stdout: string } | (GitChangesUnavailable & { readonly exit?: unknown })> =>
         new Promise((resolveRead) => {
           try {
             execFile(git, args, options, (error, stdout) => {
-              resolveRead(error === null ? { stdout } : failureOf(error))
+              resolveRead(error === null ? { stdout } : { ...failureOf(error), exit: error.code })
             })
           } catch {
             resolveRead({ unavailable: 'git-failed' })
           }
         })
-      Promise.all([read(argsOf(target)), read(untrackedArgs)]).then(async ([tracked, untracked]) => {
-        if ('unavailable' in tracked) return resolve(tracked)
-        if ('unavailable' in untracked) return resolve(untracked)
+      Promise.all([read(argsOf(target)), read(untrackedArgs), read(ancestorArgs(base))]).then(async ([tracked, untracked, ancestor]) => {
+        // A lost base wins over a failed diff: a rewritten branch may share no merge-base with the target, and the
+        // diff has nothing to say then.
+        if ('unavailable' in ancestor && ancestor.exit === 1) return resolve({ baseLost: true })
+        if ('unavailable' in tracked) return resolve({ unavailable: tracked.unavailable })
+        if ('unavailable' in untracked) return resolve({ unavailable: untracked.unavailable })
+        if ('unavailable' in ancestor) return resolve({ unavailable: ancestor.unavailable })
         const listed = { changes: tracked.stdout, untracked: untracked.stdout }
         // An untracked .feature file holds only new scenarios, which are no drift.
         if (!tracked.stdout.split('\0').some((path) => path.endsWith('.feature'))) return resolve(listed)

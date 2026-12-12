@@ -38,9 +38,9 @@ export const failuresOf = (
   relativeFileOf: (file: string) => string | undefined,
 ): { readonly failures?: readonly Failure[] } => {
   const kept = failedTests
-    .flatMap(({ file, name, message }) => {
+    .flatMap(({ file, name, message, separator = ' > ' }) => {
       const relative = relativeFileOf(file)
-      return relative === undefined ? [] : [{ test: `${relative} > ${name}`, message }]
+      return relative === undefined ? [] : [{ test: `${relative}${separator}${name}`, message }]
     })
     .filter(({ test }) => isBoundedTestId(test))
     // Dev-lead F2: by id, so a red run keeps the same failures whatever order vitest reports them in.

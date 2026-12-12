@@ -50,7 +50,7 @@ Before({ tags: '@feature:unreadable-git' }, function (this: UnreadableGitWorld) 
     now: () => new Date(),
     ciStatus: createGhRunner(execFile, resolveOnPath(process.env, 'gh')),
     home: this.home,
-    gitChanges: (worktree, target) => createGitRunner(execFile, this.gitPath)(worktree, target),
+    gitChanges: (worktree, target, base) => createGitRunner(execFile, this.gitPath)(worktree, target, base),
   })
   this.daemon = {
     [getSnapshotRpc.name]: (input, { paseo }) => {

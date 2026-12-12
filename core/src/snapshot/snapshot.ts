@@ -13,7 +13,7 @@ import { DRIFT_ID_PREFIX, driftOf } from '../drift/drift'
 import { loopingStepsOf, runsOf } from '../drift/loop'
 import { outOfScopeChangesOf } from '../drift/out-of-scope'
 import { scenarioDriftOf } from '../drift/scenario-diff'
-import { scopeRecordOf, scopeTamperOf } from '../drift/scope-record'
+import { lostBaseOf, scopeRecordOf, scopeTamperOf, wideningOf } from '../drift/scope-record'
 import { standardTitlesOf } from '../drift/standard-steps'
 import { readPlanFile, unavailableError, unavailableErrors } from './agent-flow-file'
 import type { AgentFlowFile, FileUnavailable } from './agent-flow-file'
@@ -68,6 +68,7 @@ export type SnapshotFiles = {
   // The worktree's scope.json: only checked against the record, never the scope that applies.
   readonly scopeFile?: AgentFlowFile
   readonly gitChanges?: string
+  readonly baseLost?: boolean
   readonly untrackedChanges?: string
   // The .feature diff git gave from the same merge-base, whole files as context; its changed scenarios are listed.
   readonly featureDiff?: string
@@ -623,12 +624,14 @@ export const buildSnapshot = (
   const current = currentStepOf(plan.steps)
   // Drift items follow the requests, as an undated request does, inside the same cap of 50.
   const standard = standardTitlesOf(files.standardSteps ?? missingFile)
-  const { record, errors: scopeErrors } = scopeRecordOf(files.scopeRuns ?? missingFile)
+  const { record, errors: scopeErrors } = scopeRecordOf(files.scopeRuns ?? missingFile, files.answerRecord)
   const outOfScope = outOfScopeChangesOf(record, files.gitChanges, files.untrackedChanges)
   const outOfSpec = scenarioDriftOf(files.featureDiff)
+  const baseLost = files.baseLost === true
   const drift = driftOf(plan.steps, standard.titles, files.answerRecord, [
     ...scopeTamperOf(record, files.scopeFile),
-    ...outOfScope.candidates,
+    ...wideningOf(record),
+    ...(baseLost ? lostBaseOf(record) : outOfScope.candidates),
     ...outOfSpec.candidates,
   ])
   const shownDrift = drift.items.slice(0, MAX_QUEUED_REQUESTS - queue.length)
@@ -647,7 +650,7 @@ export const buildSnapshot = (
     errors: [
       ...standard.errors,
       ...scopeErrors,
-      ...outOfScope.errors,
+      ...(baseLost ? [] : outOfScope.errors),
       ...outOfSpec.errors,
       ...drift.errors,
       ...errors,
