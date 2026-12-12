@@ -53,9 +53,9 @@ const lookupOf = async (
 }
 
 // Asked only once the host's run record names a target ref; a runner that throws or rejects reads as a git failure.
-const gitChangesOf = async (source: GitChangesSource, worktree: string, target: string): Promise<GitChangesRead> => {
+const gitChangesOf = async (source: GitChangesSource, worktree: string, target: string, base: string): Promise<GitChangesRead> => {
   try {
-    return await source(worktree, target)
+    return await source(worktree, target, base)
   } catch {
     return { unavailable: 'git-failed' }
   }
@@ -90,7 +90,7 @@ export const createGetSnapshot =
     const [agentStatus, ci, git] = await Promise.all([
       agentStatusOf(agents, io, realWorktree),
       ciStatusOf(ciStatus, realWorktree),
-      record === null || gitChanges === undefined ? null : gitChangesOf(gitChanges, realWorktree, record.target),
+      record === null || gitChanges === undefined ? null : gitChangesOf(gitChanges, realWorktree, record.target, record.base),
     ])
     const files = {
       plan,
@@ -105,11 +105,12 @@ export const createGetSnapshot =
       scopeRuns,
       scopeFile: readAgentFlowFile(io, realWorktree, 'scope.json'),
       ...(git !== null && 'changes' in git ? { gitChanges: git.changes, untrackedChanges: git.untracked } : {}),
+      ...(git !== null && 'baseLost' in git ? { baseLost: true } : {}),
     }
     const snapshot = buildSnapshot(files, now(), agentStatus)
     const hostErrors = [
       ...('status' in ci ? [] : [ciStatusErrorOf(ci)]),
-      ...(git === null || 'changes' in git ? [] : [gitChangesErrorOf(git)]),
+      ...(git === null || 'changes' in git || 'baseLost' in git ? [] : [gitChangesErrorOf(git)]),
     ]
     return { kind: 'snapshot', snapshot: { ...snapshot, errors: [...snapshot.errors, ...hostErrors] } }
   }

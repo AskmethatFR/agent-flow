@@ -835,6 +835,32 @@ describe('answerRequest for a drift item', () => {
     })
   })
 
+  // S12 (#231): the lost_base item lists the one id of the recorded base; the RPC accepts that id and no other.
+  describe('for the lost_base item of the recorded base', () => {
+    const recordedBase = 'a'.repeat(40)
+    const lostBaseId = (base: string): string => `drift:lost_base:${digestOf(`base ${base}`)}`
+
+    beforeEach(() => {
+      const scope = `${JSON.stringify({ issue: '#231', paths: ['core/src/drift/**'] }, null, 2)}\n`
+      const run = { at: '2026-12-10T09:00:00.000Z', invoker: 'pm', base: recordedBase, target: 'origin/main', scope }
+      mkdirSync(stateFolder(), { recursive: true })
+      writeFileSync(join(stateFolder(), 'scope-runs.jsonl'), `${JSON.stringify(run)}\n`)
+    })
+
+    it('records the Acknowledge of the id of the recorded base', async () => {
+      const acknowledge = { workspaceId: 'w1', requestId: lostBaseId(recordedBase), answer: 'Acknowledge' }
+      expect(await answerWith(acknowledge)).toStrictEqual({ kind: 'answered', delivered: false })
+      expect(readFileSync(recordPath(), 'utf8')).toContain(lostBaseId(recordedBase))
+    })
+
+    it('refuses invalid-answer and writes nothing for a lost_base id of another base', async () => {
+      const forged = { workspaceId: 'w1', requestId: lostBaseId('b'.repeat(40)), answer: 'Acknowledge' }
+      expect(await answerWith(forged)).toStrictEqual({ kind: 'refused', reason: 'invalid-answer' })
+      expect(existsSync(responses)).toBe(false)
+      expect(existsSync(recordPath())).toBe(false)
+    })
+  })
+
   // S13 (#228): an out_of_scope id names the item driftOf computes for a path git listed; the answer accepts it
   // by shape alone, whether or not the plan lists anything of it.
   const pathDigest = digestOf('daemon/src/main.ts')

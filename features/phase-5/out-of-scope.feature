@@ -87,13 +87,13 @@ Feature: A file changed outside the scope is listed to decide
     Then the To decide queue lists no widening item
     And the scope in force is "core/src/drift/**"
 
-  @scenario:S12 @wip
+  @scenario:S12
   Scenario: A branch that lost its base commit gives one item, not one per file
     Given a recorded scope with the entry "core/src/drift/**" and the recorded base "a1b2c3d"
     And the recorded base "a1b2c3d" is no longer an ancestor of HEAD after a history rewrite
     And 30 tracked files outside scope are modified
     When the panel polls the snapshot
-    Then the To decide queue lists one item asking for a writer re-run, offering the single option "Acknowledge"
+    Then the To decide queue lists one item saying the recorded base was lost, offering the single option "Acknowledge"
     And the To decide queue lists no out_of_scope item
 
   @scenario:S13
