@@ -35,10 +35,285 @@ const item = (path: string, id: string) => ({
   text: `${path}, scenario ${id}: a step changed`,
 })
 
+const itemFor = (path: string, id: string, reason: string) => ({
+  kind: 'out_of_spec',
+  subject: `${path}\0${id}`,
+  location: null,
+  step: null,
+  text: `${path}, scenario ${id}: ${reason}`,
+})
+
 describe('scenarioDriftOf', () => {
   it('lists a scenario whose step changed as one issue-level out_of_spec candidate', () => {
     expect(scenarioDriftOf(fileDiff('features/phase-9/sample.feature', changedS4))).toEqual({
       candidates: [item('features/phase-9/sample.feature', 'S4')],
+      errors: [],
+    })
+  })
+
+  // S3 of features/phase-5/scenario-drift.feature: the base held S4 and S5; S5 is gone from the new side.
+  it('lists a scenario deleted from the file as one out_of_spec candidate saying it was deleted', () => {
+    const lines = [
+      ' @feature:sample',
+      ' Feature: A sample',
+      ' ',
+      '   @scenario:S4',
+      '   Scenario: S4 of the sample',
+      '     Given a list',
+      '     Then the list is empty',
+      '-',
+      '-  @scenario:S5',
+      '-  Scenario: S5 of the sample',
+      '-    Given another list',
+      '-    Then the list is gone',
+    ]
+    expect(scenarioDriftOf(fileDiff('features/phase-9/sample.feature', lines))).toEqual({
+      candidates: [itemFor('features/phase-9/sample.feature', 'S5', 'was deleted')],
+      errors: [],
+    })
+  })
+
+  // F1: git names a deleted file's new side /dev/null; its scenarios belong to the real path of the removed side, so
+  // two deleted files never collapse onto one subject.
+  it("lists a deleted file's scenarios under their real path, not /dev/null", () => {
+    const diff = [
+      'diff --git a/features/phase-9/sample.feature b/features/phase-9/sample.feature',
+      'deleted file mode 100644',
+      'index da237ef..0000000',
+      '--- a/features/phase-9/sample.feature',
+      '+++ /dev/null',
+      '@@ -1,6 +0,0 @@',
+      '-@feature:sample',
+      '-Feature: A sample',
+      '-',
+      '-  @scenario:S4',
+      '-  Scenario: S4',
+      '-    Then the list is empty',
+      '',
+    ].join('\n')
+    expect(scenarioDriftOf(diff)).toEqual({
+      candidates: [itemFor('features/phase-9/sample.feature', 'S4', 'was deleted')],
+      errors: [],
+    })
+  })
+
+  // F2: git's headers carry one side prefix each — b/ on the new side, a/ on the removed one — so a deleted file
+  // whose real path begins with b/ keeps that b/: it is stripped once, never twice.
+  it('strips one prefix per side for a deleted file whose real path begins with b/', () => {
+    const diff = [
+      'diff --git a/b/x.feature b/b/x.feature',
+      'deleted file mode 100644',
+      'index da237ef..0000000',
+      '--- a/b/x.feature',
+      '+++ /dev/null',
+      '@@ -1,5 +0,0 @@',
+      '-@feature:sample',
+      '-',
+      '-  @scenario:S4',
+      '-  Scenario: S4',
+      '-    Then the list is empty',
+      '',
+    ].join('\n')
+    expect(scenarioDriftOf(diff)).toEqual({
+      candidates: [itemFor('b/x.feature', 'S4', 'was deleted')],
+      errors: [],
+    })
+  })
+
+  // qa F1 / dev-lead F4: a deleted-file chunk git shows with no --- line is unreadable, never /dev/null: one error and
+  // no candidate.
+  it('gives one error naming no path for a deleted-file chunk git shows with no --- line', () => {
+    const diff = [
+      'diff --git a/features/phase-9/sample.feature b/features/phase-9/sample.feature',
+      'deleted file mode 100644',
+      'index da237ef..0000000',
+      '+++ /dev/null',
+      '@@ -1,6 +0,0 @@',
+      '-@feature:sample',
+      '-Feature: A sample',
+      '-',
+      '-  @scenario:S4',
+      '-  Scenario: S4',
+      '-    Then the list is empty',
+      '',
+    ].join('\n')
+    expect(scenarioDriftOf(diff)).toEqual({
+      candidates: [],
+      errors: [{ file: 'git-changes', location: null, field: null, message: 'a .feature file of the diff shows no text, so its scenarios are not read' }],
+    })
+  })
+
+  // git ends the --- line with a tab when the removed path holds a space, as it ends the +++ header.
+  it('names a deleted file whose removed path holds a space without the tab git ends its header with', () => {
+    const diff = [
+      'diff --git a/x y.feature b/x y.feature',
+      'deleted file mode 100644',
+      'index da237ef..0000000',
+      '--- a/x y.feature\t',
+      '+++ /dev/null',
+      '@@ -1,5 +0,0 @@',
+      '-@feature:sample',
+      '-',
+      '-  @scenario:S4',
+      '-  Scenario: S4',
+      '-    Then the list is empty',
+      '',
+    ].join('\n')
+    expect(scenarioDriftOf(diff)).toEqual({
+      candidates: [itemFor('x y.feature', 'S4', 'was deleted')],
+      errors: [],
+    })
+  })
+
+  // S4 of features/phase-5/scenario-drift.feature: the base held S4 with no @wip; the new side tags it @wip.
+  it('lists a scenario newly tagged @wip as one out_of_spec candidate saying it was disabled', () => {
+    const lines = [
+      ' @feature:sample',
+      ' Feature: A sample',
+      ' ',
+      '   @scenario:S4',
+      '+  @wip',
+      '   Scenario: S4 of the sample',
+      '     Given a list',
+      '     Then the list is empty',
+    ]
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({
+      candidates: [itemFor('a.feature', 'S4', 'was disabled')],
+      errors: [],
+    })
+  })
+
+  it('reads the @wip tag among the other tags of its line', () => {
+    const lines = [
+      ' @feature:sample',
+      ' Feature: A sample',
+      ' ',
+      '   @scenario:S4',
+      '+  @smoke  @wip\t@slow',
+      '   Scenario: S4 of the sample',
+      '     Given a list',
+      '     Then the list is empty',
+    ]
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({
+      candidates: [itemFor('a.feature', 'S4', 'was disabled')],
+      errors: [],
+    })
+  })
+
+  // The @wip flag starts false and only a tag line makes it true: a scenario no tag line ever mentions is never @wip,
+  // whatever the diff's shape (kills the initial-true mutant).
+  it('lists a scenario newly tagged @wip when its file shows no Feature: line', () => {
+    const lines = [
+      '+  @wip',
+      '   @scenario:S4',
+      '   Scenario: S4 of the sample',
+      '     Given a list',
+      '     Then the list is empty',
+    ]
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({
+      candidates: [itemFor('a.feature', 'S4', 'was disabled')],
+      errors: [],
+    })
+  })
+
+  // The @wip flip is the more meaningful drift: a scenario disabled while a step also changed is listed as disabled.
+  it('lists a scenario disabled and changed in step as disabled, the @wip flip first', () => {
+    const lines = [
+      ' @feature:sample',
+      ' Feature: A sample',
+      ' ',
+      '   @scenario:S4',
+      '+  @wip',
+      '   Scenario: S4 of the sample',
+      '     Given a list',
+      '-    Then the list is empty',
+      '+    Then the list shows 1 item',
+    ]
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({
+      candidates: [itemFor('a.feature', 'S4', 'was disabled')],
+      errors: [],
+    })
+  })
+
+  // Losing @wip is not an item (S2's last row): the tag leaves the new side, the body stays.
+  it('lists nothing when a scenario loses its @wip tag', () => {
+    const lines = [
+      ' @feature:sample',
+      ' Feature: A sample',
+      ' ',
+      '-  @wip',
+      '   @scenario:S4',
+      '   Scenario: S4 of the sample',
+      '     Given a list',
+      '     Then the list is empty',
+    ]
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [], errors: [] })
+  })
+
+  // A tag line above Feature: belongs to the feature, never to the first scenario: it must not leak as a false
+  // "was disabled" (qa F4).
+  it('lists nothing for a @wip tag line above Feature: that belongs to the feature', () => {
+    const lines = [
+      '+@wip',
+      ' @feature:sample',
+      ' Feature: A sample',
+      ' ',
+      '   @scenario:S4',
+      '   Scenario: S4 of the sample',
+      '     Given a list',
+      '     Then the list is empty',
+    ]
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [], errors: [] })
+  })
+
+  // A new-side duplicate whose first copy carries @wip keeps the flag on the record: the base copy was not tagged, so
+  // the duplicate still lists as disabled (qa F1's :113:102 mutants).
+  it('lists a scenario whose new side repeats its id with the first copy tagged @wip as disabled', () => {
+    const lines = [
+      ' @feature:sample',
+      ' Feature: A sample',
+      ' ',
+      '   @scenario:S4',
+      '   Scenario: S4 of the sample',
+      '     Given a list',
+      '     Then the list is empty',
+      '+',
+      '+  @wip',
+      '+  @scenario:S4',
+      '+  Scenario: S4 again',
+      '+    Given a list',
+    ]
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({
+      candidates: [itemFor('a.feature', 'S4', 'was disabled')],
+      errors: [],
+    })
+  })
+
+  // A scenario moved to another file and newly tagged @wip there is the same drift as one tagged in place (F3): the
+  // move counts only while the destination copy did not gain @wip.
+  it('lists a scenario moved to another file and newly tagged @wip there as disabled', () => {
+    const diff =
+      fileDiff('a.feature', [
+        ' @feature:sample',
+        ' Feature: A sample',
+        ' ',
+        '-  @scenario:S4',
+        '-  Scenario: S4 of the sample',
+        '-    Given a list',
+        '-    Then the list is empty',
+      ]) +
+      fileDiff('b.feature', [
+        '+@feature:other',
+        '+Feature: Another',
+        '+',
+        '+  @wip',
+        '+  @scenario:S4',
+        '+  Scenario: S4 of the sample',
+        '+    Given a list',
+        '+    Then the list is empty',
+      ])
+    expect(scenarioDriftOf(diff)).toEqual({
+      candidates: [itemFor('a.feature', 'S4', 'was disabled')],
       errors: [],
     })
   })
@@ -109,6 +384,7 @@ describe('scenarioDriftOf', () => {
   it.each([
     ['a step that names a keyword after its start', '    Then it shows Example: one', '    Then it shows Example: two'],
     ['a step that holds a file header after its start', '    Then diff --git a/x b/x', '    Then diff --git a/y b/y'],
+    ['a step that names Feature: after its start', '    Then it shows Feature: one', '    Then it shows Feature: two'],
   ])('lists %s changed, read as a step', (_, before, after) => {
     const lines = [...changedS4.slice(0, 6), `-${before}`, `+${after}`]
     expect(scenarioDriftOf(fileDiff('a.feature', lines)).candidates).toEqual([item('a.feature', 'S4')])
@@ -200,10 +476,99 @@ describe('scenarioDriftOf', () => {
     expect(scenarioDriftOf(diff)).toEqual({ candidates: [], errors: [] })
   })
 
+  // QA F1: a scenario id is unique only within a feature file, so another file holding the same id is a move only when
+  // its new side's body is equal; an unrelated scenario with a different body does not hide the deletion.
+  it('lists a scenario as deleted when another file of the diff holds the same id but a different body', () => {
+    const diff =
+      fileDiff('a.feature', [
+        ' @feature:sample',
+        ' Feature: A sample',
+        ' ',
+        '-  @scenario:S1',
+        '-  Scenario: S1 of the sample',
+        '-    Given a list',
+        '-    Then the list is empty',
+      ]) +
+      fileDiff('b.feature', [
+        '+@feature:other',
+        '+Feature: Another',
+        '+',
+        '+  @scenario:S1',
+        '+  Scenario: S1 of another',
+        '+    Given a different list',
+        '+    Then it shows something else',
+      ])
+    expect(scenarioDriftOf(diff)).toEqual({
+      candidates: [itemFor('a.feature', 'S1', 'was deleted')],
+      errors: [],
+    })
+  })
+
+  // A scenario that moved but whose steps also changed is a deletion of the old one, not a move: the other file's copy
+  // has a different body.
+  it('lists a scenario moved with changed steps as deleted', () => {
+    const diff =
+      fileDiff('a.feature', [
+        ' @feature:sample',
+        ' Feature: A sample',
+        ' ',
+        '-  @scenario:S4',
+        '-  Scenario: S4 of the sample',
+        '-    Given a list',
+        '-    Then the list is empty',
+      ]) +
+      fileDiff('b.feature', [
+        '+@feature:other',
+        '+Feature: Another',
+        '+',
+        '+  @scenario:S4',
+        '+  Scenario: S4 of the sample',
+        '+    Given a list',
+        '+    Then the list shows 1 item',
+      ])
+    expect(scenarioDriftOf(diff)).toEqual({
+      candidates: [itemFor('a.feature', 'S4', 'was deleted')],
+      errors: [],
+    })
+  })
+
   // A body keeps its own lines apart: a step split in two is a change even when the two halves spell the old text.
   it('lists a step whose single written line is split in two as changed', () => {
     const split = [...changedS4.slice(0, 5), '-    Given alist', '+    Given a', '+    list', '     Then the list is empty']
     expect(scenarioDriftOf(fileDiff('a.feature', split)).candidates).toEqual([item('a.feature', 'S4')])
+  })
+
+  // The move index keeps every copy of a repeated id across the diff's files: a scenario that moved onto one copy is
+  // not read as deleted by a later file holding the same id with a different body.
+  it('lists nothing when a scenario moved onto one of two files that hold its id', () => {
+    const diff =
+      fileDiff('a.feature', [
+        ' @feature:sample',
+        ' Feature: A sample',
+        ' ',
+        '-  @scenario:S4',
+        '-  Scenario: S4 of the sample',
+        '-    Given a list',
+        '-    Then the list is empty',
+      ]) +
+      fileDiff('b.feature', [
+        '+@feature:other',
+        '+Feature: Another',
+        '+',
+        '+  @scenario:S4',
+        '+  Scenario: S4 of the sample',
+        '+    Given a list',
+        '+    Then the list is empty',
+      ]) +
+      fileDiff('c.feature', [
+        '+@feature:third',
+        '+Feature: A third',
+        '+',
+        '+  @scenario:S4',
+        '+  Scenario: S4 of the third',
+        '+    Given a different list',
+      ])
+    expect(scenarioDriftOf(diff)).toEqual({ candidates: [], errors: [] })
   })
 
   // S2's re-indent row on a file of two scenarios: the trims of the second scenario's body must not be seeded
@@ -271,6 +636,30 @@ describe('scenarioDriftOf', () => {
     ['the base side', [...changedS4.slice(0, 6), '     Then the list is empty', '-', '-  @scenario:S4', '-  Scenario: S4 again', '-    Given a list', '-    Then the list shows 1 item']],
     ['the base side, its last copy holding the new body', [...changedS4, '-', '-  @scenario:S4', '-  Scenario: S4 again', '-    Given a list', '-    Then the list shows 1 item']],
   ])('lists a scenario whose id repeats on %s', (_, lines) => {
+    expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [item('a.feature', 'S4')], errors: [] })
+  })
+
+  // A repeated id on both sides keys a fresh symbol on each: no body equals another, so it stays listed (qa F1's
+  // :113:77 mutant, whose empty record would compare undefined against undefined).
+  it('lists a scenario whose id repeats on both sides of the diff', () => {
+    const lines = [
+      ' @feature:sample',
+      ' Feature: A sample',
+      ' ',
+      '   @scenario:S4',
+      '   Scenario: S4 of the sample',
+      '     Given a list',
+      '     Then the list is empty',
+      '-',
+      '-  @scenario:S4',
+      '-  Scenario: S4 again',
+      '-    Given a list',
+      '+',
+      '+  @scenario:S4',
+      '+  Scenario: S4 again',
+      '+    Given a list',
+      '+    Then the list shows 1 item',
+    ]
     expect(scenarioDriftOf(fileDiff('a.feature', lines))).toEqual({ candidates: [item('a.feature', 'S4')], errors: [] })
   })
 

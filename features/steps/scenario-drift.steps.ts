@@ -186,6 +186,39 @@ Given('the working tree removes the @wip tag from {string}', function (this: Sce
   writeFeature(this, text.replace(`  @wip\n  @scenario:${id}`, `  @scenario:${id}`))
 })
 
+// S3's base: two scenarios, neither tagged; S5 is the one the And step deletes.
+Given(
+  'a recorded base where {string} has the scenarios {string} and {string}',
+  function (this: ScenarioDriftWorld, feature: string, first: string, second: string) {
+    recordBase(this, feature, featureText(scenario(first, 'Then the list is empty'), scenario(second, 'Then the list is sorted')))
+  },
+)
+
+// S3's edit in the working tree: the scenario's whole block leaves the file, never committed.
+Given('the scenario {string} is deleted from the file', function (this: ScenarioDriftWorld, id: string) {
+  const text = featureFile(this)
+  const start = text.indexOf(`  @scenario:${id}`)
+  assert.ok(start >= 0, text)
+  const next = text.indexOf('  @scenario:', start + 1)
+  writeFeature(this, next < 0 ? text.slice(0, start) : text.slice(0, start) + text.slice(next))
+})
+
+// S4's base: the scenario carries no @wip tag, so the And step's tag is a new one.
+Given(
+  'a recorded base where {string} has the scenario {string} with no @wip tag',
+  function (this: ScenarioDriftWorld, feature: string, id: string) {
+    recordBase(this, feature, featureText(scenario(id, 'Then the list is empty')))
+  },
+)
+
+// S4's edit in the working tree: one tag line joins the scenario's tags, never committed.
+Given('the scenario {string} is now tagged {string}', function (this: ScenarioDriftWorld, id: string, tag: string) {
+  const text = featureFile(this)
+  const anchor = `  @scenario:${id}`
+  assert.ok(text.includes(anchor), text)
+  writeFeature(this, text.replace(anchor, `  ${tag}\n${anchor}`))
+})
+
 Given(
   'a recorded target ref {string} and a recorded base where {string} has the scenario {string}',
   function (this: ScenarioDriftWorld, target: string, feature: string, id: string) {
@@ -246,3 +279,29 @@ Then('the To decide queue lists no out_of_spec item', async function (this: Scen
   const rows = await settled(this)
   assert.deepEqual(outOfSpecRows(rows), [], JSON.stringify(rows))
 })
+
+// S3 and S4 name the item by scenario alone; the file is the one the base Given recorded.
+const settledItemOf = async (world: ScenarioDriftWorld, id: string, reason: string): Promise<void> => {
+  const rows = await settled(world)
+  const [typeRow, ...others] = outOfSpecRows(rows)
+  assert.ok(typeRow !== undefined && others.length === 0, JSON.stringify(rows))
+  assert.deepEqual(rows.slice(typeRow - 1, typeRow + 2), [
+    `Detected: ${world.feature}, scenario ${id}: ${reason}`,
+    'Type: out_of_spec',
+    'Step: Issue-level',
+  ])
+}
+
+Then(
+  'the To decide queue lists one out_of_spec item for scenario {string} saying it was deleted',
+  async function (this: ScenarioDriftWorld, id: string) {
+    await settledItemOf(this, id, 'was deleted')
+  },
+)
+
+Then(
+  'the To decide queue lists one out_of_spec item for scenario {string} saying it was disabled',
+  async function (this: ScenarioDriftWorld, id: string) {
+    await settledItemOf(this, id, 'was disabled')
+  },
+)
