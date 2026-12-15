@@ -15,7 +15,7 @@ describe('isVitestCommand', () => {
 
   // The tool configuration writes the report at the fixed path, so the plain form is the one an
   // agent types (#262, S1). Both flags stay accepted: a command that names them names the same
-  // file, and `reporter` and `outputFile` are refused unless together and once each.
+  // file, and each of `reporter` and `outputFile` is accepted alone or together, at most once each.
   it.each([
     ['the plain form', 'vitest run'],
     ['the plain form through npx', 'npx vitest run'],
@@ -84,6 +84,42 @@ describe('isVitestCommand', () => {
     ['a command substitution', `npx ${fixed} $(true)`],
     ['a backquoted substitution', `npx ${fixed} \`true\``],
   ])('refuses %s', (_label, command) => {
+    expect(isVitestCommand(command)).toBe(false)
+  })
+
+  // #262 S2 (AC3): every refusal above holds for the plain form too, the one the tool configuration
+  // captures. A command that plants, redirects, splits or renames the report from the command line
+  // is no capture, whether or not it names the report.
+  const plain = 'npx vitest run'
+
+  it.each([
+    ['a redirect that plants the report', 'echo {} > reports/vitest/vitest.json'],
+    ['a run redirected into the report', `${plain} > reports/vitest/vitest.json`],
+    ['a run redirected with no space', `${plain}>reports/vitest/vitest.json`],
+    ['a run chained after another command', `echo done; ${plain}`],
+    ['a run chained with another command', `${plain}; echo done`],
+    ['a run chained with a conjunction', `${plain} && echo done`],
+    ['a run chained with a disjunction', `${plain} || echo done`],
+    ['a run piped into another command', `${plain} | tee x`],
+    ['a run backgrounded', `${plain} &`],
+    ['a run followed by a newline and another command', `${plain}\necho done`],
+    ['a run with a configuration file', `${plain} --config vitest.config.ts`],
+    ['a run with a joined configuration file', `${plain} --config=vitest.config.ts`],
+    ['a run with a short configuration file', `${plain} -c vitest.config.ts`],
+    ['a run with the configFile flag', `${plain} --configFile=vitest.config.ts`],
+    ['a run with another root', `${plain} --root=/tmp`],
+    ['a run with another dir', `${plain} --dir=/tmp`],
+    ['a run with another output file', `${plain} --outputFile=/tmp/vitest.json`],
+    ['a run with the output file twice', `${plain} --outputFile=reports/vitest/vitest.json --outputFile=reports/vitest/other.json`],
+    ['a run with an output file split from its flag', `${plain} --outputFile reports/vitest/vitest.json`],
+    ['a run with another format', `${plain} --format=json`],
+    ['a run with a json format into a path', `${plain} --format=json:/tmp/x.json`],
+    ['a run with another reporter', `${plain} --reporter=verbose`],
+    ['a run with the reporters flag', `${plain} --reporters=json`],
+    ['a run with a quoted reporter', `${plain} '--reporter=json'`],
+    ['a run with a variable in the output file', `${plain} --outputFile=$HOME/vitest.json`],
+    ['a run with a glob in the output file', `${plain} --outputFile=reports/vitest/*.json`],
+  ])('refuses a plain run with %s', (_label, command) => {
     expect(isVitestCommand(command)).toBe(false)
   })
 

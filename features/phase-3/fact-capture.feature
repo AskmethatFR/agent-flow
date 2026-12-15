@@ -99,6 +99,24 @@ Feature: Capture: verified facts are kept in a sixth contract file
       | a configuration file         | npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json --config x                      | passing     |
       | a leading NODE_OPTIONS       | NODE_OPTIONS=--require=./x.cjs npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json | passing     |
 
+    Examples: the plain form, the one the tool configuration captures
+      | case                                                | command                                                                                  | outcome |
+      | a plain run redirecting into the report             | npx vitest run > reports/vitest/vitest.json                                              | passing |
+      | a plain run chained with a conjunction              | npx vitest run && echo done                                                              | passing |
+      | a plain run after another command                   | echo done; npx vitest run                                                                | passing |
+      | a plain run piped into another command              | npx vitest run \| tee x                                                                  | passing |
+      | a plain run backgrounded                            | npx vitest run &                                                                         | passing |
+      | a plain run followed by a newline and a command     | npx vitest run\necho done                                                                | passing |
+      | a plain run with a configuration file               | npx vitest run --config vitest.config.ts                                                 | passing |
+      | a plain run with a short configuration file         | npx vitest run -c vitest.config.ts                                                       | passing |
+      | a plain run with another root                       | npx vitest run --root=/tmp                                                               | passing |
+      | a plain run with another dir                        | npx vitest run --dir=/tmp                                                                | passing |
+      | a plain run with a second output file               | npx vitest run --outputFile=reports/vitest/vitest.json --outputFile=reports/vitest/other.json | passing |
+      | a plain run with an output file split from its flag | npx vitest run --outputFile reports/vitest/vitest.json                                   | passing |
+      | a plain run with another format                     | npx vitest run --format=json                                                             | passing |
+      | a plain run with a json format into a path          | npx vitest run --format=json:/tmp/x.json                                                 | passing |
+      | a plain run with another reporter                   | npx vitest run --reporter=verbose                                                        | passing |
+
   @scenario:S7
   Scenario: A red report carrying failure messages leaves a line of counts and failure fingerprints, no failure text, and leaves decisions.jsonl untouched
     Given a plan whose step "1" is in progress for the role qa
