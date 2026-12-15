@@ -285,3 +285,10 @@ Feature: Capture: verified facts are kept in a sixth contract file
     When npm run bdd runs at the repository root on the tag "@feature:fact-capture and @scenario:S1"
     Then reports/cucumber/cucumber.json exists at the fixed path and holds the cucumber report capture reads
     And the reports folder stays git-ignored
+
+  @scenario:S21
+  Scenario: The plan-steps rule's example test command is one capture accepts
+    Given a plan whose step "1" is in progress for the role dev-a
+    When the main session runs the example test command from rules/plan-steps.md and it ends passing, 3 of 3 tests passed
+    Then verified-facts.jsonl holds one line on step "1", attachment role, role dev-a, roleFrom agent, with 3 passed of 3 and 0 failed suites
+    And the whole verified-facts.jsonl passes the contract check

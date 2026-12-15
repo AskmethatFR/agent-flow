@@ -886,3 +886,21 @@ Then('the reports folder stays git-ignored', (): void => {
   assert.equal(result.status, 0, 'a report path is not git-ignored')
   assert.deepEqual(result.stdout.trim().split('\n').sort(), ['reports/cucumber/cucumber.json', 'reports/vitest/vitest.json'])
 })
+
+// #262 S21 (AC6): the plan-steps rule's example test command must be one capture accepts, so the
+// rule text and the grammar cannot drift: the command is read from the rule at run time, in the
+// backticks that follow "as in", and the rule still mandates the role id prefix it names.
+const exampleCommandOfRule = (ruleText: string): string => {
+  assert.ok(ruleText.includes('`AGENT_FLOW_ROLE=<role-id> `'), 'the rule mandates the role id prefix')
+  const example = /as in `([^`]+)`/.exec(ruleText)
+  assert.ok(example, 'the rule gives an example command after "as in"')
+  return example[1] as string
+}
+
+When(
+  'the main session runs the example test command from rules\\/plan-steps.md and it ends {word}, {int} of {int} tests passed',
+  function (this: FactCaptureWorld, outcome: string, passed: number, total: number): void {
+    const ruleText = readFileSync(join(repo, 'rules', 'plan-steps.md'), 'utf8')
+    runVitest(this, undefined, exampleCommandOfRule(ruleText), outcome, passed, total)
+  },
+)
