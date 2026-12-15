@@ -1,8 +1,8 @@
-# context: Phase 5 exit, each drift type provoked on a real run and the false positives of normal runs counted, run by hand
+# context: Phase 5 exit — S1 and S2 run on the recorded fixtures of issue #77; the live re-run is S3, run by hand (@manual)
 # origin: epic #6
 @feature:drift-e2e
 Feature: Each drift type is detected on a provoked run and the normal runs are counted
-  QA re-runs issue #77 live from commit eda6f51 (docs/technical/capture/evidence/real-issue-run/claude-code/run-setup.txt) with Phase 5 capture on and a scope written by the pm role (#77 has "## Expected scope paths" and no "## Touches", so the run's copy of the issue is renamed first, or the writer refuses it, Q7; run-setup.txt:1 gives eda6f51 as the capture home, which must be the Phase 5 head instead); the recorded runs hold no verified-facts file, diff or scope record, so they cannot be re-scored. It provokes each drift type once and runs the normal scenarios, then counts every item the queue raised in the normal runs against the kill criterion of epic #6.
+  S1 and S2 run on the recorded fixtures of issue #77 (docs/technical/capture/evidence/real-issue-run/claude-code): S1 provokes each drift type on the recorded plan, and S2 counts the recorded normal run's items against the kill criterion of epic #6. The live re-run is S3 (@manual), run by hand from commit eda6f51 (docs/technical/capture/evidence/real-issue-run/claude-code/run-setup.txt) with Phase 5 capture on and a scope written by the pm role (#77 has "## Expected scope paths" and no "## Touches", so the run's copy of the issue is renamed first, or the writer refuses it, Q7; run-setup.txt:1 gives eda6f51 as the capture home, which must be the Phase 5 head instead).
 
   @scenario:S1
   Scenario: Each provoked type is detected

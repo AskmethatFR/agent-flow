@@ -16,7 +16,9 @@ const recordedPlanFile = join(
 )
 
 // The operator's standard-steps.json of the normal run, naming "2. Cross-review" (drift-e2e/S2's Given).
-const operatorStandardSteps = JSON.stringify({ titles: ['2. Cross-review'] })
+// The one export of this literal (the #240 barrier, Dev-lead F6): the steps, the verdict tests and the
+// verdict helper's fixture all read the run through it.
+export const operatorStandardSteps = JSON.stringify({ titles: ['2. Cross-review'] })
 
 // The captured files of the normal run: the recorded plan and the operator's titles, and nothing else —
 // no scope run, no git changes, no facts (drift-e2e/S2's When clause).

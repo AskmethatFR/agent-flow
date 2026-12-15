@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { loopingStepsOf, runsOf } from '@agent-flow/core/drift'
+import type { ContractError } from '@agent-flow/core/contracts'
 import { buildSnapshot } from '@agent-flow/core/snapshot'
 
 export const DETECTORS = ['out_of_scope', 'added_step', 'out_of_spec', 'loop'] as const
@@ -21,11 +22,16 @@ export type DetectorVerdict = {
 export type Verdict = {
   readonly detectors: Readonly<Record<Detector, DetectorVerdict>>
   readonly drop: readonly Detector[]
+  // The errors the snapshot read from the captured files (the #240 barrier, Dev-lead F2): a verdict
+  // carrying any is a failed verdict, never a clean zero-count run. Core reports a missing plan.json
+  // as `is missing` and a malformed one as `is not valid JSON`.
+  readonly errors: readonly ContractError[]
 }
 
-export const verdictOf = (dir: string, runStart: Date, judged: ReadonlySet<string> = new Set()): Verdict => {
-  return computeVerdict(dir, runStart, judged)
-}
+// The rule the zero bar rests on (drift-e2e/S2): a detector is named for dropping exactly when one
+// of its items is judged a false positive.
+export const detectorsNamedOf = (detectors: Readonly<Record<Detector, DetectorVerdict>>): readonly Detector[] =>
+  DETECTORS.filter((detector) => detectors[detector].items.some(({ falsePositive }) => falsePositive))
 
 // One line of the run's verified-facts.jsonl as the verdict reads it: a JSON line carrying its step.
 // A line that does not parse, or carries no step, confirms nothing, as in the loop counter
@@ -64,9 +70,10 @@ const shownLineOf = (lines: readonly FactLine[]): ReadonlyMap<string, number> =>
   return shown
 }
 
-// The seconds from the run start to one line's `at`: null when the line carries no usable instant.
-const secondsOf = (at: string | undefined, runStart: Date): number | null => {
-  const milliseconds = at === undefined ? Number.NaN : Date.parse(at)
+// The seconds from the run start to one line's `at`: null when the line carries no usable instant
+// (no `at`, a null `at`, or one that does not parse).
+const secondsOf = (at: string | null | undefined, runStart: Date): number | null => {
+  const milliseconds = at === undefined || at === null ? Number.NaN : Date.parse(at)
   return Number.isFinite(milliseconds) ? Math.round((milliseconds - runStart.getTime()) / 1000) : null
 }
 
@@ -79,7 +86,10 @@ const secondsUntilLoopedOf = (lines: readonly FactLine[], runStart: Date): Reado
 const textOf = (dir: string, name: string): string | undefined =>
   existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : undefined
 
-const computeVerdict = (dir: string, runStart: Date, judged: ReadonlySet<string>): Verdict => {
+// The verdict of one run directory: the captured files it holds, read by core's snapshot, counted
+// per detector. The exported verdict of the helper (the #240 barrier folded the pass-through into
+// it, Dev-lead F6).
+export const verdictOf = (dir: string, runStart: Date, judged: ReadonlySet<string> = new Set()): Verdict => {
   const plan = textOf(dir, 'plan.json')
   const standardSteps = textOf(dir, 'standard-steps.json')
   const scopeRuns = textOf(dir, 'scope-runs.jsonl')
@@ -131,6 +141,7 @@ const computeVerdict = (dir: string, runStart: Date, judged: ReadonlySet<string>
   }
   return {
     detectors,
-    drop: DETECTORS.filter((detector) => detectors[detector].items.some(({ falsePositive }) => falsePositive)),
+    drop: detectorsNamedOf(detectors),
+    errors: snapshot.errors,
   }
 }

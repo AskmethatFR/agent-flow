@@ -5,9 +5,9 @@ import { vi } from 'vitest'
 vi.mock('@cucumber/cucumber', () => ({ After: () => {}, Given: () => {}, Then: () => {}, When: () => {} }))
 
 import { describe, expect, it } from 'vitest'
-import { DETECTORS } from '../support/drift-e2e-verdict'
+import { DETECTORS, detectorsNamedOf } from '../support/drift-e2e-verdict'
 import type { Detector, Verdict, VerdictItem } from '../support/drift-e2e-verdict'
-import { detectorsNamedOf, flaggedItemsOf } from '../steps/drift-e2e.steps'
+import { flaggedItemsOf } from '../steps/drift-e2e.steps'
 
 // drift-e2e S2's countable half rests on one rule: a detector is named for dropping exactly when one
 // of its items is a false positive, and the bar is zero flagged items on normal runs. The scenario
@@ -27,7 +27,7 @@ const verdictWith = (perDetector: Partial<Record<Detector, readonly VerdictItem[
     const items = perDetector[detector] ?? []
     detectors[detector] = { count: items.length, items }
   }
-  return { detectors, drop: [] }
+  return { detectors, drop: [], errors: [] }
 }
 
 describe('flaggedItemsOf', () => {
@@ -51,10 +51,10 @@ describe('detectorsNamedOf', () => {
       out_of_scope: [item('b', false)],
       out_of_spec: [item('c', true)],
     })
-    expect(detectorsNamedOf(verdict)).toEqual(['added_step', 'out_of_spec'])
+    expect(detectorsNamedOf(verdict.detectors)).toEqual(['added_step', 'out_of_spec'])
   })
 
   it('names none when nothing is flagged', () => {
-    expect(detectorsNamedOf(verdictWith({ loop: [item('a', false)] }))).toEqual([])
+    expect(detectorsNamedOf(verdictWith({ loop: [item('a', false)] }).detectors)).toEqual([])
   })
 })

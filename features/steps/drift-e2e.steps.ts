@@ -9,6 +9,7 @@ import type { Snapshot } from '@agent-flow/core/snapshot'
 import {
   featureDiffOf,
   factLine,
+  operatorStandardSteps,
   planWithProposedStep,
   provokedRunSnapshot,
   recordedPlanText,
@@ -16,8 +17,8 @@ import {
   sandboxRepo,
   scopeRunsOf,
 } from '../support/drift-e2e-fixture.ts'
-import { DETECTORS, verdictOf } from '../support/drift-e2e-verdict.ts'
-import type { Detector, Verdict, VerdictItem } from '../support/drift-e2e-verdict.ts'
+import { DETECTORS, detectorsNamedOf, verdictOf } from '../support/drift-e2e-verdict.ts'
+import type { Verdict, VerdictItem } from '../support/drift-e2e-verdict.ts'
 
 // drift-e2e S1 and S2: the automatable halves of the feature. S1's detectable half provokes each drift
 // type on the recorded run with the fixtures of drift-e2e-fixture.ts, the same assertions as the S2-S5
@@ -26,6 +27,9 @@ import type { Detector, Verdict, VerdictItem } from '../support/drift-e2e-verdic
 type DriftE2EWorld = {
   // The clock after the recorded run ended (run-setup.txt:9), as drift-e2e.test.ts fixes it.
   now: Date
+  // The recorded run's launch (run-setup.txt:6): the verdict's run start, as the verdict tests fix
+  // theirs (drift-e2e-verdict.test.ts) — the run end only works as a run start by luck (Dev-lead F7).
+  runStart: Date
   // The run directory holding the recorded normal run's captured files, for the verdict helper.
   runDir: string
   // S1: one provoked snapshot per drift type, the four the When step provokes in turn.
@@ -39,14 +43,11 @@ type DriftE2EWorld = {
   verdict: Verdict
 }
 
-// The operator's standard-steps.json of the recorded normal run, naming "2. Cross-review", as
-// drift-e2e-fixture.ts captures it.
-const operatorStandardSteps = JSON.stringify({ titles: ['2. Cross-review'] })
-
 // The recorded normal run of issue #77 as the verdict helper reads it: its captured files and nothing
 // else, in a run directory of their own.
 const prepareRun = (world: DriftE2EWorld): void => {
   world.now = new Date('2026-11-07T14:36:09Z')
+  world.runStart = new Date('2026-11-07T14:00:15Z')
   world.runDir = realpathSync(mkdtempSync(join(tmpdir(), 'drift-e2e-run-')))
   writeFileSync(join(world.runDir, 'plan.json'), recordedPlanText())
   writeFileSync(join(world.runDir, 'standard-steps.json'), operatorStandardSteps)
@@ -56,9 +57,6 @@ const prepareRun = (world: DriftE2EWorld): void => {
 // when one of its items is a false positive.
 export const flaggedItemsOf = (verdict: Verdict): readonly VerdictItem[] =>
   DETECTORS.flatMap((detector) => verdict.detectors[detector].items.filter(({ falsePositive }) => falsePositive))
-
-export const detectorsNamedOf = (verdict: Verdict): readonly Detector[] =>
-  DETECTORS.filter((detector) => verdict.detectors[detector].items.some(({ falsePositive }) => falsePositive))
 
 Given("the recorded normal run of issue #77 with the operator's standard steps", function (this: DriftE2EWorld) {
   prepareRun(this)
@@ -160,13 +158,17 @@ Then(
 )
 
 When('QA counts the items the queue and the plan rail raised during the run', function (this: DriftE2EWorld) {
-  // S2's countable half: the verdict helper reads the run directory and counts every detector.
-  this.verdict = verdictOf(this.runDir, this.now)
+  // S2's countable half: the verdict helper reads the run directory and counts every detector, from
+  // the run's launch (run-setup.txt:6), not its end (Dev-lead F7).
+  this.verdict = verdictOf(this.runDir, this.runStart)
 })
 
 Then(
   'the evidence lists the items raised per detector, each classified as false positive or not',
   function (this: DriftE2EWorld) {
+    // A verdict carrying errors is a failed verdict, not a clean zero-count run (the #240 barrier,
+    // Dev-lead F2): the recorded normal run's captured files are complete, so no error may surface.
+    assert.equal(this.verdict.errors.length, 0)
     // Every detector lists its items, the count matching the list, each item carrying its
     // false-positive classification; the recorded normal run is the quiet baseline and raises none.
     for (const detector of DETECTORS) {
@@ -181,9 +183,10 @@ Then(
 Then(
   'a detector with any false positive is named for dropping, the bar being zero flagged items on normal runs',
   function (this: DriftE2EWorld) {
-    // A detector is named for dropping exactly when one of its items is a false positive; the normal
-    // run flags nothing, so no detector is named and the zero bar holds.
-    assert.deepEqual(this.verdict.drop, detectorsNamedOf(this.verdict))
+    // A detector is named for dropping exactly when one of its items is a false positive — the rule
+    // the verdict helper itself computes `drop` with (Dev-lead F7); the normal run flags nothing, so
+    // no detector is named and the zero bar holds.
+    assert.deepEqual(this.verdict.drop, detectorsNamedOf(this.verdict.detectors))
     assert.deepEqual(flaggedItemsOf(this.verdict), [])
   },
 )

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { digestOf } from '@agent-flow/core/drift'
 import { buildSnapshot } from '@agent-flow/core/snapshot'
 import { normalRunSnapshot } from './drift-e2e-fixture'
-import { planWithProposedStep } from './drift-e2e-fixture'
+import { operatorStandardSteps, planWithProposedStep } from './drift-e2e-fixture'
 // S2 (drift-e2e): the helpers the out-of-scope slice adds — the recorded scope run, the sandbox repo and the
 // provoked snapshot.
 import { provokedRunSnapshot, recordedTouches, sandboxRepo, scopeRunsOf } from './drift-e2e-fixture'
@@ -63,9 +63,10 @@ describe('the drift-e2e harness on an edit outside the scope', () => {
 describe('the drift-e2e harness on a step created after the plan started', () => {
   it('step_created_after_the_start_is_named_one_item', () => {
     const plan = JSON.parse(planWithProposedStep()) as { steps: readonly { id: string; title: string }[] }
-    const [proposed] = plan.steps.slice(-1)
+    const proposed = plan.steps.at(-1)
+    if (proposed === undefined) throw new Error('the proposed step is missing from the plan')
     const snapshot = buildSnapshot(
-      { plan: planWithProposedStep(), standardSteps: JSON.stringify({ titles: ['2. Cross-review'] }) },
+      { plan: planWithProposedStep(), standardSteps: operatorStandardSteps },
       now,
     )
     expect(snapshot.steps).toHaveLength(7)
@@ -93,7 +94,7 @@ describe('the drift-e2e harness on a changed Then in the recorded scenario-drift
     )
     try {
       const snapshot = buildSnapshot(
-        { plan: recordedPlanText(), standardSteps: JSON.stringify({ titles: ['2. Cross-review'] }), featureDiff: sandbox.featureDiff },
+        { plan: recordedPlanText(), standardSteps: operatorStandardSteps, featureDiff: sandbox.featureDiff },
         now,
       )
       expect(snapshot.queue).toHaveLength(1)
@@ -118,7 +119,7 @@ describe('the drift-e2e harness on a scenario appended to the recorded scenario-
     )
     try {
       const snapshot = buildSnapshot(
-        { plan: recordedPlanText(), standardSteps: JSON.stringify({ titles: ['2. Cross-review'] }), featureDiff: sandbox.featureDiff },
+        { plan: recordedPlanText(), standardSteps: operatorStandardSteps, featureDiff: sandbox.featureDiff },
         now,
       )
       expect(snapshot.queue).toEqual([])
@@ -139,7 +140,7 @@ describe('the drift-e2e harness on identical failures of the dev-a step', () => 
     buildSnapshot(
       {
         plan: recordedPlanText(),
-        standardSteps: JSON.stringify({ titles: ['2. Cross-review'] }),
+        standardSteps: operatorStandardSteps,
         verifiedFacts: {
           entries: Array.from({ length: runs }, () => ({ step: '2', text: factLine('2', failing) })),
           unattached: [],
