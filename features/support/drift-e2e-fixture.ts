@@ -144,3 +144,23 @@ export const featureDiffOf = (change: (recorded: string) => string): FeatureSand
   )
   return { dir, base, featureDiff }
 }
+
+// S5 (drift-e2e): one verified-fact:2 line as the capture writes it — a vitest line of 2 of 3 passed on
+// `step`, optionally carrying its failures (each a test id and the fingerprint of its message). The loop
+// counter reads the verified-facts entries these lines make (core/src/snapshot/snapshot.ts:618-623).
+export const factLine = (
+  step: string,
+  failures?: readonly { readonly test: string; readonly fingerprint: string }[],
+): string =>
+  JSON.stringify({
+    at: '2026-11-07T14:30:00.000Z',
+    tool: 'vitest',
+    step,
+    attachment: 'only-step',
+    role: null,
+    roleFrom: null,
+    passed: 2,
+    total: 3,
+    failedSuites: 1,
+    ...(failures === undefined ? {} : { failures }),
+  })

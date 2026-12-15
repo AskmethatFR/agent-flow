@@ -9,6 +9,8 @@ import { planWithProposedStep } from './drift-e2e-fixture'
 import { provokedRunSnapshot, recordedTouches, sandboxRepo, scopeRunsOf } from './drift-e2e-fixture'
 // S4 (drift-e2e): the helpers the out_of_spec slice adds — the recorded plan text and the feature sandbox.
 import { featureDiffOf, recordedPlanText } from './drift-e2e-fixture'
+// S5 (drift-e2e): the helper the looping slice adds — one verified-fact:2 line carrying the step's failures.
+import { factLine } from './drift-e2e-fixture'
 
 // drift-e2e/S2 (features/phase-5/drift-e2e.feature): the normal run's quiet baseline — the recorded
 // plan of issue #77 is read as a fixture and listed with zero items and no looping mark, the state
@@ -122,5 +124,39 @@ describe('the drift-e2e harness on a scenario appended to the recorded scenario-
     } finally {
       rmSync(sandbox.dir, { recursive: true, force: true })
     }
+  })
+})
+
+// S5 (drift-e2e): the loop counter reads the verified-facts entries only (snapshot.ts:618-623): three
+// captured runs of the dev-a step with the same failing test and fingerprint mark the step Looping, two
+// leave the key absent. The dev-a step of the recorded plan is "2" (Implementation).
+describe('the drift-e2e harness on identical failures of the dev-a step', () => {
+  const failing = [{ test: 'core/src/drift/loop.test.ts > counts three', fingerprint: digestOf('boom') }]
+
+  const failingRunSnapshot = (runs: number) =>
+    buildSnapshot(
+      {
+        plan: recordedPlanText(),
+        standardSteps: JSON.stringify({ titles: ['2. Cross-review'] }),
+        verifiedFacts: {
+          entries: Array.from({ length: runs }, () => ({ step: '2', text: factLine('2', failing) })),
+          unattached: [],
+          errors: [],
+        },
+      },
+      now,
+    )
+
+  it('three_identical_failures_mark_the_step_looping', () => {
+    const snapshot = failingRunSnapshot(3)
+    expect(snapshot.steps.find(({ id }) => id === '2')?.looping).toBe(true)
+    expect(snapshot.steps.filter(({ id }) => id !== '2').every((step) => !('looping' in step))).toBe(true)
+    expect(snapshot.errors).toEqual([])
+  })
+
+  it('two_identical_failures_leave_no_looping_mark', () => {
+    const snapshot = failingRunSnapshot(2)
+    expect(snapshot.steps.every((step) => !('looping' in step))).toBe(true)
+    expect(snapshot.errors).toEqual([])
   })
 })
