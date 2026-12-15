@@ -27,3 +27,4 @@ Feature: Each drift type is detected on a provoked run and the normal runs are c
     And AGENT_FLOW_HOME is the Phase 5 head, not "eda6f51" which is only the run's starting commit
     And the scope is written by the pm role
     And the proposed-step scenario built from the recorded rerun plan.json passes
+    Then the live run's verdict.json shows each provoked drift type detected and zero flagged items on its normal run

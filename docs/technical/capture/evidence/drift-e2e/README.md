@@ -35,3 +35,6 @@ a blocking request) — is pinned by the baseline, which returns `{ ok: false, m
 `missing_node_modules_in_the_target_fails_the_baseline` (`features/support/drift-e2e.test.ts`) runs
 `baselineOf` against a target without `node_modules` and fails when the baseline does not report the
 missing directory.
+
+Pass condition (`features/phase-5/drift-e2e.feature:30`): the live run's `verdict.json` shows each
+provoked drift type detected and zero flagged items on its normal run.
