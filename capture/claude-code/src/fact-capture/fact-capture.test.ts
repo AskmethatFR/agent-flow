@@ -141,7 +141,7 @@ describe('captureFact', () => {
   it.each([
     ['a whole-repo Stryker run', 'npx stryker run'],
     ['the mutation npm script', 'npm run mutation -- --mutate core/src/a.ts'],
-    ['a cucumber-js run with no JSON format', 'npx cucumber-js features'],
+    ['a cucumber-js run with a profile', 'npx cucumber-js --profile ci features'],
   ])('writes nothing for %s', (_label, command) => {
     expect(captureFact(passing({ tool_input: { command } }), worktree, now)).toBeUndefined()
     expect(existsSync(factsPath)).toBe(false)
@@ -450,6 +450,7 @@ describe('captureFact with the run registry', () => {
   const bddScript = 'npm run bdd -- --format json:reports/cucumber/cucumber.json'
 
   it.each([
+    ['vitest', 'npm test'],
     ['stryker', mutationScript],
     ['stryker', 'npm run mutation'],
     ['stryker', 'npx stryker run'],
@@ -460,7 +461,31 @@ describe('captureFact with the run registry', () => {
     expect(readFileSync(registry(), 'utf8')).toBe(`${startLine('toolu_01', now, tool)}\n`)
   })
 
+  // #262 S5: the root npm test script is a vitest run form: it marks start and end in the registry
+  // but leaves no fact, the command grammar still refusing it (toolOf undefined).
+  it('marks the end of an npm test run and writes no fact, whatever the fresh report at the fixed path', () => {
+    captureFact(starting('toolu_01', { tool_input: { command: 'npm test' } }), worktree, at(-60_000))
+    expect(captureFact(ending('toolu_01', { tool_input: { command: 'npm test' } }), worktree, now)).toBeUndefined()
+    expect(readFileSync(registry(), 'utf8')).toBe(`${startLine('toolu_01', at(-60_000))}\n${endLine('toolu_01', now)}\n`)
+    expect(existsSync(factsPath)).toBe(false)
+  })
+
+  // SEC-F1 on #262: the end mark is recorded for every registered run before the grammar check
+  // (fact-capture.ts:119-125), so a refused command never leaves a start without its end: a vitest
+  // command outside the grammar, and the npm test run with the fixed report path that F1 names,
+  // both mark their start and their end and leave no fact.
   it.each([
+    ['a refused vitest command', 'npx vitest --watch'],
+    ['a refused npm test run with the fixed report path', 'npm test --reporter=json --outputFile=reports/vitest/vitest.json'],
+  ])('marks the start and the end of %s and writes no fact', (_label, command) => {
+    captureFact(starting('toolu_01', { tool_input: { command } }), worktree, at(-60_000))
+    expect(captureFact(ending('toolu_01', { tool_input: { command } }), worktree, now)).toBeUndefined()
+    expect(readFileSync(registry(), 'utf8')).toBe(`${startLine('toolu_01', at(-60_000))}\n${endLine('toolu_01', now)}\n`)
+    expect(existsSync(factsPath)).toBe(false)
+  })
+
+  it.each([
+    ['vitest', literal, 'npm test'],
     ['stryker', strykerCommand, mutationScript],
     ['cucumber-js', cucumberCommand, bddScript],
   ])('writes no %s line while the npm script of that tool is in flight', (tool, command, other) => {
@@ -476,7 +501,7 @@ describe('captureFact with the run registry', () => {
   })
 
   it.each<[string, string]>([
-    ['a command that does not mention vitest', starting('toolu_01', { tool_input: { command: 'npm test' } })],
+    ['a command that does not mention vitest', starting('toolu_01', { tool_input: { command: 'npm run lint' } })],
     ['no command', starting('toolu_01', { tool_input: {} })],
     ['another tool', starting('toolu_01', { tool_name: 'Agent' })],
     ['no tool_use_id', starting('toolu_01', { tool_use_id: undefined })],
@@ -488,14 +513,23 @@ describe('captureFact with the run registry', () => {
     ['a listing of the mutation report folder', starting('toolu_01', { tool_input: { command: 'ls reports/mutation' } })],
     ['a grep for mutation', starting('toolu_01', { tool_input: { command: 'grep -rn mutation docs' } })],
     ['another npm script', starting('toolu_01', { tool_input: { command: 'npm run typecheck' } })],
+    // SEC-F1 on #262: `npm test` is the bare script only — a command that merely holds its text is
+    // another command, and marks nothing.
+    ['an echo of npm test', starting('toolu_01', { tool_input: { command: 'echo npm test' } })],
+    ['a grep for npm test', starting('toolu_01', { tool_input: { command: 'grep -rn "npm test" docs' } })],
+    ['npm test with a reporter flag', starting('toolu_01', { tool_input: { command: 'npm test --reporter=json' } })],
+    ['npm test with arguments', starting('toolu_01', { tool_input: { command: 'npm test -- --watch' } })],
   ])('marks nothing and creates nothing under the home for %s', (_label, input) => {
     expect(captureFact(input, worktree, now)).toBeUndefined()
     expect(existsSync(join(home, '.local'))).toBe(false)
   })
 
   it.each<[string, string]>([
-    ['the end of a command that mentions no tool', ending('toolu_01', { tool_input: { command: 'npm test' } })],
+    ['the end of a command that mentions no tool', ending('toolu_01', { tool_input: { command: 'npm run lint' } })],
     ['an end with no tool_use_id', ending('toolu_01', { tool_use_id: undefined })],
+    // SEC-F1 on #262: only the bare `npm test` is the vitest run form.
+    ['an echo of npm test', ending('toolu_01', { tool_input: { command: 'echo npm test' } })],
+    ['npm test with arguments', ending('toolu_01', { tool_input: { command: 'npm test -- --watch' } })],
   ])('marks no end and creates nothing under the home for %s', (_label, input) => {
     captureFact(input, worktree, now)
     expect(existsSync(join(home, '.local'))).toBe(false)
@@ -513,6 +547,10 @@ describe('captureFact with the run registry', () => {
     ['an interrupted run', ending('toolu_01', {}, { interrupted: true })],
     ['an interrupted failing run', ending('toolu_01', { hook_event_name: 'PostToolUseFailure', tool_response: undefined, is_interrupt: true })],
     ['a run of a command outside the vitest grammar', ending('toolu_01', { tool_input: { command: 'vitest --watch' } })],
+    [
+      'a failing npm test run',
+      ending('toolu_01', { tool_input: { command: 'npm test' }, hook_event_name: 'PostToolUseFailure', tool_response: undefined, is_interrupt: false }),
+    ],
   ])('marks the end of %s', (_label, input) => {
     captureFact(starting('toolu_01'), worktree, at(-60_000))
     captureFact(input, worktree, now)

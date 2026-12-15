@@ -68,13 +68,21 @@ const leadingRole = (command: unknown): { statedRole: string | undefined; rest: 
 type Tool = ObservedRun['tool']
 
 // The run forms that mark a start of each tool (SEC-F1, USER-R3 on #131): the tool's name, and the npm
-// script that runs it (`npm run bdd`, `npm run mutation`), which writes the same fixed report path
-// without naming the tool. A command that only names a tool's files (`ls reports/cucumber`) is no run.
-const registeredTools: readonly (readonly [Tool, readonly string[]])[] = [
-  ['vitest', ['vitest']],
+// script that runs it (`npm test`, `npm run bdd`, `npm run mutation`), which writes the same fixed
+// report path without naming the tool. A command that only names a tool's files (`ls reports/cucumber`) is no run.
+// A form is a word held in the command's text, except one written `{ exact: … }`, which the command
+// must be whole (SEC-F1 on #262): `npm test` is the bare script only — a command that merely holds its
+// text (`echo npm test`, `npm test -- --watch`) is another command, not the npm script.
+type RunForm = string | { readonly exact: string }
+
+const registeredTools: readonly (readonly [Tool, readonly RunForm[]])[] = [
+  ['vitest', ['vitest', { exact: 'npm test' }]],
   ['cucumber-js', ['cucumber-js', 'npm run bdd']],
   ['stryker', ['stryker', 'npm run mutation']],
 ]
+
+const holdsRunForm = (command: string, forms: readonly RunForm[]): boolean =>
+  forms.some((form) => (typeof form === 'string' ? command.includes(form) : command === form.exact))
 
 // One start per tool the command mentions (QA-F3 on #131): a command that runs two tools blocks the
 // runs of both. The first refusal stops the marking.
@@ -111,7 +119,7 @@ export function captureFact(
   // an interrupted one included, but a run moved to the background has not ended.
   const mentioned =
     typeof command === 'string'
-      ? registeredTools.filter(([, words]) => words.some((word) => command.includes(word))).map(([tool]) => tool)
+      ? registeredTools.filter(([, forms]) => holdsRunForm(command, forms)).map(([tool]) => tool)
       : []
   const registered = typeof run === 'string' && mentioned.length > 0 ? run : undefined
   const event = field(payload, 'hook_event_name')

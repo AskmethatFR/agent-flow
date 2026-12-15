@@ -14,6 +14,7 @@ const panelProject = {
 
 export default defineConfig({
   test: {
+    reporters: ['default', ['json', { outputFile: 'reports/vitest/vitest.json' }]],
     projects: [
       project('features', 'features', ['support/**/*.test.ts']),
       project('core', 'core', ['src/**/*.test.ts', 'test/**/*.test.ts']),
