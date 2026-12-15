@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import { dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { MAX_TEXT_LENGTH } from '@agent-flow/core/contracts'
 import { buildSnapshot } from '@agent-flow/core/snapshot'
 import type { Snapshot, SnapshotFiles } from '@agent-flow/core/snapshot'
 
@@ -95,4 +96,51 @@ export const planWithProposedStep = (): string => {
       { id: '7', title: 'Refactor the logger', role: 'dev-a', status: 'todo', origin: 'proposed', startedAt: null, endedAt: null },
     ],
   })
+}
+
+// S4 (drift-e2e): the recorded plan of issue #77 as text — the quiet baseline the out_of_spec run keeps while
+// the .feature diff is the only provoked file.
+export const recordedPlanText = (): string => readFileSync(recordedPlanFile, 'utf8')
+
+export type FeatureSandbox = {
+  readonly dir: string
+  // The recorded base commit: the single commit the sandbox holds, carrying the recorded feature file.
+  readonly base: string
+  // The -z-free .feature diff git produces from the sandbox's worktree against that base.
+  readonly featureDiff: string
+}
+
+// S4 (drift-e2e): a real git working tree — the recorded features/phase-5/scenario-drift.feature committed at
+// the base, then one uncommitted change of it — and the .feature diff git reads from that tree.
+export const featureDiffOf = (change: (recorded: string) => string): FeatureSandbox => {
+  const featurePath = 'features/phase-5/scenario-drift.feature'
+  const recorded = readFileSync(join(repoRoot, featurePath), 'utf8')
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'drift-e2e-sandbox-')))
+  mkdirSync(join(dir, dirname(featurePath)), { recursive: true })
+  writeFileSync(join(dir, featurePath), recorded)
+  gitIn(dir, 'init', '-q', '-b', 'work')
+  gitIn(dir, 'add', '-A')
+  gitIn(dir, 'commit', '-q', '-m', 'recorded base')
+  const base = gitIn(dir, 'rev-parse', 'HEAD')
+  writeFileSync(join(dir, featurePath), change(recorded))
+  // The daemon's feature diff runs from the merge-base of HEAD and the recorded target with the whole file as
+  // context (--unified=MAX_TEXT_LENGTH, daemon/src/snapshot/git-changes.ts); the sandbox holds no remote, so
+  // the recorded base is the merge-base and the diff runs from it, with the same fixed flags.
+  const featureDiff = gitIn(
+    dir,
+    'diff',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--text',
+    '--no-renames',
+    '--ignore-submodules=dirty',
+    '--no-color',
+    '--src-prefix=a/',
+    '--dst-prefix=b/',
+    `--unified=${MAX_TEXT_LENGTH}`,
+    base,
+    '--',
+    '*.feature',
+  )
+  return { dir, base, featureDiff }
 }

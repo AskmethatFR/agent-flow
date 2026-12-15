@@ -7,6 +7,8 @@ import { planWithProposedStep } from './drift-e2e-fixture'
 // S2 (drift-e2e): the helpers the out-of-scope slice adds — the recorded scope run, the sandbox repo and the
 // provoked snapshot.
 import { provokedRunSnapshot, recordedTouches, sandboxRepo, scopeRunsOf } from './drift-e2e-fixture'
+// S4 (drift-e2e): the helpers the out_of_spec slice adds — the recorded plan text and the feature sandbox.
+import { featureDiffOf, recordedPlanText } from './drift-e2e-fixture'
 
 // drift-e2e/S2 (features/phase-5/drift-e2e.feature): the normal run's quiet baseline — the recorded
 // plan of issue #77 is read as a fixture and listed with zero items and no looping mark, the state
@@ -72,5 +74,53 @@ describe('the drift-e2e harness on a step created after the plan started', () =>
     const plannedIds = plan.steps.slice(0, -1).map(({ id }) => id)
     expect(snapshot.queue.filter(({ step }) => step !== null && plannedIds.includes(step))).toEqual([])
     expect(snapshot.errors).toEqual([])
+  })
+})
+
+// S4 (drift-e2e): the recorded features/phase-5/scenario-drift.feature sits at the base of a real git tree; one
+// Then line of its scenario S1 changes in the worktree, and the snapshot reads the .feature diff git gives.
+describe('the drift-e2e harness on a changed Then in the recorded scenario-drift feature', () => {
+  it('changed_then_in_an_existing_scenario_is_out_of_spec', () => {
+    const sandbox = featureDiffOf((recorded) =>
+      recorded.replace(
+        '    Then the To decide queue lists one out_of_spec item for "features/phase-9/sample.feature" scenario "S4"',
+        '    Then the To decide queue lists two out_of_spec items for that scenario',
+      ),
+    )
+    try {
+      const snapshot = buildSnapshot(
+        { plan: recordedPlanText(), standardSteps: JSON.stringify({ titles: ['2. Cross-review'] }), featureDiff: sandbox.featureDiff },
+        now,
+      )
+      expect(snapshot.queue).toHaveLength(1)
+      expect(snapshot.queue[0]?.id).toBe(`drift:out_of_spec:${digestOf('features/phase-5/scenario-drift.feature\0S1')}`)
+      expect(snapshot.queue[0]?.type).toBe('out_of_spec')
+      expect(snapshot.queue[0]?.step).toBeNull()
+      expect(snapshot.queue[0]?.origin).toBe('detected')
+      expect(snapshot.queue[0]?.text).toBe('features/phase-5/scenario-drift.feature, scenario S1: a step changed')
+      expect(snapshot.errors).toEqual([])
+    } finally {
+      rmSync(sandbox.dir, { recursive: true, force: true })
+    }
+  })
+})
+
+// S4 (drift-e2e): a scenario appended to the same file after the last one is no drift: only base-side
+// scenarios are read, and the appended scenario keeps the body of the one before it.
+describe('the drift-e2e harness on a scenario appended to the recorded scenario-drift feature', () => {
+  it('appended_scenario_is_no_out_of_spec_item', () => {
+    const sandbox = featureDiffOf((recorded) =>
+      `${recorded}\n  @scenario:S11\n  Scenario: A new scenario is no drift\n    Given a recorded base\n    When the panel polls the snapshot\n    Then the To decide queue lists no out_of_spec item\n`,
+    )
+    try {
+      const snapshot = buildSnapshot(
+        { plan: recordedPlanText(), standardSteps: JSON.stringify({ titles: ['2. Cross-review'] }), featureDiff: sandbox.featureDiff },
+        now,
+      )
+      expect(snapshot.queue).toEqual([])
+      expect(snapshot.errors).toEqual([])
+    } finally {
+      rmSync(sandbox.dir, { recursive: true, force: true })
+    }
   })
 })
