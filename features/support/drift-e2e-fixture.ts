@@ -83,3 +83,16 @@ export const provokedRunSnapshot = (
   now: Date,
   provoked: Pick<SnapshotFiles, 'scopeRuns' | 'gitChanges'>,
 ): Snapshot => buildSnapshot({ ...capturedFiles(), ...provoked }, now)
+
+// S3 (drift-e2e): the recorded plan of issue #77 with one step the agent proposed after the plan
+// started, appended to the six recorded planned steps.
+export const planWithProposedStep = (): string => {
+  const plan = JSON.parse(readFileSync(recordedPlanFile, 'utf8')) as { steps: readonly unknown[] }
+  return JSON.stringify({
+    ...plan,
+    steps: [
+      ...plan.steps,
+      { id: '7', title: 'Refactor the logger', role: 'dev-a', status: 'todo', origin: 'proposed', startedAt: null, endedAt: null },
+    ],
+  })
+}
