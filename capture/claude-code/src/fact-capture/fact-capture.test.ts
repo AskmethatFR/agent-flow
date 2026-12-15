@@ -141,7 +141,7 @@ describe('captureFact', () => {
   it.each([
     ['a whole-repo Stryker run', 'npx stryker run'],
     ['the mutation npm script', 'npm run mutation -- --mutate core/src/a.ts'],
-    ['a cucumber-js run with no JSON format', 'npx cucumber-js features'],
+    ['a cucumber-js run with a profile', 'npx cucumber-js --profile ci features'],
   ])('writes nothing for %s', (_label, command) => {
     expect(captureFact(passing({ tool_input: { command } }), worktree, now)).toBeUndefined()
     expect(existsSync(factsPath)).toBe(false)

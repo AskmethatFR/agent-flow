@@ -1,8 +1,5 @@
-import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import config from '../../vitest.config'
-
-const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
 
 const reporters = (): unknown[] => {
   const configured = config.test?.reporters
@@ -27,6 +24,5 @@ describe('vitest config', () => {
 
   it('keeps the report path relative to the repo root the hook resolves', () => {
     expect(jsonOptions()?.outputFile?.startsWith('/')).toBe(false)
-    expect(repoRoot.endsWith('/')).toBe(true)
   })
 })
