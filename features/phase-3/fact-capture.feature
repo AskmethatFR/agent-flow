@@ -276,3 +276,11 @@ Feature: Capture: verified facts are kept in a sixth contract file
     Given a plan whose step "1" is in progress for the role qa
     When two vitest runs of the worktree go through the hook in the order "start 1, end 1, start 2, end 2"
     Then the host record holds the same two lines as verified-facts.jsonl, in the same order
+
+  @scenario:S20
+  Scenario: The npm scripts write the reports at the fixed paths, with no flag from the agent
+    Given npm test has run at the repository root
+    Then reports/vitest/vitest.json exists at the fixed path and holds the vitest report capture reads
+    When npm run bdd runs at the repository root on the tag "@feature:fact-capture and @scenario:S1"
+    Then reports/cucumber/cucumber.json exists at the fixed path and holds the cucumber report capture reads
+    And the reports folder stays git-ignored

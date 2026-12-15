@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -17,6 +18,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Given, Then, When } from '@cucumber/cucumber'
 import { MAX_TEXT_LENGTH, checkContractFile } from '@agent-flow/core/contracts'
+import { readTestReport } from '@agent-flow/core/snapshot'
 
 // The When step and the cleanup are those of contract-check.steps.ts: the two files share the
 // World fields root, worktree, status, stdout and stderr.
@@ -766,4 +768,121 @@ Then('the host record holds that line', function (this: FactCaptureWorld): void 
   const facts = readFileSync(factsPathOf(this), 'utf8')
   assert.equal(facts.split('\n').length, 2, 'one line ending with a newline')
   assert.equal(readFileSync(recordPathOf(this), 'utf8'), facts)
+})
+
+// #262 S20: the npm scripts write the reports at the fixed paths the capture hook reads, so the
+// agent runs them plain, with no flag. The scripts run at the repository root: the tool
+// configuration they run (vitest.config.ts, cucumber.js) lives there and reports/ is git-ignored.
+// The inner bdd run takes a tag expression that keeps the run inside this feature and on S1, so
+// the scenario does not re-enter itself: `npm run bdd` runs the whole suite. The report of each
+// run is removed first, so its creation is proven, and read right away: the outer cucumber run
+// writes its own report only at its end.
+const vitestReportPath = join(repo, 'reports', 'vitest', 'vitest.json')
+const cucumberReportPath = join(repo, 'reports', 'cucumber', 'cucumber.json')
+
+const runNpmScript = (args: readonly string[], reportPath: string): void => {
+  rmSync(reportPath, { force: true })
+  const result = spawnSync('npm', args, { cwd: repo, encoding: 'utf8', timeout: 300_000 })
+  assert.equal(result.status, 0, result.stderr)
+}
+
+Given('npm test has run at the repository root', (): void => {
+  runNpmScript(['test'], vitestReportPath)
+})
+
+When('npm run bdd runs at the repository root on the tag {string}', (tag: string): void => {
+  runNpmScript(['run', 'bdd', '--', '--tags', tag], cucumberReportPath)
+})
+
+// The counts the scenario asserts over each report at the fixed path: a helper refuses with null
+// whatever report the tool configuration did not write. features/support/fact-capture-steps.test.ts
+// pins the rule over reports the scenario never sees.
+const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0
+
+const parsedOf = (text: string): unknown => {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+const vitestReportOf = (text: string): Record<string, unknown> | null => {
+  const document = parsedOf(text)
+  if (typeof document !== 'object' || document === null || Array.isArray(document)) return null
+  return document as Record<string, unknown>
+}
+
+export const vitestCountsOf = (text: string): { readonly passed: number; readonly total: number } | null => {
+  const record = vitestReportOf(text)
+  if (record === null) return null
+  const counts = [record.numTotalTests, record.numPassedTests, record.numFailedTests, record.numFailedTestSuites]
+  if (!counts.every(isCount)) return null
+  const [total, passed, failedTests, failedSuites] = counts as [number, number, number, number]
+  // The fields core's reader reads (core/src/snapshot/test-report.ts vitestReportOf), over a run
+  // that passed: a fact is only ever left by a passing run at these counts.
+  const refusals = [failedTests !== 0, failedSuites !== 0, record.success !== true, total === 0, passed !== total]
+  if (refusals.includes(true)) return null
+  return { passed, total }
+}
+
+const elementsOfFeature = (feature: unknown): readonly unknown[] | null => {
+  if (typeof feature !== 'object' || feature === null || !Array.isArray((feature as { elements?: unknown }).elements)) return null
+  return (feature as { elements: readonly unknown[] }).elements
+}
+
+const didFailOfScenario = (element: unknown): boolean | null => {
+  if (typeof element !== 'object' || element === null || !Array.isArray((element as { steps?: unknown }).steps)) return null
+  // A scenario passes when each of its steps passed, as the capture reader counts it.
+  const steps = (element as { steps: readonly unknown[] }).steps
+  return steps.some((step) => (step as { result?: { status?: unknown } })?.result?.status !== 'passed')
+}
+
+export const cucumberScenarioCountsOf = (text: string): { readonly scenarios: number; readonly failed: number } | null => {
+  const document = parsedOf(text)
+  if (!Array.isArray(document)) return null
+  const scenarios: unknown[] = []
+  for (const feature of document) {
+    const elements = elementsOfFeature(feature)
+    if (elements === null) return null
+    scenarios.push(...elements)
+  }
+  const didFail = scenarios.map(didFailOfScenario)
+  if (didFail.includes(null)) return null
+  return { scenarios: scenarios.length, failed: didFail.filter((failed) => failed === true).length }
+}
+
+// Capture reads each report at its fixed path through core's own reader (fact-append.ts parses
+// with readTestReport). The cucumber report of the tagged run is small and asserted through that
+// reader. The full-suite vitest report is over the reader's size bound (MAX_TEXT_LENGTH), so it is
+// asserted on the fields the reader reads, and its capture outcome is pinned by #262 S5, not here.
+Then('reports\\/vitest\\/vitest.json exists at the fixed path and holds the vitest report capture reads', (): void => {
+  assert.equal(existsSync(vitestReportPath), true, 'the npm script did not write the report')
+  const counts = vitestCountsOf(readFileSync(vitestReportPath, 'utf8'))
+  assert.ok(counts, 'the report at the fixed path is not the vitest report capture reads')
+  assert.ok(counts.total > 0, 'the suite ran no test')
+})
+
+Then('reports\\/cucumber\\/cucumber.json exists at the fixed path and holds the cucumber report capture reads', (): void => {
+  assert.equal(existsSync(cucumberReportPath), true, 'the npm script did not write the report')
+  const text = readFileSync(cucumberReportPath, 'utf8')
+  const counts = cucumberScenarioCountsOf(text)
+  assert.ok(counts, 'the report at the fixed path is not the cucumber report capture reads')
+  assert.ok(counts.scenarios > 0, 'the tagged run ran no scenario')
+  assert.equal(counts.failed, 0)
+  const parsed = readTestReport(text)
+  if (!parsed.accepted) assert.fail(parsed.message)
+  assert.equal(parsed.report.source, 'cucumber-js')
+  assert.equal(parsed.report.total, counts.scenarios)
+  assert.equal(parsed.report.passed, counts.scenarios)
+  assert.equal(parsed.report.failedSuites, 0)
+})
+
+Then('the reports folder stays git-ignored', (): void => {
+  const result = spawnSync('git', ['check-ignore', 'reports/vitest/vitest.json', 'reports/cucumber/cucumber.json'], {
+    cwd: repo,
+    encoding: 'utf8',
+  })
+  assert.equal(result.status, 0, 'a report path is not git-ignored')
+  assert.deepEqual(result.stdout.trim().split('\n').sort(), ['reports/cucumber/cucumber.json', 'reports/vitest/vitest.json'])
 })
