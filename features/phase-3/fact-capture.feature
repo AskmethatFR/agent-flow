@@ -17,6 +17,12 @@ Feature: Capture: verified facts are kept in a sixth contract file
       | qa              | npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json | failing | 2 of 3 tests passed | vitest | 2 passed of 3 and 1 failed suites |
       | agentic-team:qa | npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json | passing | 3 of 3 tests passed | vitest | 3 passed of 3 and 0 failed suites |
 
+    Examples: vitest, the plain form the tool configuration captures
+      | agentType       | command                                          | outcome | run                 | tool   | fact                              |
+      | qa              | npx vitest run capture/shared/src/fact-append    | passing | 3 of 3 tests passed | vitest | 3 passed of 3 and 0 failed suites |
+      | qa              | npx vitest run --project=core                    | failing | 2 of 3 tests passed | vitest | 2 passed of 3 and 1 failed suites |
+      | agentic-team:qa | AGENT_FLOW_ROLE=qa npx vitest run core/src/drift | passing | 3 of 3 tests passed | vitest | 3 passed of 3 and 0 failed suites |
+
     Examples: cucumber-js
       | agentType       | command                                                                                   | outcome | run                     | tool        | fact                              |
       | qa              | npx cucumber-js --format json:reports/cucumber/cucumber.json                              | passing | 3 of 3 scenarios passed | cucumber-js | 3 passed of 3 and 0 failed suites |

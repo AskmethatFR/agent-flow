@@ -13,6 +13,22 @@ describe('isVitestCommand', () => {
     expect(isVitestCommand(command)).toBe(true)
   })
 
+  // The tool configuration writes the report at the fixed path, so the plain form is the one an
+  // agent types (#262, S1). Both flags stay accepted: a command that names them names the same
+  // file, and `reporter` and `outputFile` are refused unless together and once each.
+  it.each([
+    ['the plain form', 'vitest run'],
+    ['the plain form through npx', 'npx vitest run'],
+    ['a plain filter', 'npx vitest run capture/shared/src/fact-append'],
+    ['a plain project', 'npx vitest run --project=core'],
+    ['a plain project and a filter', 'npx vitest run --project=core core/src/drift'],
+    ['a plain filter the tool matches no file for', 'npx vitest run nosuchthing'],
+    ['a plain run with the reporter alone', `npx vitest run ${reporter}`],
+    ['a plain run with the output file alone', `npx vitest run ${output}`],
+  ])('accepts %s', (_label, command) => {
+    expect(isVitestCommand(command)).toBe(true)
+  })
+
   it.each([
     ['no command', undefined],
     ['a number', 42],
@@ -39,9 +55,6 @@ describe('isVitestCommand', () => {
   })
 
   it.each([
-    ['no flag', 'npx vitest run'],
-    ['no reporter', `npx vitest run ${output}`],
-    ['no output file', `npx vitest run ${reporter}`],
     ['the reporter twice', `npx ${fixed} ${reporter}`],
     ['the output file twice', `npx ${fixed} ${output}`],
     ['another output file', `npx vitest run ${reporter} --outputFile=reports/vitest/other.json`],
