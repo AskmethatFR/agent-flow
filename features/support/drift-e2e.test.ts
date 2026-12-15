@@ -1,5 +1,10 @@
+import { rmSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { digestOf } from '@agent-flow/core/drift'
 import { normalRunSnapshot } from './drift-e2e-fixture'
+// S2 (drift-e2e): the helpers the out-of-scope slice adds — the recorded scope run, the sandbox repo and the
+// provoked snapshot.
+import { provokedRunSnapshot, recordedTouches, sandboxRepo, scopeRunsOf } from './drift-e2e-fixture'
 
 // drift-e2e/S2 (features/phase-5/drift-e2e.feature): the normal run's quiet baseline — the recorded
 // plan of issue #77 is read as a fixture and listed with zero items and no looping mark, the state
@@ -21,5 +26,26 @@ describe('the drift-e2e harness on the recorded normal run', () => {
     const snapshot = normalRunSnapshot(now)
     expect(snapshot.queue.filter(({ origin }) => origin === 'detected')).toEqual([])
     expect(snapshot.steps.filter(({ looping }) => looping === true)).toEqual([])
+  })
+})
+
+// drift-e2e/S2: one edited file outside the recorded scope is listed once, issue-level, naming the file.
+describe('the drift-e2e harness on an edit outside the scope', () => {
+  it('edited_file_outside_the_scope_is_listed_once', () => {
+    const repo = sandboxRepo('daemon/src/main.ts')
+    try {
+      const snapshot = provokedRunSnapshot(now, {
+        scopeRuns: scopeRunsOf(recordedTouches, repo.base),
+        gitChanges: repo.gitChanges,
+      })
+      expect(snapshot.queue).toHaveLength(1)
+      expect(snapshot.queue[0]?.id).toBe(`drift:out_of_scope:${digestOf('daemon/src/main.ts')}`)
+      expect(snapshot.queue[0]?.type).toBe('out_of_scope')
+      expect(snapshot.queue[0]?.step).toBeNull()
+      expect(snapshot.queue[0]?.text).toBe('daemon/src/main.ts')
+      expect(snapshot.errors).toEqual([])
+    } finally {
+      rmSync(repo.dir, { recursive: true, force: true })
+    }
   })
 })
