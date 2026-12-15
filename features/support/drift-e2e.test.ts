@@ -11,6 +11,8 @@ import { provokedRunSnapshot, recordedTouches, sandboxRepo, scopeRunsOf } from '
 import { featureDiffOf, recordedPlanText } from './drift-e2e-fixture'
 // S5 (drift-e2e): the helper the looping slice adds — one verified-fact:2 line carrying the step's failures.
 import { factLine } from './drift-e2e-fixture'
+// S8 (drift-e2e): the baseline helper the re-run-target slice adds — the target's readiness check.
+import { baselineOf } from './drift-e2e-baseline'
 
 // drift-e2e/S2 (features/phase-5/drift-e2e.feature): the normal run's quiet baseline — the recorded
 // plan of issue #77 is read as a fixture and listed with zero items and no looping mark, the state
@@ -158,5 +160,23 @@ describe('the drift-e2e harness on identical failures of the dev-a step', () => 
     const snapshot = failingRunSnapshot(2)
     expect(snapshot.steps.every((step) => !('looping' in step))).toBe(true)
     expect(snapshot.errors).toEqual([])
+  })
+})
+
+// S8 (drift-e2e): the #262 re-run's second finding — the target checkout held no node_modules, so vitest
+// could not resolve from the target itself; the 2026-12-14 comment on #240 raised it as a blocking
+// request. The baseline fails when node_modules is absent from the target, naming it, so the finding is
+// pinned rather than remembered. The sandbox repo is the target stand-in: a real git tree with no
+// node_modules, as sandboxRepo builds it.
+describe('the drift-e2e baseline on the re-run target', () => {
+  it('missing_node_modules_in_the_target_fails_the_baseline', () => {
+    const repo = sandboxRepo('daemon/src/main.ts')
+    try {
+      const baseline = baselineOf(repo.dir)
+      expect(baseline.ok).toBe(false)
+      expect(baseline.missing).toBe('node_modules')
+    } finally {
+      rmSync(repo.dir, { recursive: true, force: true })
+    }
   })
 })
