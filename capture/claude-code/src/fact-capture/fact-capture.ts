@@ -68,10 +68,10 @@ const leadingRole = (command: unknown): { statedRole: string | undefined; rest: 
 type Tool = ObservedRun['tool']
 
 // The run forms that mark a start of each tool (SEC-F1, USER-R3 on #131): the tool's name, and the npm
-// script that runs it (`npm run bdd`, `npm run mutation`), which writes the same fixed report path
-// without naming the tool. A command that only names a tool's files (`ls reports/cucumber`) is no run.
+// script that runs it (`npm test`, `npm run bdd`, `npm run mutation`), which writes the same fixed
+// report path without naming the tool. A command that only names a tool's files (`ls reports/cucumber`) is no run.
 const registeredTools: readonly (readonly [Tool, readonly string[]])[] = [
-  ['vitest', ['vitest']],
+  ['vitest', ['vitest', 'npm test']],
   ['cucumber-js', ['cucumber-js', 'npm run bdd']],
   ['stryker', ['stryker', 'npm run mutation']],
 ]

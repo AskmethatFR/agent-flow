@@ -101,6 +101,7 @@ Feature: Capture: verified facts are kept in a sixth contract file
     Examples:
       | case                         | command                                                                                                | outcome     |
       | an echo into the report path | echo {} > reports/vitest/vitest.json                                                                   | passing     |
+      | the npm test script          | npm test                                                                                               | passing     |
       | a chained command            | npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json && echo done                    | passing     |
       | an interrupted run           | npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json                                 | interrupted |
       | a configuration file         | npx vitest run --reporter=json --outputFile=reports/vitest/vitest.json --config x                      | passing     |

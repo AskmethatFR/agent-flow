@@ -450,6 +450,7 @@ describe('captureFact with the run registry', () => {
   const bddScript = 'npm run bdd -- --format json:reports/cucumber/cucumber.json'
 
   it.each([
+    ['vitest', 'npm test'],
     ['stryker', mutationScript],
     ['stryker', 'npm run mutation'],
     ['stryker', 'npx stryker run'],
@@ -460,7 +461,17 @@ describe('captureFact with the run registry', () => {
     expect(readFileSync(registry(), 'utf8')).toBe(`${startLine('toolu_01', now, tool)}\n`)
   })
 
+  // #262 S5: the root npm test script is a vitest run form: it marks start and end in the registry
+  // but leaves no fact, the command grammar still refusing it (toolOf undefined).
+  it('marks the end of an npm test run and writes no fact, whatever the fresh report at the fixed path', () => {
+    captureFact(starting('toolu_01', { tool_input: { command: 'npm test' } }), worktree, at(-60_000))
+    expect(captureFact(ending('toolu_01', { tool_input: { command: 'npm test' } }), worktree, now)).toBeUndefined()
+    expect(readFileSync(registry(), 'utf8')).toBe(`${startLine('toolu_01', at(-60_000))}\n${endLine('toolu_01', now)}\n`)
+    expect(existsSync(factsPath)).toBe(false)
+  })
+
   it.each([
+    ['vitest', literal, 'npm test'],
     ['stryker', strykerCommand, mutationScript],
     ['cucumber-js', cucumberCommand, bddScript],
   ])('writes no %s line while the npm script of that tool is in flight', (tool, command, other) => {
@@ -476,7 +487,7 @@ describe('captureFact with the run registry', () => {
   })
 
   it.each<[string, string]>([
-    ['a command that does not mention vitest', starting('toolu_01', { tool_input: { command: 'npm test' } })],
+    ['a command that does not mention vitest', starting('toolu_01', { tool_input: { command: 'npm run lint' } })],
     ['no command', starting('toolu_01', { tool_input: {} })],
     ['another tool', starting('toolu_01', { tool_name: 'Agent' })],
     ['no tool_use_id', starting('toolu_01', { tool_use_id: undefined })],
@@ -494,7 +505,7 @@ describe('captureFact with the run registry', () => {
   })
 
   it.each<[string, string]>([
-    ['the end of a command that mentions no tool', ending('toolu_01', { tool_input: { command: 'npm test' } })],
+    ['the end of a command that mentions no tool', ending('toolu_01', { tool_input: { command: 'npm run lint' } })],
     ['an end with no tool_use_id', ending('toolu_01', { tool_use_id: undefined })],
   ])('marks no end and creates nothing under the home for %s', (_label, input) => {
     captureFact(input, worktree, now)
@@ -513,6 +524,10 @@ describe('captureFact with the run registry', () => {
     ['an interrupted run', ending('toolu_01', {}, { interrupted: true })],
     ['an interrupted failing run', ending('toolu_01', { hook_event_name: 'PostToolUseFailure', tool_response: undefined, is_interrupt: true })],
     ['a run of a command outside the vitest grammar', ending('toolu_01', { tool_input: { command: 'vitest --watch' } })],
+    [
+      'a failing npm test run',
+      ending('toolu_01', { tool_input: { command: 'npm test' }, hook_event_name: 'PostToolUseFailure', tool_response: undefined, is_interrupt: false }),
+    ],
   ])('marks the end of %s', (_label, input) => {
     captureFact(starting('toolu_01'), worktree, at(-60_000))
     captureFact(input, worktree, now)
