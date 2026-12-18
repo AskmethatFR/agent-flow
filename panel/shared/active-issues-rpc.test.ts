@@ -1,0 +1,62 @@
+import { describe, expect, expectTypeOf, it } from 'vitest'
+import type { z } from 'zod'
+import type { Snapshot } from '@agent-flow/core/snapshot'
+import type { ActiveIssuesReply } from '@agent-flow/daemon/active-issues'
+import { getActiveIssuesRpc } from './active-issues-rpc'
+
+type SchemaReply = z.output<typeof getActiveIssuesRpc.output>
+
+const snapshot: Snapshot = {
+  issue: '#42',
+  title: 'Plan',
+  steps: [],
+  currentStepId: null,
+  currentAgent: null,
+  ci: null,
+  unattachedFacts: [],
+  omittedUnattachedFacts: 0,
+  queue: [],
+  omittedRequests: 0,
+  requestsUnreadable: false,
+  errors: [],
+}
+
+const activeReply = {
+  kind: 'active-issues' as const,
+  entries: [{ workspaceId: 'w1', snapshot }],
+}
+
+describe('getActiveIssuesRpc', () => {
+  it('is named get-active-issues, the closest name defineRpc accepts to getActiveIssues', () => {
+    expect(getActiveIssuesRpc.name).toBe('get-active-issues')
+  })
+
+  it('mirrors the daemon reply field for field', () => {
+    expectTypeOf<SchemaReply>().toEqualTypeOf<ActiveIssuesReply>()
+  })
+
+  it('accepts an active-issues reply and a refusal', () => {
+    expect(getActiveIssuesRpc.output.parse(activeReply)).toEqual(activeReply)
+    const refused = { kind: 'refused', reason: 'unknown-worktree' }
+    expect(getActiveIssuesRpc.output.parse(refused)).toEqual(refused)
+  })
+
+  it('rejects an unknown kind, refusal reason or entry field', () => {
+    expect(getActiveIssuesRpc.output.safeParse({ kind: 'other' }).success).toBe(false)
+    expect(getActiveIssuesRpc.output.safeParse({ kind: 'refused', reason: 'nope' }).success).toBe(false)
+    expect(
+      getActiveIssuesRpc.output.safeParse({
+        kind: 'active-issues',
+        entries: [{ workspaceId: 'w1', snapshot, extra: true }],
+      }).success,
+    ).toBe(false)
+    expect(getActiveIssuesRpc.output.safeParse({ kind: 'active-issues', entries: [{ snapshot }] }).success).toBe(false)
+  })
+
+  it('accepts only a bounded workspaceId', () => {
+    expect(getActiveIssuesRpc.input.safeParse({ workspaceId: 'w1' }).success).toBe(true)
+    expect(getActiveIssuesRpc.input.safeParse({ workspaceId: '' }).success).toBe(false)
+    expect(getActiveIssuesRpc.input.safeParse({ workspaceId: 'x'.repeat(257) }).success).toBe(false)
+    expect(getActiveIssuesRpc.input.safeParse({ workspaceId: 'w1', extra: 1 }).success).toBe(false)
+  })
+})

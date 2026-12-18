@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { ContractError } from '@agent-flow/core/contracts'
 import { scopeRecordOf } from '@agent-flow/core/drift'
-import { buildSnapshot, factEntriesOf } from '@agent-flow/core/snapshot'
+import { buildSnapshot } from '@agent-flow/core/snapshot'
 import type { Snapshot } from '@agent-flow/core/snapshot'
 import { agentStatusOf } from './agent-status'
 import type { AgentSource } from './agent-status'
@@ -9,8 +9,8 @@ import { ciStatusErrorOf, ciStatusOf } from './ci-status'
 import type { CiStatusSource } from './ci-status'
 import { gitChangesErrorOf } from './git-changes'
 import type { GitChangesRead, GitChangesSource } from './git-changes'
-import { readAgentFlowFile, readAnswerRecord, readHostRecord, readScopeRuns, readStandardSteps } from './read-agent-flow-file'
 import type { ReadIo } from './read-agent-flow-file'
+import { readSnapshotFiles } from './snapshot-inputs'
 import { realPathOf, worktreeRootOf } from './worktree-root'
 import type { WorktreeBearing } from './worktree-root'
 
@@ -87,33 +87,16 @@ export const createGetSnapshot =
     if (worktreeRoot === null) return refused
     const realWorktree = realPathOf(io, worktreeRoot)
     if (realWorktree === null) return refused
-    const plan = readAgentFlowFile(io, realWorktree, 'plan.json')
-    const decisions = readAgentFlowFile(io, realWorktree, 'decisions.jsonl')
-    const requests = readAgentFlowFile(io, realWorktree, 'requests.jsonl')
-    const responses = readAgentFlowFile(io, realWorktree, 'responses.jsonl')
-    const verifiedFacts = factEntriesOf(
-      readAgentFlowFile(io, realWorktree, 'verified-facts.jsonl'),
-      readHostRecord(io, home, realWorktree),
-    )
-    const scopeRuns = readScopeRuns(io, home, realWorktree)
-    const { record } = scopeRecordOf(scopeRuns)
+    const snapshotInputs = readSnapshotFiles({ io, home, env }, realWorktree)
+    const { record } = scopeRecordOf(snapshotInputs.scopeRuns)
     const [agentStatus, ci, git] = await Promise.all([
       agentStatusOf(agents, io, realWorktree),
       ciStatusOf(ciStatus, realWorktree),
       record === null || gitChanges === undefined ? null : gitChangesOf(gitChanges, realWorktree, record.target, record.base),
     ])
     const files = {
-      plan,
-      decisions,
-      verifiedFacts,
-      unattachedEntries: verifiedFacts.unattached,
-      requests,
-      responses,
-      answerRecord: readAnswerRecord(io, home, realWorktree),
+      ...snapshotInputs,
       ...('status' in ci ? { ciStatus: ci.status } : {}),
-      ...(env === undefined ? {} : { standardSteps: readStandardSteps(io, env, home, realWorktree) }),
-      scopeRuns,
-      scopeFile: readAgentFlowFile(io, realWorktree, 'scope.json'),
       ...(git !== null && 'changes' in git
         ? { gitChanges: git.changes, untrackedChanges: git.untracked, featureDiff: git.features }
         : {}),
