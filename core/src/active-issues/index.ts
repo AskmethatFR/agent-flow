@@ -1,2 +1,2 @@
-export { activeWorktreesOf, MAX_ACTIVE_ISSUES } from './active-issues'
-export type { ActiveWorktreeSelection, WorktreeCandidate } from './active-issues'
+export { activeWorktreesOf, belongsToActiveProjectOf, MAX_ACTIVE_ISSUES } from './active-issues'
+export type { ActiveWorktreeSelection, WorktreeCandidate, WorktreeHeader } from './active-issues'

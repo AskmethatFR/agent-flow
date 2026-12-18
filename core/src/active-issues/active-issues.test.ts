@@ -54,6 +54,10 @@ describe('activeWorktreesOf', () => {
     expect(keptIds([candidateOf({ hostStatus: 'done' })])).toEqual([])
   })
 
+  it('omits a candidate from another project', () => {
+    expect(keptIds([candidateOf({ projectId: 'project-other' })])).toEqual([])
+  })
+
   it('caps the selection at twenty active worktrees and counts the rest as omitted', () => {
     const selection = activeWorktreesOf(candidatesOf(21), 'project-current')
 

@@ -16,8 +16,8 @@ export type SnapshotInputFiles = SnapshotFiles & {
 export const readSnapshotFiles = (
   { io, home, env }: SnapshotInputDeps,
   realWorktree: string,
+  plan: AgentFlowFile = readAgentFlowFile(io, realWorktree, 'plan.json'),
 ): SnapshotInputFiles => {
-  const plan = readAgentFlowFile(io, realWorktree, 'plan.json')
   const decisions = readAgentFlowFile(io, realWorktree, 'decisions.jsonl')
   const requests = readAgentFlowFile(io, realWorktree, 'requests.jsonl')
   const responses = readAgentFlowFile(io, realWorktree, 'responses.jsonl')

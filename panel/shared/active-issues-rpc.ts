@@ -4,7 +4,7 @@ import { SnapshotSchema } from './snapshot-rpc.ts'
 
 const ActiveIssueEntrySchema = z
   .strictObject({
-    workspaceId: z.string(),
+    workspaceId: z.string().max(256),
     snapshot: SnapshotSchema,
     label: z.string().optional(),
   })
@@ -17,7 +17,8 @@ export const getActiveIssuesRpc = defineRpc({
     z
       .object({
         kind: z.literal('active-issues'),
-        entries: z.array(ActiveIssueEntrySchema).readonly(),
+        scope: z.enum(['current-project', 'current-workspace-only']),
+        entries: z.array(ActiveIssueEntrySchema).max(20).readonly(),
         omittedActiveIssues: z.number().int().nonnegative(),
       })
       .readonly(),

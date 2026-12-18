@@ -97,6 +97,7 @@ describe('getActiveIssues', () => {
 
     expect(reply).toEqual({
       kind: 'active-issues',
+      scope: 'current-project',
       omittedActiveIssues: 0,
       entries: [
         {
@@ -128,7 +129,12 @@ describe('getActiveIssues', () => {
     const visible = worktreeOf('visible', planOf('#42', 'in_progress'))
     const source = sourceOf(currentDescriptor(current), [descriptorOf('w-other', otherProjectId, 'running', visible)])
 
-    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [], omittedActiveIssues: 0 })
+    expect(await getActiveIssues(source)).toEqual({
+      kind: 'active-issues',
+      scope: 'current-project',
+      entries: [],
+      omittedActiveIssues: 0,
+    })
   })
 
   it('worktree_without_plan_omitted', async () => {
@@ -136,7 +142,12 @@ describe('getActiveIssues', () => {
     const visible = worktreeOf('visible')
     const source = sourceOf(currentDescriptor(current), [descriptorOf('w-42', currentProjectId, 'running', visible)])
 
-    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [], omittedActiveIssues: 0 })
+    expect(await getActiveIssues(source)).toEqual({
+      kind: 'active-issues',
+      scope: 'current-project',
+      entries: [],
+      omittedActiveIssues: 0,
+    })
   })
 
   it('all_steps_done_omitted', async () => {
@@ -144,7 +155,12 @@ describe('getActiveIssues', () => {
     const visible = worktreeOf('visible', planOf('#42', 'done'))
     const source = sourceOf(currentDescriptor(current), [descriptorOf('w-42', currentProjectId, 'running', visible)])
 
-    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [], omittedActiveIssues: 0 })
+    expect(await getActiveIssues(source)).toEqual({
+      kind: 'active-issues',
+      scope: 'current-project',
+      entries: [],
+      omittedActiveIssues: 0,
+    })
   })
 
   it('unreadable_requests_keeps_snapshot_error', async () => {
@@ -156,6 +172,7 @@ describe('getActiveIssues', () => {
 
     expect(await getActiveIssues(source)).toEqual({
       kind: 'active-issues',
+      scope: 'current-project',
       omittedActiveIssues: 0,
       entries: [
         {
@@ -176,7 +193,12 @@ describe('getActiveIssues', () => {
     const visible = worktreeOf('visible', planOf('#42', 'in_progress'))
     const source = sourceOf(currentDescriptor(current), [descriptorOf('w-42', currentProjectId, 'done', visible)])
 
-    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [], omittedActiveIssues: 0 })
+    expect(await getActiveIssues(source)).toEqual({
+      kind: 'active-issues',
+      scope: 'current-project',
+      entries: [],
+      omittedActiveIssues: 0,
+    })
   })
 
   it('asks the host for the worktrees of the current project', async () => {
@@ -195,14 +217,19 @@ describe('getActiveIssues', () => {
     expect(asked).toEqual([{ filter: { projectId: currentProjectId } }])
   })
 
-  it('returns no entries when the host refuses to list worktrees', async () => {
+  it('refused_enumeration_empty_fallback_scope_current_workspace_only', async () => {
     const current = worktreeOf('current')
     const source: ActiveIssueSource = {
       ref: () => ({ refresh: async () => currentDescriptor(current) }),
       list: async () => Promise.reject(new Error('permission denied')),
     }
 
-    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [], omittedActiveIssues: 0 })
+    expect(await getActiveIssues(source)).toEqual({
+      kind: 'active-issues',
+      scope: 'current-workspace-only',
+      entries: [],
+      omittedActiveIssues: 0,
+    })
   })
 
   it('refused_enumeration_current_workspace_fallback', async () => {
@@ -214,6 +241,7 @@ describe('getActiveIssues', () => {
 
     expect(await getActiveIssues(source)).toEqual({
       kind: 'active-issues',
+      scope: 'current-workspace-only',
       omittedActiveIssues: 0,
       entries: [
         {
@@ -268,6 +296,7 @@ describe('getActiveIssues', () => {
 
     expect(await getActiveIssues(sourceOf(currentDescriptor(current), [malformed]))).toEqual({
       kind: 'active-issues',
+      scope: 'current-project',
       omittedActiveIssues: 0,
       entries: [],
     })
@@ -279,6 +308,7 @@ describe('getActiveIssues', () => {
 
     expect(await getActiveIssues(sourceOf(currentDescriptor(current), [missing]))).toEqual({
       kind: 'active-issues',
+      scope: 'current-project',
       omittedActiveIssues: 0,
       entries: [],
     })
@@ -342,6 +372,61 @@ describe('getActiveIssues', () => {
     expect(opened.filter((path) => path.startsWith(droppedFolder))).toEqual([join(droppedFolder, 'plan.json')])
   })
 
+  it('reads each kept worktree plan once', async () => {
+    const current = worktreeOf('current')
+    const visible = worktreeOf('visible', planOf('#42', 'in_progress'))
+    const opened: string[] = []
+    const spyIo: ReadIo = {
+      ...fs,
+      openSync: ((path: fs.PathLike, flag: number) => {
+        opened.push(String(path))
+        return fs.openSync(path, flag)
+      }) as ReadIo['openSync'],
+    }
+
+    const reply = await createGetActiveIssues({ io: spyIo, now: () => now, home: join(root, 'home') })(
+      { workspaceId: currentWorkspaceId },
+      sourceOf(currentDescriptor(current), [descriptorOf('w-42', currentProjectId, 'running', visible)]),
+    )
+
+    if (reply.kind !== 'active-issues') throw new Error('expected an active-issues reply')
+    expect(reply.entries).toHaveLength(1)
+    expect(opened.filter((path) => path === join(visible, '.agent-flow', 'plan.json'))).toHaveLength(1)
+  })
+
+  it('reads neither path nor plan of other-project and host-done worktrees', async () => {
+    const current = worktreeOf('current')
+    const other = worktreeOf('other', planOf('#43', 'in_progress'))
+    const done = worktreeOf('done', planOf('#44', 'in_progress'))
+    const resolved: string[] = []
+    const opened: string[] = []
+    const spyIo: ReadIo = {
+      ...fs,
+      realpathSync: ((path: fs.PathLike) => {
+        resolved.push(String(path))
+        return fs.realpathSync(path)
+      }) as ReadIo['realpathSync'],
+      openSync: ((path: fs.PathLike, flag: number) => {
+        opened.push(String(path))
+        return fs.openSync(path, flag)
+      }) as ReadIo['openSync'],
+    }
+    const listed = [
+      descriptorOf('w-other', otherProjectId, 'running', other),
+      descriptorOf('w-done', currentProjectId, 'done', done),
+    ]
+
+    await createGetActiveIssues({ io: spyIo, now: () => now, home: join(root, 'home') })(
+      { workspaceId: currentWorkspaceId },
+      sourceOf(currentDescriptor(current), listed),
+    )
+
+    expect(resolved.filter((path) => path === other || path === done)).toEqual([])
+    expect(
+      opened.filter((path) => path.startsWith(join(other, '.agent-flow')) || path.startsWith(join(done, '.agent-flow'))),
+    ).toEqual([])
+  })
+
   it('descriptor_sentinels_not_disclosed', async () => {
     const current = worktreeOf('current')
     const visible = worktreeOf('visible', planOf('#42', 'in_progress'))
@@ -375,6 +460,7 @@ describe('getActiveIssues', () => {
     const reply = await getActiveIssues(sourceOf(currentDescriptor(current), [planted]))
     expect(reply).toEqual({
       kind: 'active-issues',
+      scope: 'current-project',
       omittedActiveIssues: 0,
       entries: [
         expect.objectContaining({

@@ -97,6 +97,7 @@ describe('active issues registration', () => {
     )
     expect(reply).toMatchObject({
       kind: 'active-issues',
+      scope: 'current-project',
       entries: [{ workspaceId: 'w-visible', snapshot: { issue: '#42', title: 'Active issue' } }],
     })
   })

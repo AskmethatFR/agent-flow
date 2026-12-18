@@ -3,7 +3,7 @@ id: "feature-catalog"
 type: "functional"
 owner: "pm"
 status: "current"
-updated: "2026-12-10"
+updated: "2026-12-18"
 links:
   - "glossary"
   - "real-issue-run"
@@ -13,6 +13,7 @@ links:
   - "answer-delivery"
   - "answer-request"
   - "drift-items"
+  - "active-issue-discovery"
 answers:
   - "Which roles log decisions, in which runtimes, and what does each logged line carry?"
   - "Which data contracts under .agent-flow/ are frozen and validated?"
@@ -43,6 +44,7 @@ answers:
   - "What does the panel's To decide section show for each pending request, and when does it read Nothing to decide?"
   - "When is a proposed step listed to decide, and what does its item offer?"
   - "Which steps does the plan rail mark Proposed?"
+  - "Which worktrees are discovered as active issues, and what does the reply say about its scope?"
 decided_in:
   - "#21"
   - "#41"
@@ -64,6 +66,7 @@ decided_in:
   - "#216"
   - "#217"
   - "#218"
+  - "#266"
 ---
 
 # Feature catalog
@@ -370,6 +373,25 @@ bound to ([[glossary]] issue binding) and writes `scope.json`.
 
 Acceptance: `scope-writer` S1-S10 (`features/phase-5/scope-writer.feature`).
 The technical decisions are in [[scope-origin]] and [[scope-runs]].
+
+### Capability: discover the active issues of the current project
+
+The daemon answers an active-issue discovery request for a workspace with the
+[[glossary]] active worktrees of its project, each with its [[glossary]] active
+issue snapshot, and says whether the answer covers the whole project or only the
+current workspace.
+
+| Situation | Behaviour | Outcome |
+|---|---|---|
+| An active worktree in the current project | Listed with its snapshot. | The entry carries the workspace id and the snapshot. |
+| A worktree in another project, marked done by the host, without a plan, with every plan step done, or with an unreadable plan | Omitted. | Only active worktrees of the current project are listed. |
+| More than twenty active worktrees | Twenty are kept. | The active worktrees past the cap are reported as omitted active issues. |
+| A host descriptor carrying a workspace path or repository URL | Projected to the workspace id and snapshot only. | The reply discloses neither path nor repository URL. |
+| A successful enumeration | The reply carries the `current-project` scope. | An empty result is still a project-wide answer. |
+| The host refuses to enumerate the project's worktrees | The current workspace's snapshot is returned alone, labelled for the UI, with the `current-workspace-only` scope; with no readable current snapshot the reply is empty and keeps that scope. | A refusal never looks like an empty project. |
+
+Acceptance: `active-issue-discovery` S1-S4 (`features/phase-6/active-issue-discovery.feature`);
+the technical decision is in [[active-issue-discovery]].
 
 ### Capability: the step detail lists the decisions of the selected step
 

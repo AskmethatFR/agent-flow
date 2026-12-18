@@ -7,6 +7,16 @@ export type WorktreeCandidate = {
   readonly plan: AgentFlowFile
 }
 
+export type WorktreeHeader = {
+  readonly projectId: string
+  readonly hostStatus?: string | null
+}
+
+export const belongsToActiveProjectOf = (
+  { projectId, hostStatus }: WorktreeHeader,
+  currentProjectId: string,
+): boolean => projectId === currentProjectId && hostStatus !== 'done'
+
 export const MAX_ACTIVE_ISSUES = 20
 
 export type ActiveWorktreeSelection<T extends WorktreeCandidate> = {
@@ -24,10 +34,7 @@ export const activeWorktreesOf = <T extends WorktreeCandidate>(
   currentProjectId: string,
 ): ActiveWorktreeSelection<T> => {
   const active = candidates.filter(
-    (candidate) =>
-      candidate.projectId === currentProjectId &&
-      candidate.hostStatus !== 'done' &&
-      hasUnfinishedPlan(candidate.plan),
+    (candidate) => belongsToActiveProjectOf(candidate, currentProjectId) && hasUnfinishedPlan(candidate.plan),
   )
   const kept = active.slice(0, MAX_ACTIVE_ISSUES)
   return { kept, omitted: active.length - kept.length }

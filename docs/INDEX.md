@@ -4,6 +4,7 @@
 
 | ID | Title | Status | Updated | Links | Path |
 |---|---|---|---|---|---|
+| `active-issue-discovery` | Active issue discovery: get-active-issues RPC, scope, 20-worktree cap, fallback | current | 2026-12-18 | [[snapshot-rpc]], [[snapshot-contract]], [[host-adapter-boundary]], [[queue-snapshot]], [[glossary]] | `docs/technical/decisions/active-issue-discovery.md` |
 | `answer-delivery` | Answer delivery: daemon-confined response writer, wake after write | current | 2026-12-10 | [[request-scope-contracts]], [[paseo-messaging]], [[paseo-agent-state]], [[snapshot-rpc]], [[queue-core]] | `docs/technical/decisions/answer-delivery.md` |
 | `answer-request` | Answer request: the panel's answer RPC and form | current | 2026-12-10 | [[answer-delivery]], [[snapshot-rpc]], [[paseo-api-version]] | `docs/technical/decisions/answer-request.md` |
 | `approved-out-of-scope-paths` | Approved out-of-scope paths: an answer clears one listed item, never widens scope | current | 2026-12-11 | [[drift-items]], [[drift-approval]], [[drift-digest]], [[scope-runs]] | `docs/technical/decisions/approved-out-of-scope-paths.md` |
@@ -36,6 +37,7 @@
 - `features/phase-5/scenario-drift.feature` — #6 Scenario drift, S1 and S5 run (#232), S2-S4 `@wip`: a changed step in an existing scenario is listed as out_of_spec (S1), a new scenario, a change that keeps the meaning or main merged in is not (S2, S5), a deleted scenario or a scenario newly tagged `@wip` is listed (S3, S4); design [[drift-detection]]
 - `features/phase-5/loop-detection.feature` — #6 Loop detection, S1-S3 and S7 run (#235, #236), the rest `@wip`: a failing vitest run keeps a fingerprint per failing test and no message text (S1), a passing run none (S2), both live since #235 ([[verified-fact-2]]); three identical failures mark the step Looping (S3, #236), shorter or broken sequences and failures on other steps do not (S4, S7, #236), noise-only differences count as the same (S5), cucumber-js failures count too (S6); design [[drift-detection]]
 - `features/phase-5/drift-e2e.feature` — #6 Drift on a re-run of issue #77, S1 and S2 run in CI (#240) on the recorded-run fixtures, the live re-run is the `@manual` runbook (S3), no `@wip` left: each provoked drift type is detected (S1) and the normal run's false positives are counted against the zero bar (S2); design [[drift-detection]]
+- `features/phase-6/active-issue-discovery.feature` — #266 Active issue discovery: the active worktrees of the current project are gathered with their file-only snapshots (S1), capped at twenty (S2), disclosed with no workspace path or repository URL (S3), and a denied enumeration falls back to the current workspace with the `current-workspace-only` scope (S4); decision record [[active-issue-discovery]]
 
 ## T2
 
@@ -91,8 +93,8 @@
 
 | ID | Title | Status | Updated | Links | Path |
 |---|---|---|---|---|---|
-| `feature-catalog` | Capabilities: contracts, snapshot, decisions, facts, capture, agent state | current | 2026-11-11 | `glossary`, `real-issue-run`, `verified-facts` | `docs/functional/features.md` |
-| `glossary` | Ubiquitous language: run records, snapshot, facts, capture, contracts | current | 2026-11-11 | `feature-catalog`, `verified-facts` | `docs/functional/glossary.md` |
+| `feature-catalog` | Capabilities: contracts, snapshot, decisions, facts, capture, agent state, active issues | current | 2026-12-18 | `glossary`, `real-issue-run`, `verified-facts`, `active-issue-discovery` | `docs/functional/features.md` |
+| `glossary` | Ubiquitous language: run records, snapshot, facts, capture, contracts, active issues | current | 2026-12-18 | `feature-catalog`, `verified-facts`, `active-issue-discovery` | `docs/functional/glossary.md` |
 
 - `features/phase-0/plan-contract.feature` — #23 Frozen data contracts: plan.json schema (S1, S2)
 - `features/phase-0/decisions-contract.feature` — #32 Frozen data contracts: decisions.jsonl schema and reader (S1, S2)

@@ -23,6 +23,7 @@ const snapshot: Snapshot = {
 
 const activeReply = {
   kind: 'active-issues' as const,
+  scope: 'current-project' as const,
   entries: [{ workspaceId: 'w1', snapshot }],
   omittedActiveIssues: 0,
 }
@@ -49,6 +50,37 @@ describe('getActiveIssuesRpc', () => {
     }
 
     expect(getActiveIssuesRpc.output.safeParse(labelled).success).toBe(true)
+  })
+
+  it('requires a current-project or current-workspace-only scope', () => {
+    expect(
+      getActiveIssuesRpc.output.safeParse({ ...activeReply, scope: 'current-workspace-only' }).success,
+    ).toBe(true)
+    expect(getActiveIssuesRpc.output.safeParse({ ...activeReply, scope: 'other' }).success).toBe(false)
+    const { scope: _, ...withoutScope } = activeReply
+    expect(getActiveIssuesRpc.output.safeParse(withoutScope).success).toBe(false)
+  })
+
+  it('accepts at most twenty entries', () => {
+    const entries = Array.from({ length: 20 }, (_, index) => ({ workspaceId: `w${index}`, snapshot }))
+
+    expect(getActiveIssuesRpc.output.safeParse({ ...activeReply, entries }).success).toBe(true)
+    expect(
+      getActiveIssuesRpc.output.safeParse({
+        ...activeReply,
+        entries: [...entries, { workspaceId: 'w21', snapshot }],
+      }).success,
+    ).toBe(false)
+  })
+
+  it('accepts only a bounded entry workspaceId', () => {
+    const withWorkspaceId = (workspaceId: string) => ({
+      ...activeReply,
+      entries: [{ workspaceId, snapshot }],
+    })
+
+    expect(getActiveIssuesRpc.output.safeParse(withWorkspaceId('w1')).success).toBe(true)
+    expect(getActiveIssuesRpc.output.safeParse(withWorkspaceId('x'.repeat(257))).success).toBe(false)
   })
 
   it('rejects an unknown kind, refusal reason or entry field', () => {

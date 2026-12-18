@@ -232,7 +232,10 @@ Then(
 )
 
 Then('the reply contains only that snapshot labelled "Current workspace only"', function (this: DiscoveryWorld): void {
-  const entries = activeEntriesOf(this.reply)
+  assert.equal(this.reply.kind, 'active-issues')
+  if (this.reply.kind !== 'active-issues') return
+  assert.equal(this.reply.scope, 'current-workspace-only')
+  const entries = this.reply.entries
   assert.equal(entries.length, 1)
   const entry = entries[0]
   assert.ok(entry, 'the current workspace snapshot is missing from the reply')
