@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -78,6 +79,35 @@ const requestLine = JSON.stringify({
   options: ['orders', 'invoices'],
   blocking: true,
 })
+
+const failingLine = (at: string): string =>
+  JSON.stringify({
+    at,
+    tool: 'vitest',
+    step: 's1',
+    attachment: 'role',
+    role: 'dev-a',
+    roleFrom: 'agent',
+    passed: 0,
+    total: 1,
+    failedSuites: 0,
+    failures: [{ test: 'core/src/example.test.ts > loops', fingerprint: '0'.repeat(32) }],
+  })
+
+const writeLoopingFacts = (worktree: string): void => {
+  const text = ['2026-12-01T09:10:00.000Z', '2026-12-01T09:20:00.000Z', '2026-12-01T09:30:00.000Z']
+    .map((at) => `${failingLine(at)}\n`)
+    .join('')
+  writeFileSync(join(worktree, '.agent-flow', 'verified-facts.jsonl'), text)
+  const record = join(
+    root,
+    'home/.local/state/agent-flow/worktrees',
+    createHash('sha256').update(realpathSync(worktree)).digest('hex'),
+    'verified-facts.jsonl',
+  )
+  mkdirSync(join(record, '..'), { recursive: true })
+  writeFileSync(record, text)
+}
 
 const getActiveIssues = (source: ActiveIssueSource, request: unknown = { workspaceId: currentWorkspaceId }) =>
   createGetActiveIssues({ io: fs, now: () => now, home: join(root, 'home') })(request, source)
@@ -178,7 +208,7 @@ describe('getActiveIssues', () => {
       entries: [
         {
           workspaceId: 'w-42',
-          attention: 'progressing',
+          attention: 'unknown',
           snapshot: expect.objectContaining({
             issue: '#42',
             requestsUnreadable: true,
@@ -495,6 +525,38 @@ describe('getActiveIssues', () => {
           workspaceId: 'w-42',
           attention: 'waiting_on_you',
           snapshot: expect.objectContaining({ issue: '#42', title: 'Plan #42' }),
+        },
+      ],
+    })
+  })
+
+  it('discovery_entry_unknown_for_stopped_host_with_blocking_and_looping', async () => {
+    const current = worktreeOf('current')
+    const visible = worktreeOf('visible', planOf('#42', 'in_progress'), (agentFlow) => {
+      writeFileSync(join(agentFlow, 'requests.jsonl'), `${requestLine}\n`)
+    })
+    writeLoopingFacts(visible)
+    const source = sourceOf(currentDescriptor(current), [
+      descriptorOf('w-42', currentProjectId, 'failed', visible),
+    ])
+
+    const reply = await getActiveIssues(source)
+
+    expect(reply).toEqual({
+      kind: 'active-issues',
+      scope: 'current-project',
+      omittedActiveIssues: 0,
+      entries: [
+        {
+          workspaceId: 'w-42',
+          attention: 'unknown',
+          snapshot: expect.objectContaining({
+            issue: '#42',
+            title: 'Plan #42',
+            errors: [],
+            queue: [expect.objectContaining({ id: 'r-42', blocking: true })],
+            steps: [expect.objectContaining({ id: 's1', looping: true })],
+          }),
         },
       ],
     })

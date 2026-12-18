@@ -115,13 +115,19 @@ describe('getActiveIssuesRpc', () => {
     expect(getActiveIssuesRpc.input.safeParse({ workspaceId: 'w1', extra: 1 }).success).toBe(false)
   })
 
+  it('rpc_entry_accepts_unknown_attention', () => {
+    const reply = { ...activeReply, entries: [{ workspaceId: 'w1', snapshot, attention: 'unknown' }] }
+
+    expect(getActiveIssuesRpc.output.safeParse(reply).success).toBe(true)
+  })
+
   it('rpc_entry_requires_a_known_attention_value_and_rejects_others', () => {
     const withAttention = (attention: unknown) => ({
       ...activeReply,
       entries: [{ workspaceId: 'w1', snapshot, attention }],
     })
 
-    for (const attention of ['progressing', 'waiting_on_you', 'looping']) {
+    for (const attention of ['progressing', 'waiting_on_you', 'looping', 'unknown']) {
       expect(getActiveIssuesRpc.output.safeParse(withAttention(attention)).success).toBe(true)
     }
     expect(getActiveIssuesRpc.output.safeParse(withAttention('stuck')).success).toBe(false)

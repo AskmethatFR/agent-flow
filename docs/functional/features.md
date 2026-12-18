@@ -393,6 +393,26 @@ current workspace.
 Acceptance: `active-issue-discovery` S1-S4 (`features/phase-6/active-issue-discovery.feature`);
 the technical decision is in [[active-issue-discovery]].
 
+### Capability: attention state of an active issue
+
+Every active issue carries an [[glossary]] issue attention computed in core from its
+host status, its active issue snapshot and its steps; the panel displays it without
+recomputing anything.
+
+| Situation | Behaviour | Outcome |
+|---|---|---|
+| A failed host status, a snapshot error, unreadable requests, or omitted pending requests | Attention is `unknown`. | Missing, unreadable or truncated evidence is never read as progress. |
+| A host status `needs_input` or a visible pending blocking request | Attention is `waiting_on_you`. | Waiting on the human comes before any loop. |
+| No blocking input and at least one looping step | Attention is `looping`. | A repeated failure is surfaced when the issue is not waiting on the human. |
+| None of the above | Attention is `progressing`. | A readable running issue reads as progressing. |
+
+Unknown evidence keeps precedence over waiting on you and looping, so a hidden
+blocking request or a stopped host never disappears behind a visible subset.
+
+Acceptance: `issue-attention` S1 (`features/phase-6/issue-attention.feature`, #275),
+S4 (`features/phase-6/issue-attention.feature`, #276);
+the technical decision is in [[active-issue-attention]].
+
 ### Capability: the step detail lists the decisions of the selected step
 
 Selecting a plan step in the panel shows that step's [[glossary]] step decisions,

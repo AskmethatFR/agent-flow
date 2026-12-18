@@ -51,9 +51,10 @@ const failedRun = { step: 's1', text: failingLine }
 type SignalOptions = {
   readonly requests?: 'none' | 'non-blocking' | 'blocking'
   readonly loopingStep?: boolean
+  readonly error?: boolean
 }
 
-const snapshotOf = ({ requests = 'none', loopingStep = false }: SignalOptions = {}): Snapshot =>
+const snapshotOf = ({ requests = 'none', loopingStep = false, error = false }: SignalOptions = {}): Snapshot =>
   buildSnapshot(
     {
       plan,
@@ -61,6 +62,7 @@ const snapshotOf = ({ requests = 'none', loopingStep = false }: SignalOptions = 
       ...(loopingStep
         ? { verifiedFacts: { entries: [failedRun, failedRun, failedRun], unattached: [], errors: [] } }
         : {}),
+      ...(error ? { decisions: '{' } : {}),
     } satisfies SnapshotFiles,
     now,
   )
@@ -88,5 +90,51 @@ describe('attentionOf', () => {
     const snapshot = snapshotOf({ requests: 'non-blocking', loopingStep: true })
 
     expect(attentionOf({ hostStatus: 'running', snapshot })).toBe('looping')
+  })
+
+  it('attention_unknown_when_host_status_failed', () => {
+    const snapshot = snapshotOf()
+
+    expect(attentionOf({ hostStatus: 'failed', snapshot })).toBe('unknown')
+  })
+
+  it('attention_unknown_when_snapshot_has_any_error', () => {
+    const snapshot = snapshotOf({ error: true })
+
+    expect(attentionOf({ hostStatus: 'running', snapshot })).toBe('unknown')
+  })
+
+  it('attention_unknown_when_requests_unreadable', () => {
+    const snapshot = { ...snapshotOf({ loopingStep: true }), requestsUnreadable: true }
+
+    expect(attentionOf({ hostStatus: 'running', snapshot })).toBe('unknown')
+  })
+
+  it('attention_unknown_when_requests_omitted', () => {
+    const requests = Array.from({ length: 51 }, (_, index) =>
+      requestLine(false).replace('r-42', `r-${index + 1}`),
+    )
+    const snapshot = buildSnapshot({ plan, requests: `${requests.join('\n')}\n` }, now)
+
+    expect(snapshot.omittedRequests).toBe(1)
+    expect(attentionOf({ hostStatus: 'running', snapshot })).toBe('unknown')
+  })
+
+  it('attention_unknown_beats_blocking_input_and_looping_step', () => {
+    const blockingAndLooping = snapshotOf({ requests: 'blocking', loopingStep: true })
+
+    expect(attentionOf({ hostStatus: 'failed', snapshot: blockingAndLooping })).toBe('unknown')
+    expect(
+      attentionOf({ hostStatus: 'running', snapshot: { ...blockingAndLooping, requestsUnreadable: true } }),
+    ).toBe('unknown')
+    expect(
+      attentionOf({
+        hostStatus: 'running',
+        snapshot: snapshotOf({ requests: 'blocking', loopingStep: true, error: true }),
+      }),
+    ).toBe('unknown')
+    expect(
+      attentionOf({ hostStatus: 'running', snapshot: { ...snapshotOf({ requests: 'blocking' }), omittedRequests: 1 } }),
+    ).toBe('unknown')
   })
 })

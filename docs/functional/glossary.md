@@ -8,7 +8,9 @@ links:
   - "feature-catalog"
   - "verified-facts"
   - "active-issue-discovery"
+  - "active-issue-attention"
 answers:
+  - "What does issue attention mean?"
   - "Which role ids can write a decision?"
   - "What does a decision record mean in the business?"
   - "What do request, request type, blocking, answer, scope and path entry mean?"
@@ -43,6 +45,7 @@ decided_in:
   - "#216"
   - "#219"
   - "#266"
+  - "#267"
 ---
 
 # Glossary — ubiquitous language
@@ -93,6 +96,7 @@ decided_in:
 | **active worktree** | A host worktree of the current project whose host status is not `done` and whose accepted plan has at least one step not done. Active-issue discovery lists active worktrees only, up to twenty. |
 | **active issue snapshot** | The file-only snapshot core builds for an active worktree during discovery: the same snapshot shape, computed from the worktree's files and host-state records with no host agent, CI or git read. |
 | **current workspace only** | The scope of an active-issue discovery reply when the host refused to enumerate the project's worktrees: the reply carries only the current workspace's snapshot, not the other worktrees of its project. Distinct from the `current-project` scope, which says the enumeration succeeded even when no worktree is active. |
+| **issue attention** | The state core derives for one active issue from its host status and its active issue snapshot: `waiting_on_you` for a `needs_input` host or a visible pending blocking request, `looping` for a looping step, `progressing` otherwise, and `unknown` when evidence is missing, unreadable or truncated (a failed host status, any snapshot error, unreadable requests or omitted pending requests). `unknown` takes precedence over `waiting_on_you`, which takes precedence over `looping`. |
 
 ### Facts
 

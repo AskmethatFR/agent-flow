@@ -14,3 +14,15 @@ Feature: Attention state of an active issue
       | host status needs_input and a looping step                        | waiting on you |
       | a visible pending blocking request and a looping step            | waiting on you |
       | no blocking input and a looping step                              | looping        |
+
+  @scenario:S4
+  Scenario Outline: Missing or unreadable evidence is unknown
+    Given an active issue with <evidence>
+    When the operator asks for active issue attention
+    Then the issue's attention is "unknown"
+    Examples:
+      | evidence                                                        |
+      | host status failed with blocking input and a looping step      |
+      | a snapshot error with a looping step                           |
+      | unreadable requests with a looping step                        |
+      | omitted pending requests                                       |

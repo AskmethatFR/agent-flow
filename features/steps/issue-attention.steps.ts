@@ -38,9 +38,9 @@ const planOf = (): string =>
     ],
   })
 
-const requestLine = (blocking: boolean): string =>
+const requestLine = (blocking: boolean, id = requestId): string =>
   JSON.stringify({
-    id: requestId,
+    id,
     at: '2026-12-01T09:10:00.000Z',
     step: 's1',
     role: 'dev-a',
@@ -89,28 +89,43 @@ const descriptorOf = (id: string, status: string, worktreeRoot: string): ActiveI
   project: { checkout: { worktreeRoot } },
 })
 
+const writeLoopingFactsIf = (worktree: string, home: string, signals: string): void => {
+  if (signals.includes('a looping step') && !signals.includes('no looping step')) {
+    writeLoopingFacts(worktree, home)
+  }
+}
+
 const hostStatusOf = (signals: string): string => {
+  if (signals.includes('host status failed')) return 'failed'
   if (signals.includes('host status needs_input')) return 'needs_input'
   if (signals.includes('host status attention')) return 'attention'
   return 'running'
 }
 
-Given(/^a readable active issue with (.+)$/, function (this: AttentionWorld, signals: string): void {
+Given(/^(?:a readable active issue|an active issue) with (.+)$/, function (this: AttentionWorld, signals: string): void {
   this.root = realpathSync(mkdtempSync(join(tmpdir(), 'issue-attention-')))
   const currentWorktree = join(this.root, 'current')
   mkdirSync(join(currentWorktree, '.agent-flow'), { recursive: true })
   this.visibleWorktree = join(this.root, 'visible')
   mkdirSync(join(this.visibleWorktree, '.agent-flow'), { recursive: true })
   writeFileSync(join(this.visibleWorktree, '.agent-flow', 'plan.json'), planOf())
-  if (signals.includes('a visible pending blocking request')) {
+  if (signals.includes('a visible pending blocking request') || signals.includes('host status failed with blocking input')) {
     writeFileSync(join(this.visibleWorktree, '.agent-flow', 'requests.jsonl'), `${requestLine(true)}\n`)
   }
   if (signals.includes('only non-blocking requests')) {
     writeFileSync(join(this.visibleWorktree, '.agent-flow', 'requests.jsonl'), `${requestLine(false)}\n`)
   }
-  if (signals.includes('a looping step') && !signals.includes('no looping step')) {
-    writeLoopingFacts(this.visibleWorktree, join(this.root, 'home'))
+  if (signals.includes('a snapshot error')) {
+    writeFileSync(join(this.visibleWorktree, '.agent-flow', 'decisions.jsonl'), '{')
   }
+  if (signals.includes('unreadable requests')) {
+    mkdirSync(join(this.visibleWorktree, '.agent-flow', 'requests.jsonl'))
+  }
+  if (signals.includes('omitted pending requests')) {
+    const lines = Array.from({ length: 51 }, (_, index) => requestLine(false, `r-${index + 1}`))
+    writeFileSync(join(this.visibleWorktree, '.agent-flow', 'requests.jsonl'), `${lines.join('\n')}\n`)
+  }
+  writeLoopingFactsIf(this.visibleWorktree, join(this.root, 'home'), signals)
   const current = descriptorOf(currentWorkspaceId, 'running', currentWorktree)
   const visible = descriptorOf(visibleId, hostStatusOf(signals), this.visibleWorktree)
   this.source = {
@@ -129,7 +144,8 @@ Then(/^the issue's attention is (.+)$/, function (this: AttentionWorld, state: s
   if (this.reply.kind !== 'active-issues') return
   const entry = this.reply.entries.find(({ workspaceId }) => workspaceId === visibleId)
   assert.ok(entry, 'the active issue is missing from the reply')
-  const expected = state === 'waiting on you' ? 'waiting_on_you' : state
+  const unquoted = state.replace(/^"|"$/g, '')
+  const expected = unquoted === 'waiting on you' ? 'waiting_on_you' : unquoted
   assert.equal(entry.attention, expected)
 })
 
