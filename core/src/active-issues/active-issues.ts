@@ -7,6 +7,13 @@ export type WorktreeCandidate = {
   readonly plan: AgentFlowFile
 }
 
+export const MAX_ACTIVE_ISSUES = 20
+
+export type ActiveWorktreeSelection<T extends WorktreeCandidate> = {
+  readonly kept: readonly T[]
+  readonly omitted: number
+}
+
 const hasUnfinishedPlan = (plan: AgentFlowFile): boolean => {
   const result = readPlanFile(plan)
   return result.accepted && result.plan.steps.some(({ status }) => status !== 'done')
@@ -15,10 +22,13 @@ const hasUnfinishedPlan = (plan: AgentFlowFile): boolean => {
 export const activeWorktreesOf = <T extends WorktreeCandidate>(
   candidates: readonly T[],
   currentProjectId: string,
-): T[] =>
-  candidates.filter(
+): ActiveWorktreeSelection<T> => {
+  const active = candidates.filter(
     (candidate) =>
       candidate.projectId === currentProjectId &&
       candidate.hostStatus !== 'done' &&
       hasUnfinishedPlan(candidate.plan),
   )
+  const kept = active.slice(0, MAX_ACTIVE_ISSUES)
+  return { kept, omitted: active.length - kept.length }
+}

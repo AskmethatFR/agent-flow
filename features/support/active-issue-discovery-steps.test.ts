@@ -14,9 +14,9 @@ import '../steps/active-issue-discovery.steps'
 
 describe('active-issue-discovery step definitions', () => {
   it('registers the scenario Given, When, Then steps and cleanup', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(1)
-    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(1)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(3)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(2)
+    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(2)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(4)
     expect(registered.filter((entry) => entry.startsWith('After '))).toHaveLength(1)
   })
 })

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { ReadIo } from '../snapshot/read-agent-flow-file'
 import { createGetActiveIssues } from './get-active-issues'
 import type { ActiveIssueDescriptor, ActiveIssueSource } from './get-active-issues'
 
@@ -95,6 +96,7 @@ describe('getActiveIssues', () => {
 
     expect(reply).toEqual({
       kind: 'active-issues',
+      omittedActiveIssues: 0,
       entries: [
         {
           workspaceId: 'w-42',
@@ -125,7 +127,7 @@ describe('getActiveIssues', () => {
     const visible = worktreeOf('visible', planOf('#42', 'in_progress'))
     const source = sourceOf(currentDescriptor(current), [descriptorOf('w-other', otherProjectId, 'running', visible)])
 
-    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [] })
+    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [], omittedActiveIssues: 0 })
   })
 
   it('worktree_without_plan_omitted', async () => {
@@ -133,7 +135,7 @@ describe('getActiveIssues', () => {
     const visible = worktreeOf('visible')
     const source = sourceOf(currentDescriptor(current), [descriptorOf('w-42', currentProjectId, 'running', visible)])
 
-    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [] })
+    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [], omittedActiveIssues: 0 })
   })
 
   it('all_steps_done_omitted', async () => {
@@ -141,7 +143,7 @@ describe('getActiveIssues', () => {
     const visible = worktreeOf('visible', planOf('#42', 'done'))
     const source = sourceOf(currentDescriptor(current), [descriptorOf('w-42', currentProjectId, 'running', visible)])
 
-    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [] })
+    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [], omittedActiveIssues: 0 })
   })
 
   it('unreadable_requests_keeps_snapshot_error', async () => {
@@ -153,6 +155,7 @@ describe('getActiveIssues', () => {
 
     expect(await getActiveIssues(source)).toEqual({
       kind: 'active-issues',
+      omittedActiveIssues: 0,
       entries: [
         {
           workspaceId: 'w-42',
@@ -172,7 +175,7 @@ describe('getActiveIssues', () => {
     const visible = worktreeOf('visible', planOf('#42', 'in_progress'))
     const source = sourceOf(currentDescriptor(current), [descriptorOf('w-42', currentProjectId, 'done', visible)])
 
-    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [] })
+    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [], omittedActiveIssues: 0 })
   })
 
   it('asks the host for the worktrees of the current project', async () => {
@@ -198,7 +201,7 @@ describe('getActiveIssues', () => {
       list: async () => Promise.reject(new Error('permission denied')),
     }
 
-    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [] })
+    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [], omittedActiveIssues: 0 })
   })
 
   it('refuses an invalid request without reading a worktree', async () => {
@@ -244,6 +247,7 @@ describe('getActiveIssues', () => {
 
     expect(await getActiveIssues(sourceOf(currentDescriptor(current), [malformed]))).toEqual({
       kind: 'active-issues',
+      omittedActiveIssues: 0,
       entries: [],
     })
   })
@@ -254,7 +258,66 @@ describe('getActiveIssues', () => {
 
     expect(await getActiveIssues(sourceOf(currentDescriptor(current), [missing]))).toEqual({
       kind: 'active-issues',
+      omittedActiveIssues: 0,
       entries: [],
     })
+  })
+
+  it('twenty_one_active_worktrees_capped_twenty_one_omitted', async () => {
+    const current = worktreeOf('current')
+    const active = Array.from({ length: 21 }, (_, index) => {
+      const worktree = worktreeOf(`active-${index + 1}`, planOf(`#${index + 1}`, 'in_progress'))
+      return descriptorOf(`w-${index + 1}`, currentProjectId, 'running', worktree)
+    })
+
+    const reply = await getActiveIssues(sourceOf(currentDescriptor(current), active))
+
+    if (reply.kind !== 'active-issues') throw new Error('expected an active-issues reply')
+    expect(reply.entries.map(({ workspaceId }) => workspaceId)).toEqual(
+      Array.from({ length: 20 }, (_, index) => `w-${index + 1}`),
+    )
+    expect(reply.omittedActiveIssues).toBe(1)
+  })
+
+  it('reports no omitted active issue at twenty worktrees', async () => {
+    const current = worktreeOf('current')
+    const active = Array.from({ length: 20 }, (_, index) => {
+      const worktree = worktreeOf(`active-${index + 1}`, planOf(`#${index + 1}`, 'in_progress'))
+      return descriptorOf(`w-${index + 1}`, currentProjectId, 'running', worktree)
+    })
+
+    const reply = await getActiveIssues(sourceOf(currentDescriptor(current), active))
+
+    if (reply.kind !== 'active-issues') throw new Error('expected an active-issues reply')
+    expect(reply.entries).toHaveLength(20)
+    expect(reply.omittedActiveIssues).toBe(0)
+  })
+
+  it('reads only the plan of the active worktree past the cap', async () => {
+    const current = worktreeOf('current')
+    const active = Array.from({ length: 21 }, (_, index) => {
+      const worktree = worktreeOf(`active-${index + 1}`, planOf(`#${index + 1}`, 'in_progress'), (agentFlow) => {
+        writeFileSync(join(agentFlow, 'requests.jsonl'), `${requestLine}\n`)
+      })
+      return descriptorOf(`w-${index + 1}`, currentProjectId, 'running', worktree)
+    })
+    const opened: string[] = []
+    const spyIo: ReadIo = {
+      ...fs,
+      openSync: ((path: fs.PathLike, flag: number) => {
+        opened.push(String(path))
+        return fs.openSync(path, flag)
+      }) as ReadIo['openSync'],
+    }
+
+    const reply = await createGetActiveIssues({ io: spyIo, now: () => now, home: join(root, 'home') })(
+      { workspaceId: currentWorkspaceId },
+      sourceOf(currentDescriptor(current), active),
+    )
+
+    if (reply.kind !== 'active-issues') throw new Error('expected an active-issues reply')
+    expect(reply.entries).toHaveLength(20)
+    const droppedFolder = join(root, 'active-21', '.agent-flow')
+    expect(opened.filter((path) => path.startsWith(droppedFolder))).toEqual([join(droppedFolder, 'plan.json')])
   })
 })

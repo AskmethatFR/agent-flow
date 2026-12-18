@@ -14,3 +14,8 @@ Feature: Discover active issue snapshots
       | in the current project | marked done by the host                                                              | omits that worktree                                                 |
       | in the current project | not done with every plan step done                                                   | omits that worktree                                                 |
       | in the current project | not done with an unfinished plan for issue #42 and an unreadable requests file       | contains issue #42's snapshot with its read error                   |
+  @scenario:S2
+  Scenario: Discovery stays within twenty worktrees
+    Given twenty-one active worktrees in the current project
+    When the operator asks for active issue snapshots
+    Then the reply contains twenty snapshots and reports one active issue omitted

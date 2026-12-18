@@ -17,15 +17,18 @@ const planOf = (statuses: readonly ('todo' | 'in_progress' | 'done')[]): string 
     })),
   })
 
-const candidateOf = (extra: Partial<WorktreeCandidate> = {}): WorktreeCandidate & { id: string } => ({
+const candidateOf = (extra: Partial<WorktreeCandidate & { id: string }> = {}): WorktreeCandidate & { id: string } => ({
   id: 'candidate',
   projectId: 'project-current',
   plan: planOf(['in_progress']),
   ...extra,
 })
 
+const candidatesOf = (count: number, prefix = 'candidate'): (WorktreeCandidate & { id: string })[] =>
+  Array.from({ length: count }, (_, index) => candidateOf({ id: `${prefix}-${index + 1}` }))
+
 const keptIds = (candidates: readonly (WorktreeCandidate & { id: string })[]): string[] =>
-  activeWorktreesOf(candidates, 'project-current').map(({ id }) => id)
+  activeWorktreesOf(candidates, 'project-current').kept.map(({ id }) => id)
 
 describe('activeWorktreesOf', () => {
   it('omits a candidate whose plan is not a valid plan', () => {
@@ -49,5 +52,24 @@ describe('activeWorktreesOf', () => {
 
   it('omits a candidate the host marked done', () => {
     expect(keptIds([candidateOf({ hostStatus: 'done' })])).toEqual([])
+  })
+
+  it('caps the selection at twenty active worktrees and counts the rest as omitted', () => {
+    const selection = activeWorktreesOf(candidatesOf(21), 'project-current')
+
+    expect(selection.kept.map(({ id }) => id)).toEqual(candidatesOf(20).map(({ id }) => id))
+    expect(selection.omitted).toBe(1)
+  })
+
+  it('reports no omitted worktree when the active count reaches the cap', () => {
+    expect(activeWorktreesOf(candidatesOf(20), 'project-current').omitted).toBe(0)
+  })
+
+  it('counts only active worktrees towards the cap and the omitted count', () => {
+    const inactive = candidatesOf(3, 'inactive').map((candidate) => candidateOf({ ...candidate, hostStatus: 'done' }))
+    const selection = activeWorktreesOf([...inactive, ...candidatesOf(21)], 'project-current')
+
+    expect(selection.kept).toHaveLength(20)
+    expect(selection.omitted).toBe(1)
   })
 })

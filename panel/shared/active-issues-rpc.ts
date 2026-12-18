@@ -17,6 +17,7 @@ export const getActiveIssuesRpc = defineRpc({
       .object({
         kind: z.literal('active-issues'),
         entries: z.array(ActiveIssueEntrySchema).readonly(),
+        omittedActiveIssues: z.number().int().nonnegative(),
       })
       .readonly(),
     z.object({ kind: z.literal('refused'), reason: z.literal('unknown-worktree') }).readonly(),

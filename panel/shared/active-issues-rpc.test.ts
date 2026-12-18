@@ -24,6 +24,7 @@ const snapshot: Snapshot = {
 const activeReply = {
   kind: 'active-issues' as const,
   entries: [{ workspaceId: 'w1', snapshot }],
+  omittedActiveIssues: 0,
 }
 
 describe('getActiveIssuesRpc', () => {
@@ -51,6 +52,15 @@ describe('getActiveIssuesRpc', () => {
       }).success,
     ).toBe(false)
     expect(getActiveIssuesRpc.output.safeParse({ kind: 'active-issues', entries: [{ snapshot }] }).success).toBe(false)
+  })
+
+  it('requires a non-negative integer omittedActiveIssues count', () => {
+    expect(getActiveIssuesRpc.output.safeParse({ ...activeReply, omittedActiveIssues: 1 }).success).toBe(true)
+    const { omittedActiveIssues: _, ...withoutCount } = activeReply
+    expect(getActiveIssuesRpc.output.safeParse(withoutCount).success).toBe(false)
+    for (const omittedActiveIssues of [-1, 1.5]) {
+      expect(getActiveIssuesRpc.output.safeParse({ ...activeReply, omittedActiveIssues }).success).toBe(false)
+    }
   })
 
   it('accepts only a bounded workspaceId', () => {

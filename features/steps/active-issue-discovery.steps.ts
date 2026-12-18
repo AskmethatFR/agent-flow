@@ -94,8 +94,34 @@ Given(
   },
 )
 
+Given('twenty-one active worktrees in the current project', function (this: DiscoveryWorld): void {
+  this.root = realpathSync(mkdtempSync(join(tmpdir(), 'active-issue-discovery-')))
+  this.currentWorktree = join(this.root, 'current')
+  mkdirSync(join(this.currentWorktree, '.agent-flow'), { recursive: true })
+  const entries: ActiveIssueDescriptor[] = []
+  for (let index = 1; index <= 21; index += 1) {
+    const worktree = join(this.root, `active-${index}`)
+    mkdirSync(join(worktree, '.agent-flow'), { recursive: true })
+    writePlan(worktree, 'in_progress')
+    entries.push(descriptorOf(`w-active-${index}`, currentProjectId, 'running', worktree))
+  }
+  const current = descriptorOf(currentWorkspaceId, currentProjectId, 'running', this.currentWorktree)
+  this.source = {
+    ref: (workspaceId) => ({ refresh: async () => (workspaceId === currentWorkspaceId ? current : null) }),
+    list: async () => ({ entries }),
+  }
+})
+
 When(
   'the operator asks for active issue snapshots from the current workspace',
+  async function (this: DiscoveryWorld): Promise<void> {
+    const getActiveIssues = createGetActiveIssues({ io: fs, now, home: join(this.root, 'home') })
+    this.reply = await getActiveIssues({ workspaceId: currentWorkspaceId }, this.source)
+  },
+)
+
+When(
+  'the operator asks for active issue snapshots',
   async function (this: DiscoveryWorld): Promise<void> {
     const getActiveIssues = createGetActiveIssues({ io: fs, now, home: join(this.root, 'home') })
     this.reply = await getActiveIssues({ workspaceId: currentWorkspaceId }, this.source)
@@ -131,6 +157,16 @@ Then("the reply contains issue #42's snapshot with its read error", function (th
     [{ file: 'requests.jsonl', message: 'cannot be read' }],
   )
 })
+
+Then(
+  'the reply contains twenty snapshots and reports one active issue omitted',
+  function (this: DiscoveryWorld): void {
+    assert.equal(this.reply.kind, 'active-issues')
+    if (this.reply.kind !== 'active-issues') return
+    assert.equal(this.reply.entries.length, 20)
+    assert.equal(this.reply.omittedActiveIssues, 1)
+  },
+)
 
 After(function (this: DiscoveryWorld): void {
   if (this.root !== undefined) rmSync(this.root, { recursive: true, force: true })
