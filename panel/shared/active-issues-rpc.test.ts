@@ -24,7 +24,7 @@ const snapshot: Snapshot = {
 const activeReply = {
   kind: 'active-issues' as const,
   scope: 'current-project' as const,
-  entries: [{ workspaceId: 'w1', snapshot }],
+  entries: [{ workspaceId: 'w1', snapshot, attention: 'progressing' }],
   omittedActiveIssues: 0,
 }
 
@@ -46,7 +46,7 @@ describe('getActiveIssuesRpc', () => {
   it('accepts the current-workspace fallback label', () => {
     const labelled = {
       ...activeReply,
-      entries: [{ workspaceId: 'w1', snapshot, label: 'Current workspace only' }],
+      entries: [{ workspaceId: 'w1', snapshot, attention: 'progressing', label: 'Current workspace only' }],
     }
 
     expect(getActiveIssuesRpc.output.safeParse(labelled).success).toBe(true)
@@ -62,13 +62,17 @@ describe('getActiveIssuesRpc', () => {
   })
 
   it('accepts at most twenty entries', () => {
-    const entries = Array.from({ length: 20 }, (_, index) => ({ workspaceId: `w${index}`, snapshot }))
+    const entries = Array.from({ length: 20 }, (_, index) => ({
+      workspaceId: `w${index}`,
+      snapshot,
+      attention: 'progressing',
+    }))
 
     expect(getActiveIssuesRpc.output.safeParse({ ...activeReply, entries }).success).toBe(true)
     expect(
       getActiveIssuesRpc.output.safeParse({
         ...activeReply,
-        entries: [...entries, { workspaceId: 'w21', snapshot }],
+        entries: [...entries, { workspaceId: 'w21', snapshot, attention: 'progressing' }],
       }).success,
     ).toBe(false)
   })
@@ -76,7 +80,7 @@ describe('getActiveIssuesRpc', () => {
   it('accepts only a bounded entry workspaceId', () => {
     const withWorkspaceId = (workspaceId: string) => ({
       ...activeReply,
-      entries: [{ workspaceId, snapshot }],
+      entries: [{ workspaceId, snapshot, attention: 'progressing' }],
     })
 
     expect(getActiveIssuesRpc.output.safeParse(withWorkspaceId('w1')).success).toBe(true)
@@ -89,7 +93,7 @@ describe('getActiveIssuesRpc', () => {
     expect(
       getActiveIssuesRpc.output.safeParse({
         kind: 'active-issues',
-        entries: [{ workspaceId: 'w1', snapshot, extra: true }],
+        entries: [{ workspaceId: 'w1', snapshot, attention: 'progressing', extra: true }],
       }).success,
     ).toBe(false)
     expect(getActiveIssuesRpc.output.safeParse({ kind: 'active-issues', entries: [{ snapshot }] }).success).toBe(false)
@@ -109,5 +113,21 @@ describe('getActiveIssuesRpc', () => {
     expect(getActiveIssuesRpc.input.safeParse({ workspaceId: '' }).success).toBe(false)
     expect(getActiveIssuesRpc.input.safeParse({ workspaceId: 'x'.repeat(257) }).success).toBe(false)
     expect(getActiveIssuesRpc.input.safeParse({ workspaceId: 'w1', extra: 1 }).success).toBe(false)
+  })
+
+  it('rpc_entry_requires_a_known_attention_value_and_rejects_others', () => {
+    const withAttention = (attention: unknown) => ({
+      ...activeReply,
+      entries: [{ workspaceId: 'w1', snapshot, attention }],
+    })
+
+    for (const attention of ['progressing', 'waiting_on_you', 'looping']) {
+      expect(getActiveIssuesRpc.output.safeParse(withAttention(attention)).success).toBe(true)
+    }
+    expect(getActiveIssuesRpc.output.safeParse(withAttention('stuck')).success).toBe(false)
+    expect(getActiveIssuesRpc.output.safeParse(withAttention(null)).success).toBe(false)
+    expect(
+      getActiveIssuesRpc.output.safeParse({ ...activeReply, entries: [{ workspaceId: 'w1', snapshot }] }).success,
+    ).toBe(false)
   })
 })

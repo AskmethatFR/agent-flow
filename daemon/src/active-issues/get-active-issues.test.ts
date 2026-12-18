@@ -102,6 +102,7 @@ describe('getActiveIssues', () => {
       entries: [
         {
           workspaceId: 'w-42',
+          attention: 'waiting_on_you',
           snapshot: expect.objectContaining({
             issue: '#42',
             title: 'Plan #42',
@@ -177,6 +178,7 @@ describe('getActiveIssues', () => {
       entries: [
         {
           workspaceId: 'w-42',
+          attention: 'progressing',
           snapshot: expect.objectContaining({
             issue: '#42',
             requestsUnreadable: true,
@@ -246,6 +248,7 @@ describe('getActiveIssues', () => {
       entries: [
         {
           workspaceId: currentWorkspaceId,
+          attention: 'progressing',
           label: 'Current workspace only',
           snapshot: expect.objectContaining({ issue: '#42', title: 'Plan #42' }),
         },
@@ -472,5 +475,52 @@ describe('getActiveIssues', () => {
     const serialized = JSON.stringify({ projection, reply })
     expect(serialized).not.toContain(sentinelPath)
     expect(serialized).not.toContain(sentinelUrl)
+  })
+
+  it('discovery_entry_carries_attention_of_readable_issue', async () => {
+    const current = worktreeOf('current')
+    const visible = worktreeOf('visible', planOf('#42', 'in_progress'))
+    const source = sourceOf(currentDescriptor(current), [
+      descriptorOf('w-42', currentProjectId, 'needs_input', visible),
+    ])
+
+    const reply = await getActiveIssues(source)
+
+    expect(reply).toEqual({
+      kind: 'active-issues',
+      scope: 'current-project',
+      omittedActiveIssues: 0,
+      entries: [
+        {
+          workspaceId: 'w-42',
+          attention: 'waiting_on_you',
+          snapshot: expect.objectContaining({ issue: '#42', title: 'Plan #42' }),
+        },
+      ],
+    })
+  })
+
+  it('discovery_current_workspace_fallback_entry_carries_attention', async () => {
+    const current = worktreeOf('current', planOf('#42', 'in_progress'))
+    const source: ActiveIssueSource = {
+      ref: () => ({ refresh: async () => descriptorOf(currentWorkspaceId, currentProjectId, 'needs_input', current) }),
+      list: async () => Promise.reject(new Error('permission denied')),
+    }
+
+    const reply = await getActiveIssues(source)
+
+    expect(reply).toEqual({
+      kind: 'active-issues',
+      scope: 'current-workspace-only',
+      omittedActiveIssues: 0,
+      entries: [
+        {
+          workspaceId: currentWorkspaceId,
+          attention: 'waiting_on_you',
+          label: 'Current workspace only',
+          snapshot: expect.objectContaining({ issue: '#42', title: 'Plan #42' }),
+        },
+      ],
+    })
   })
 })

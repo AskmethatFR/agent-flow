@@ -38,6 +38,7 @@
 - `features/phase-5/loop-detection.feature` — #6 Loop detection, S1-S3 and S7 run (#235, #236), the rest `@wip`: a failing vitest run keeps a fingerprint per failing test and no message text (S1), a passing run none (S2), both live since #235 ([[verified-fact-2]]); three identical failures mark the step Looping (S3, #236), shorter or broken sequences and failures on other steps do not (S4, S7, #236), noise-only differences count as the same (S5), cucumber-js failures count too (S6); design [[drift-detection]]
 - `features/phase-5/drift-e2e.feature` — #6 Drift on a re-run of issue #77, S1 and S2 run in CI (#240) on the recorded-run fixtures, the live re-run is the `@manual` runbook (S3), no `@wip` left: each provoked drift type is detected (S1) and the normal run's false positives are counted against the zero bar (S2); design [[drift-detection]]
 - `features/phase-6/active-issue-discovery.feature` — #266 Active issue discovery: the active worktrees of the current project are gathered with their file-only snapshots (S1), capped at twenty (S2), disclosed with no workspace path or repository URL (S3), and a denied enumeration falls back to the current workspace with the `current-workspace-only` scope (S4); decision record [[active-issue-discovery]]
+- `features/phase-6/issue-attention.feature` — #275 Issue attention: a readable active issue carries an attention state computed in core, waiting on you before looping before progressing (S1)
 
 ## T2
 
