@@ -1,0 +1,113 @@
+import { describe, expect, expectTypeOf, it } from 'vitest'
+import type { z } from 'zod'
+import type { Snapshot } from '@agent-flow/core/snapshot'
+import type { ActiveIssuesReply } from '@agent-flow/daemon/active-issues'
+import { getActiveIssuesRpc } from './active-issues-rpc'
+
+type SchemaReply = z.output<typeof getActiveIssuesRpc.output>
+
+const snapshot: Snapshot = {
+  issue: '#42',
+  title: 'Plan',
+  steps: [],
+  currentStepId: null,
+  currentAgent: null,
+  ci: null,
+  unattachedFacts: [],
+  omittedUnattachedFacts: 0,
+  queue: [],
+  omittedRequests: 0,
+  requestsUnreadable: false,
+  errors: [],
+}
+
+const activeReply = {
+  kind: 'active-issues' as const,
+  scope: 'current-project' as const,
+  entries: [{ workspaceId: 'w1', snapshot }],
+  omittedActiveIssues: 0,
+}
+
+describe('getActiveIssuesRpc', () => {
+  it('is named get-active-issues, the closest name defineRpc accepts to getActiveIssues', () => {
+    expect(getActiveIssuesRpc.name).toBe('get-active-issues')
+  })
+
+  it('mirrors the daemon reply field for field', () => {
+    expectTypeOf<SchemaReply>().toEqualTypeOf<ActiveIssuesReply>()
+  })
+
+  it('accepts an active-issues reply and a refusal', () => {
+    expect(getActiveIssuesRpc.output.parse(activeReply)).toEqual(activeReply)
+    const refused = { kind: 'refused', reason: 'unknown-worktree' }
+    expect(getActiveIssuesRpc.output.parse(refused)).toEqual(refused)
+  })
+
+  it('accepts the current-workspace fallback label', () => {
+    const labelled = {
+      ...activeReply,
+      entries: [{ workspaceId: 'w1', snapshot, label: 'Current workspace only' }],
+    }
+
+    expect(getActiveIssuesRpc.output.safeParse(labelled).success).toBe(true)
+  })
+
+  it('requires a current-project or current-workspace-only scope', () => {
+    expect(
+      getActiveIssuesRpc.output.safeParse({ ...activeReply, scope: 'current-workspace-only' }).success,
+    ).toBe(true)
+    expect(getActiveIssuesRpc.output.safeParse({ ...activeReply, scope: 'other' }).success).toBe(false)
+    const { scope: _, ...withoutScope } = activeReply
+    expect(getActiveIssuesRpc.output.safeParse(withoutScope).success).toBe(false)
+  })
+
+  it('accepts at most twenty entries', () => {
+    const entries = Array.from({ length: 20 }, (_, index) => ({ workspaceId: `w${index}`, snapshot }))
+
+    expect(getActiveIssuesRpc.output.safeParse({ ...activeReply, entries }).success).toBe(true)
+    expect(
+      getActiveIssuesRpc.output.safeParse({
+        ...activeReply,
+        entries: [...entries, { workspaceId: 'w21', snapshot }],
+      }).success,
+    ).toBe(false)
+  })
+
+  it('accepts only a bounded entry workspaceId', () => {
+    const withWorkspaceId = (workspaceId: string) => ({
+      ...activeReply,
+      entries: [{ workspaceId, snapshot }],
+    })
+
+    expect(getActiveIssuesRpc.output.safeParse(withWorkspaceId('w1')).success).toBe(true)
+    expect(getActiveIssuesRpc.output.safeParse(withWorkspaceId('x'.repeat(257))).success).toBe(false)
+  })
+
+  it('rejects an unknown kind, refusal reason or entry field', () => {
+    expect(getActiveIssuesRpc.output.safeParse({ kind: 'other' }).success).toBe(false)
+    expect(getActiveIssuesRpc.output.safeParse({ kind: 'refused', reason: 'nope' }).success).toBe(false)
+    expect(
+      getActiveIssuesRpc.output.safeParse({
+        kind: 'active-issues',
+        entries: [{ workspaceId: 'w1', snapshot, extra: true }],
+      }).success,
+    ).toBe(false)
+    expect(getActiveIssuesRpc.output.safeParse({ kind: 'active-issues', entries: [{ snapshot }] }).success).toBe(false)
+  })
+
+  it('requires a non-negative integer omittedActiveIssues count', () => {
+    expect(getActiveIssuesRpc.output.safeParse({ ...activeReply, omittedActiveIssues: 1 }).success).toBe(true)
+    const { omittedActiveIssues: _, ...withoutCount } = activeReply
+    expect(getActiveIssuesRpc.output.safeParse(withoutCount).success).toBe(false)
+    for (const omittedActiveIssues of [-1, 1.5]) {
+      expect(getActiveIssuesRpc.output.safeParse({ ...activeReply, omittedActiveIssues }).success).toBe(false)
+    }
+  })
+
+  it('accepts only a bounded workspaceId', () => {
+    expect(getActiveIssuesRpc.input.safeParse({ workspaceId: 'w1' }).success).toBe(true)
+    expect(getActiveIssuesRpc.input.safeParse({ workspaceId: '' }).success).toBe(false)
+    expect(getActiveIssuesRpc.input.safeParse({ workspaceId: 'x'.repeat(257) }).success).toBe(false)
+    expect(getActiveIssuesRpc.input.safeParse({ workspaceId: 'w1', extra: 1 }).success).toBe(false)
+  })
+})

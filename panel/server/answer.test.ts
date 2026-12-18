@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { PluginServerContext } from '@getpaseo/plugin/server'
 import contribute from '../index.server.ts'
+import { getActiveIssuesRpc } from '../shared/active-issues-rpc.ts'
 import { answerRequestRpc } from '../shared/answer-rpc.ts'
 import { getSnapshotRpc } from '../shared/snapshot-rpc.ts'
 
@@ -30,11 +31,15 @@ const registered = (): { contract: unknown; handler: Handler }[] => {
   return handlers
 }
 
-const answerHandler = (): Handler => registered().find(({ contract }) => contract === answerRequestRpc)!.handler
+const answerHandler = (): Handler => {
+  const handler = registered().find(({ contract }) => contract === answerRequestRpc)?.handler
+  if (handler === undefined) throw new Error('answerRequestRpc is not registered')
+  return handler
+}
 
 describe('answer registration', () => {
-  it('serves the snapshot and the answer RPCs', () => {
-    expect(registered().map(({ contract }) => contract)).toEqual([getSnapshotRpc, answerRequestRpc])
+  it('serves the snapshot, answer and active-issues RPCs', () => {
+    expect(registered().map(({ contract }) => contract)).toEqual([getSnapshotRpc, answerRequestRpc, getActiveIssuesRpc])
   })
 
   it('refuses an answer for a workspace the host does not know', async () => {

@@ -3,10 +3,11 @@ id: "glossary"
 type: "functional"
 owner: "pm"
 status: "current"
-updated: "2026-12-10"
+updated: "2026-12-18"
 links:
   - "feature-catalog"
   - "verified-facts"
+  - "active-issue-discovery"
 answers:
   - "Which role ids can write a decision?"
   - "What does a decision record mean in the business?"
@@ -23,6 +24,7 @@ answers:
   - "What is a fact, and what do a fact's origin, source and label mean?"
   - "What do declared fact, verified fact and unattached fact mean?"
   - "What do CI fact, head commit and issue-level fact mean, and what are the CI states?"
+  - "What do active worktree, active issue snapshot and current workspace only mean?"
 decided_in:
   - "#21"
   - "#83"
@@ -40,6 +42,7 @@ decided_in:
   - "#176"
   - "#216"
   - "#219"
+  - "#266"
 ---
 
 # Glossary — ubiquitous language
@@ -87,6 +90,9 @@ decided_in:
 | **unsafe layout** | A shape of `.agent-flow/` the contract check refuses instead of reading: a contract file that is a symlink, a file whose name is not a contract, a leftover temporary file, or no `.agent-flow/` at all. |
 | **OpenCode launcher** | The wrapper, `rules/opencode/agent-flow-opencode`, through which OpenCode users start OpenCode. It checks `AGENT_FLOW_HOME` before OpenCode starts: unless it names this checkout, it refuses with one line on stderr and OpenCode does not start. |
 | **path entry** | One element of a scope's paths. Safe means repo-relative and specific; an entry that is absolute, climbs out of the repository, matches everything or looks like a command is unsafe and refused. |
+| **active worktree** | A host worktree of the current project whose host status is not `done` and whose accepted plan has at least one step not done. Active-issue discovery lists active worktrees only, up to twenty. |
+| **active issue snapshot** | The file-only snapshot core builds for an active worktree during discovery: the same snapshot shape, computed from the worktree's files and host-state records with no host agent, CI or git read. |
+| **current workspace only** | The scope of an active-issue discovery reply when the host refused to enumerate the project's worktrees: the reply carries only the current workspace's snapshot, not the other worktrees of its project. Distinct from the `current-project` scope, which says the enumeration succeeded even when no worktree is active. |
 
 ### Facts
 
