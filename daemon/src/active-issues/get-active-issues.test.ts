@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ReadIo } from '../snapshot/read-agent-flow-file'
 import { createGetActiveIssues } from './get-active-issues'
 import type { ActiveIssueDescriptor, ActiveIssueSource } from './get-active-issues'
+import { workspaceDescriptorOf } from './workspace-descriptor'
 
 const now = new Date('2026-12-01T10:00:00.000Z')
 const currentWorkspaceId = 'w-current'
@@ -319,5 +320,51 @@ describe('getActiveIssues', () => {
     expect(reply.entries).toHaveLength(20)
     const droppedFolder = join(root, 'active-21', '.agent-flow')
     expect(opened.filter((path) => path.startsWith(droppedFolder))).toEqual([join(droppedFolder, 'plan.json')])
+  })
+
+  it('descriptor_sentinels_not_disclosed', async () => {
+    const current = worktreeOf('current')
+    const visible = worktreeOf('visible', planOf('#42', 'in_progress'))
+    const sentinelPath = join(root, 'sentinel-path-7f3a')
+    const sentinelUrl = 'https://git.example.test/sentinel-repository-5e8f.git'
+    const planted = {
+      id: 'w-42',
+      projectId: currentProjectId,
+      status: 'running',
+      project: {
+        checkout: {
+          worktreeRoot: visible,
+          cwd: sentinelPath,
+          mainRepoRoot: sentinelPath,
+          remoteUrl: sentinelUrl,
+        },
+      },
+      projectRootPath: sentinelPath,
+      workspaceDirectory: sentinelPath,
+      gitRuntime: { remoteUrl: sentinelUrl },
+    }
+
+    const projection = workspaceDescriptorOf(planted)
+    expect(projection).toEqual({
+      workspaceId: 'w-42',
+      projectId: currentProjectId,
+      status: 'running',
+      worktreeRoot: visible,
+    })
+
+    const reply = await getActiveIssues(sourceOf(currentDescriptor(current), [planted]))
+    expect(reply).toEqual({
+      kind: 'active-issues',
+      omittedActiveIssues: 0,
+      entries: [
+        expect.objectContaining({
+          workspaceId: 'w-42',
+          snapshot: expect.objectContaining({ issue: '#42' }),
+        }),
+      ],
+    })
+    const serialized = JSON.stringify({ projection, reply })
+    expect(serialized).not.toContain(sentinelPath)
+    expect(serialized).not.toContain(sentinelUrl)
   })
 })

@@ -19,3 +19,8 @@ Feature: Discover active issue snapshots
     Given twenty-one active worktrees in the current project
     When the operator asks for active issue snapshots
     Then the reply contains twenty snapshots and reports one active issue omitted
+  @scenario:S3
+  Scenario: Discovery discloses no workspace path or repository URL
+    Given an active worktree's host descriptor carries a sentinel path and repository URL
+    When the operator asks for active issue snapshots
+    Then the reply contains its issue snapshot but neither sentinel

@@ -15,6 +15,8 @@ type DiscoveryWorld = {
   source: ActiveIssueSource
   reply: ActiveIssuesReply
   requestId?: string
+  sentinelPath?: string
+  sentinelRepositoryUrl?: string
 }
 
 const currentWorkspaceId = 'w-current'
@@ -94,6 +96,39 @@ Given(
   },
 )
 
+Given(
+  "an active worktree's host descriptor carries a sentinel path and repository URL",
+  function (this: DiscoveryWorld): void {
+    this.root = realpathSync(mkdtempSync(join(tmpdir(), 'active-issue-discovery-')))
+    this.currentWorktree = join(this.root, 'current')
+    mkdirSync(join(this.currentWorktree, '.agent-flow'), { recursive: true })
+    this.sentinelPath = join(this.root, 'sentinel-workspace-path-7f3a')
+    this.visibleWorktree = join(this.root, 'visible')
+    mkdirSync(join(this.visibleWorktree, '.agent-flow'), { recursive: true })
+    writePlan(this.visibleWorktree, 'in_progress')
+    this.visibleId = visibleId
+    this.sentinelRepositoryUrl = 'https://git.example.test/sentinel-repository-5e8f.git'
+    const current = descriptorOf(currentWorkspaceId, currentProjectId, 'running', this.currentWorktree)
+    const visible = {
+      ...descriptorOf(visibleId, currentProjectId, 'running', this.visibleWorktree),
+      project: {
+        checkout: {
+          worktreeRoot: this.visibleWorktree,
+          cwd: this.sentinelPath,
+          remoteUrl: this.sentinelRepositoryUrl,
+        },
+      },
+      projectRootPath: this.sentinelPath,
+      workspaceDirectory: this.sentinelPath,
+      gitRuntime: { remoteUrl: this.sentinelRepositoryUrl },
+    }
+    this.source = {
+      ref: (workspaceId) => ({ refresh: async () => (workspaceId === currentWorkspaceId ? current : null) }),
+      list: async () => ({ entries: [visible] }),
+    }
+  },
+)
+
 Given('twenty-one active worktrees in the current project', function (this: DiscoveryWorld): void {
   this.root = realpathSync(mkdtempSync(join(tmpdir(), 'active-issue-discovery-')))
   this.currentWorktree = join(this.root, 'current')
@@ -155,6 +190,19 @@ Then("the reply contains issue #42's snapshot with its read error", function (th
   assert.deepEqual(
     entry.snapshot.errors.map(({ file, message }) => ({ file, message })),
     [{ file: 'requests.jsonl', message: 'cannot be read' }],
+  )
+})
+
+Then('the reply contains its issue snapshot but neither sentinel', function (this: DiscoveryWorld): void {
+  const entry = activeEntriesOf(this.reply).find(({ workspaceId }) => workspaceId === this.visibleId)
+  assert.ok(entry, 'the active worktree is missing from the reply')
+  assert.equal(entry.snapshot.issue, '#42')
+  const serializedReply = JSON.stringify(this.reply)
+  assert.equal(serializedReply.includes(this.sentinelPath ?? ''), false, 'the reply discloses the workspace path')
+  assert.equal(
+    serializedReply.includes(this.sentinelRepositoryUrl ?? ''),
+    false,
+    'the reply discloses the repository URL',
   )
 })
 

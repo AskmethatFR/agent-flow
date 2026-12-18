@@ -6,16 +6,11 @@ import type { Snapshot } from '@agent-flow/core/snapshot'
 import { readAgentFlowFile } from '../snapshot/read-agent-flow-file'
 import type { ReadIo } from '../snapshot/read-agent-flow-file'
 import { readSnapshotFiles } from '../snapshot/snapshot-inputs'
-import { realPathOf, worktreeRootOf } from '../snapshot/worktree-root'
+import { realPathOf } from '../snapshot/worktree-root'
+import { workspaceDescriptorOf } from './workspace-descriptor'
+import type { ActiveIssueDescriptor } from './workspace-descriptor'
 
-export type ActiveIssueDescriptor = {
-  readonly id: string
-  readonly projectId: string
-  readonly status: string
-  readonly project?: {
-    readonly checkout: { readonly worktreeRoot?: string | null }
-  } | null
-}
+export type { ActiveIssueDescriptor } from './workspace-descriptor'
 
 export type ActiveIssueListOptions = {
   readonly filter: { readonly projectId: string }
@@ -77,13 +72,14 @@ const listedOf = async (
 
 function* candidatesOf(io: ReadIo, listed: readonly ActiveIssueDescriptor[]): Generator<Candidate> {
   for (const descriptor of listed) {
-    const root = worktreeRootOf(descriptor)
-    const realWorktree = root === null ? null : realPathOf(io, root)
+    const projected = workspaceDescriptorOf(descriptor)
+    if (projected === null) continue
+    const realWorktree = realPathOf(io, projected.worktreeRoot)
     if (realWorktree === null) continue
     yield {
-      workspaceId: descriptor.id,
-      projectId: descriptor.projectId,
-      hostStatus: descriptor.status,
+      workspaceId: projected.workspaceId,
+      projectId: projected.projectId,
+      hostStatus: projected.status,
       realWorktree,
       plan: readAgentFlowFile(io, realWorktree, 'plan.json'),
     }
@@ -97,10 +93,11 @@ export const createGetActiveIssues =
     if (!parsed.success) return refused
     const current = await lookupOf(source, parsed.data.workspaceId)
     if (current === null) return refused
-    const { projectId } = current
+    const projectedCurrent = workspaceDescriptorOf(current)
+    if (projectedCurrent === null) return refused
+    const { projectId, worktreeRoot } = projectedCurrent
     if (typeof projectId !== 'string' || projectId.length === 0) return refused
-    const worktreeRoot = worktreeRootOf(current)
-    if (worktreeRoot === null || realPathOf(io, worktreeRoot) === null) return refused
+    if (realPathOf(io, worktreeRoot) === null) return refused
     const listed = await listedOf(source, projectId)
     if (listed === null) return { kind: 'active-issues', entries: [], omittedActiveIssues: 0 }
     const candidates = Array.from(candidatesOf(io, listed))
