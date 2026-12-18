@@ -24,6 +24,7 @@ export type ActiveIssueSource = {
 export type ActiveIssueEntry = {
   readonly workspaceId: string
   readonly snapshot: Snapshot
+  readonly label?: string
 }
 
 export type ActiveIssuesReply =
@@ -86,6 +87,20 @@ function* candidatesOf(io: ReadIo, listed: readonly ActiveIssueDescriptor[]): Ge
   }
 }
 
+const currentWorkspaceFallbackOf = (
+  { io, now, home, env }: GetActiveIssuesDeps,
+  workspaceId: string,
+  realWorktree: string,
+): ActiveIssuesReply => {
+  const snapshot = buildSnapshot(readSnapshotFiles({ io, home, env }, realWorktree), now())
+  if (snapshot.issue === null) return { kind: 'active-issues', entries: [], omittedActiveIssues: 0 }
+  return {
+    kind: 'active-issues',
+    entries: [{ workspaceId, snapshot, label: 'Current workspace only' }],
+    omittedActiveIssues: 0,
+  }
+}
+
 export const createGetActiveIssues =
   ({ io, now, home, env }: GetActiveIssuesDeps) =>
   async (request: unknown, source: ActiveIssueSource): Promise<ActiveIssuesReply> => {
@@ -97,9 +112,12 @@ export const createGetActiveIssues =
     if (projectedCurrent === null) return refused
     const { projectId, worktreeRoot } = projectedCurrent
     if (typeof projectId !== 'string' || projectId.length === 0) return refused
-    if (realPathOf(io, worktreeRoot) === null) return refused
+    const realWorktree = realPathOf(io, worktreeRoot)
+    if (realWorktree === null) return refused
     const listed = await listedOf(source, projectId)
-    if (listed === null) return { kind: 'active-issues', entries: [], omittedActiveIssues: 0 }
+    if (listed === null) {
+      return currentWorkspaceFallbackOf({ io, now, home, env }, parsed.data.workspaceId, realWorktree)
+    }
     const candidates = Array.from(candidatesOf(io, listed))
     const { kept, omitted } = activeWorktreesOf(candidates, projectId)
     const entries = kept.map(({ workspaceId, realWorktree }) => ({

@@ -205,6 +205,26 @@ describe('getActiveIssues', () => {
     expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [], omittedActiveIssues: 0 })
   })
 
+  it('refused_enumeration_current_workspace_fallback', async () => {
+    const current = worktreeOf('current', planOf('#42', 'in_progress'))
+    const source: ActiveIssueSource = {
+      ref: () => ({ refresh: async () => currentDescriptor(current) }),
+      list: async () => Promise.reject(new Error('permission denied')),
+    }
+
+    expect(await getActiveIssues(source)).toEqual({
+      kind: 'active-issues',
+      omittedActiveIssues: 0,
+      entries: [
+        {
+          workspaceId: currentWorkspaceId,
+          label: 'Current workspace only',
+          snapshot: expect.objectContaining({ issue: '#42', title: 'Plan #42' }),
+        },
+      ],
+    })
+  })
+
   it('refuses an invalid request without reading a worktree', async () => {
     const current = worktreeOf('current')
 

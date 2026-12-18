@@ -24,3 +24,8 @@ Feature: Discover active issue snapshots
     Given an active worktree's host descriptor carries a sentinel path and repository URL
     When the operator asks for active issue snapshots
     Then the reply contains its issue snapshot but neither sentinel
+  @scenario:S4
+  Scenario: Denied enumeration falls back to the current workspace
+    Given the host refuses enumeration and the current workspace has a readable snapshot
+    When the operator asks for active issue snapshots
+    Then the reply contains only that snapshot labelled "Current workspace only"

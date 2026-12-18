@@ -6,6 +6,7 @@ const ActiveIssueEntrySchema = z
   .strictObject({
     workspaceId: z.string(),
     snapshot: SnapshotSchema,
+    label: z.string().optional(),
   })
   .readonly()
 

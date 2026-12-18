@@ -129,6 +129,21 @@ Given(
   },
 )
 
+Given(
+  'the host refuses enumeration and the current workspace has a readable snapshot',
+  function (this: DiscoveryWorld): void {
+    this.root = realpathSync(mkdtempSync(join(tmpdir(), 'active-issue-discovery-')))
+    this.currentWorktree = join(this.root, 'current')
+    mkdirSync(join(this.currentWorktree, '.agent-flow'), { recursive: true })
+    writePlan(this.currentWorktree, 'in_progress')
+    const current = descriptorOf(currentWorkspaceId, currentProjectId, 'running', this.currentWorktree)
+    this.source = {
+      ref: (workspaceId) => ({ refresh: async () => (workspaceId === currentWorkspaceId ? current : null) }),
+      list: async () => Promise.reject(new Error('permission denied')),
+    }
+  },
+)
+
 Given('twenty-one active worktrees in the current project', function (this: DiscoveryWorld): void {
   this.root = realpathSync(mkdtempSync(join(tmpdir(), 'active-issue-discovery-')))
   this.currentWorktree = join(this.root, 'current')
@@ -215,6 +230,16 @@ Then(
     assert.equal(this.reply.omittedActiveIssues, 1)
   },
 )
+
+Then('the reply contains only that snapshot labelled "Current workspace only"', function (this: DiscoveryWorld): void {
+  const entries = activeEntriesOf(this.reply)
+  assert.equal(entries.length, 1)
+  const entry = entries[0]
+  assert.ok(entry, 'the current workspace snapshot is missing from the reply')
+  assert.equal(entry.workspaceId, currentWorkspaceId)
+  assert.equal(entry.snapshot.issue, '#42')
+  assert.equal((entry as { readonly label?: string }).label, 'Current workspace only')
+})
 
 After(function (this: DiscoveryWorld): void {
   if (this.root !== undefined) rmSync(this.root, { recursive: true, force: true })

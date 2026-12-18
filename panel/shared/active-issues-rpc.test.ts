@@ -42,6 +42,15 @@ describe('getActiveIssuesRpc', () => {
     expect(getActiveIssuesRpc.output.parse(refused)).toEqual(refused)
   })
 
+  it('accepts the current-workspace fallback label', () => {
+    const labelled = {
+      ...activeReply,
+      entries: [{ workspaceId: 'w1', snapshot, label: 'Current workspace only' }],
+    }
+
+    expect(getActiveIssuesRpc.output.safeParse(labelled).success).toBe(true)
+  })
+
   it('rejects an unknown kind, refusal reason or entry field', () => {
     expect(getActiveIssuesRpc.output.safeParse({ kind: 'other' }).success).toBe(false)
     expect(getActiveIssuesRpc.output.safeParse({ kind: 'refused', reason: 'nope' }).success).toBe(false)
