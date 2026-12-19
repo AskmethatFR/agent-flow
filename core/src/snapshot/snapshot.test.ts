@@ -2152,7 +2152,6 @@ describe('buildSnapshot with a queue', () => {
     ['a schema violation', planText(step({ id: 's4', status: 'paused' }))],
     ['text that is not JSON', '{'],
     ['an oversized document', 'x'.repeat(1_048_577)],
-    ['a missing file', { unavailable: 'missing' } as const],
     ['an unreadable file', { unavailable: 'unreadable' } as const],
     ['a too-large file', { unavailable: 'too-large' } as const],
   ])('keeps the queue on a plan rejected for %s, its errors after the plan error', (_, plan) => {
@@ -2160,6 +2159,12 @@ describe('buildSnapshot with a queue', () => {
     expect(snapshot.queue).toStrictEqual([queued('r-1')])
     expect(snapshot.errors.map(({ file }) => file)).toStrictEqual(['plan.json', 'requests.jsonl'])
     expect(snapshot.errors[1]).toStrictEqual(badRequestError)
+  })
+
+  it('keeps the queue and the requests error, with no plan error, when the plan file is missing', () => {
+    const snapshot = buildSnapshot({ plan: { unavailable: 'missing' }, requests: `${requestLine('r-1')}\n{` }, now)
+    expect(snapshot.queue).toStrictEqual([queued('r-1')])
+    expect(snapshot.errors).toStrictEqual([badRequestError])
   })
 
   it('orders the queue errors after the unattached-entry errors and before the CI and agent errors', () => {
