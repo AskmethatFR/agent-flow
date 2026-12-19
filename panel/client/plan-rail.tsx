@@ -1,16 +1,11 @@
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { toDisplayText } from './display-text.ts'
+import { snapshotErrorLines } from './snapshot-error-line'
 import { StepDetail } from './step-detail.tsx'
 import type { SnapshotReply } from './use-snapshot-polling.ts'
 
 type Snapshot = Extract<SnapshotReply, { kind: 'snapshot' }>['snapshot']
-type SnapshotError = Snapshot['errors'][number]
-
-const errorLine = ({ file, location, field, message }: SnapshotError): string =>
-  toDisplayText(
-    [file, location === null ? null : String(location), field, message].filter((part) => part !== null).join(' · '),
-  )
 
 type PlanRailProps = { snapshot: Snapshot; textColor: string; errorColor: string; accentColor: string }
 
@@ -51,9 +46,9 @@ export const PlanRail = ({ snapshot, textColor, errorColor, accentColor }: PlanR
         </View>
       ))}
       {snapshot.errors.length === 0 ? null : <Text style={{ color: errorColor }}>Snapshot errors</Text>}
-      {snapshot.errors.map((error, index) => (
-        <Text key={index} style={{ color: errorColor }}>
-          {errorLine(error)}
+      {snapshotErrorLines(snapshot.errors).map((row) => (
+        <Text key={row.key} style={{ color: errorColor }}>
+          {row.line}
         </Text>
       ))}
     </View>

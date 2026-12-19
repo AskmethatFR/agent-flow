@@ -1,6 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react-test-renderer'
-import { renderPanel } from './testing/render-panel.tsx'
+import { renderPanel as renderPanelWithHost } from './testing/render-panel'
+
+const emptyActiveIssuesReply = {
+  kind: 'active-issues',
+  scope: 'current-project',
+  entries: [],
+  omittedActiveIssues: 0,
+} as const
+
+const renderPanel: typeof renderPanelWithHost = (invoke, options = {}) =>
+  renderPanelWithHost(
+    async (method, input) => (method === 'get-active-issues' ? emptyActiveIssuesReply : invoke(method, input)),
+    options,
+  )
 
 const step = (id: string, title: string, status = 'todo', timeSpent: { milliseconds: number; label: string } | null = null) => ({
   id,
@@ -45,6 +58,18 @@ const snapshotReply = (overrides: Record<string, unknown> = {}) => ({
     errors: [],
     ...overrides,
   },
+})
+
+const activeReply = (
+  workspaceId: string,
+  issue: string,
+  title: string,
+  attention: 'progressing' | 'waiting_on_you' | 'looping' | 'unknown' = 'progressing',
+) => ({
+  kind: 'active-issues' as const,
+  scope: 'current-project' as const,
+  entries: [{ workspaceId, snapshot: snapshotReply({ issue, title }).snapshot, attention }],
+  omittedActiveIssues: 0,
 })
 
 describe('AgentFlowPanel', () => {
@@ -203,13 +228,13 @@ describe('AgentFlowPanel states', () => {
 
   it('shows the loading copy until the first reply', async () => {
     const panel = await renderPanel(() => new Promise(() => {}))
-    expect(panel.texts()).toEqual(['Loading the plan…'])
+    expect(panel.texts()).toEqual(['No active issues.', 'Loading the plan…'])
     await panel.unmount()
   })
 
   it('shows the refusal copy for a workspace the host does not know', async () => {
     const panel = await renderPanel(async () => ({ kind: 'refused', reason: 'unknown-worktree' }))
-    expect(panel.texts()).toEqual(['Agent Flow cannot read this workspace.'])
+    expect(panel.texts()).toEqual(['No active issues.', 'Agent Flow cannot read this workspace.'])
     await panel.unmount()
   })
 
@@ -228,7 +253,7 @@ describe('AgentFlowPanel states', () => {
         return snapshotReply()
       })
       const panel = await renderPanel(invoke)
-      expect(panel.texts()).toEqual(['The Agent Flow server did not answer. Retrying.'])
+      expect(panel.texts()).toEqual(['No active issues.', 'The Agent Flow server did not answer. Retrying.'])
 
       failing = false
       await settle(2_000)
@@ -239,7 +264,7 @@ describe('AgentFlowPanel states', () => {
     it('treats a reply that fails the contract as unreachable and keeps polling', async () => {
       const invoke = vi.fn(async () => ({ kind: 'bogus' }))
       const panel = await renderPanel(invoke)
-      expect(panel.texts()).toEqual(['The Agent Flow server did not answer. Retrying.'])
+      expect(panel.texts()).toEqual(['No active issues.', 'The Agent Flow server did not answer. Retrying.'])
 
       await settle(2_000)
       expect(invoke).toHaveBeenCalledTimes(2)
@@ -257,7 +282,7 @@ describe('AgentFlowPanel states', () => {
 
       failing = true
       await settle(2_000)
-      expect(panel.texts()).toEqual(['The Agent Flow server did not answer. Retrying.'])
+      expect(panel.texts()).toEqual(['No active issues.', 'The Agent Flow server did not answer. Retrying.'])
       await panel.unmount()
     })
   })
@@ -345,7 +370,7 @@ describe('AgentFlowPanel theme and layout', () => {
     expect(panel.texts()).toContain('Add login')
 
     await panel.update('w2')
-    expect(panel.texts()).toEqual(['Loading the plan…'])
+    expect(panel.texts()).toEqual(['No active issues.', 'Loading the plan…'])
     await panel.unmount()
   })
 
@@ -362,7 +387,7 @@ describe('AgentFlowPanel time spent', () => {
   it('shows the time label of the step in progress and marks it as current in the accent colour', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [inProgress], currentStepId: 's1' }))
 
-    expect(panel.texts()).toEqual(['To decide', 'Nothing to decide.', '#42', 'Add login', 'Implement (in_progress)', '38 min', 'Current'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', '#42', 'Add login', 'Implement (in_progress)', '38 min', 'Current'])
     expect(panel.styleOf('Current')?.color).toBe('#08f')
     expect(panel.styleOf('38 min')?.color).toBe('#fff')
     await panel.unmount()
@@ -389,14 +414,14 @@ describe('AgentFlowPanel time spent', () => {
     const done = step('s1', 'Implement', 'done', { milliseconds: 75 * 60_000, label: '1 h 15 min' })
     const panel = await renderPanel(async () => snapshotReply({ steps: [done], currentStepId: null }))
 
-    expect(panel.texts()).toEqual(['To decide', 'Nothing to decide.', '#42', 'Add login', 'Implement (done)', '1 h 15 min'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', '#42', 'Add login', 'Implement (done)', '1 h 15 min'])
     await panel.unmount()
   })
 
   it('shows no time for a step that is not started', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [step('s1', 'Implement')] }))
 
-    expect(panel.texts()).toEqual(['To decide', 'Nothing to decide.', '#42', 'Add login', 'Implement (todo)'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', '#42', 'Add login', 'Implement (todo)'])
     await panel.unmount()
   })
 
@@ -469,7 +494,7 @@ describe('AgentFlowPanel step detail', () => {
   it('shows no detail before any step is pressed', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: twoSteps() }))
 
-    expect(panel.texts()).toEqual(['To decide', 'Nothing to decide.', '#42', 'Add login', 'Write tests (todo)', 'Implement (todo)'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', '#42', 'Add login', 'Write tests (todo)', 'Implement (todo)'])
     await panel.unmount()
   })
 
@@ -487,6 +512,7 @@ describe('AgentFlowPanel step detail', () => {
     await panel.press('Design (todo)')
 
     expect(panel.texts()).toEqual([
+      'No active issues.',
       'To decide',
       'Nothing to decide.',
       '#42',
@@ -678,6 +704,7 @@ describe('AgentFlowPanel step facts', () => {
     await panel.press('Design (todo)')
 
     expect(panel.texts()).toEqual([
+      'No active issues.',
       'To decide',
       'Nothing to decide.',
       '#42',
@@ -712,7 +739,7 @@ describe('AgentFlowPanel step facts', () => {
 
     await panel.press('Design (todo)')
 
-    expect(panel.texts()).toEqual(['To decide', 'Nothing to decide.', '#42', 'Add login', 'Design (todo)', 'No decision logged for this step.'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', '#42', 'Add login', 'Design (todo)', 'No decision logged for this step.'])
     await panel.unmount()
   })
 
@@ -723,6 +750,7 @@ describe('AgentFlowPanel step facts', () => {
     await panel.press('Design (done)')
 
     expect(panel.texts()).toEqual([
+      'No active issues.',
       'To decide',
       'Nothing to decide.',
       '#42',
@@ -741,6 +769,7 @@ describe('AgentFlowPanel step facts', () => {
     await panel.press('Design (done)')
 
     expect(panel.texts()).toEqual([
+      'No active issues.',
       'To decide',
       'Nothing to decide.',
       '#42',
@@ -761,7 +790,7 @@ describe('AgentFlowPanel step facts', () => {
 
     await panel.press(`Design (${status})`)
 
-    expect(panel.texts()).toEqual(['To decide', 'Nothing to decide.', '#42', 'Add login', `Design (${status})`, 'No decision logged for this step.'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', '#42', 'Add login', `Design (${status})`, 'No decision logged for this step.'])
     await panel.unmount()
   })
 
@@ -771,7 +800,7 @@ describe('AgentFlowPanel step facts', () => {
 
     await panel.press('Design (done)')
 
-    expect(panel.texts()).toEqual(['To decide', 'Nothing to decide.', '#42', 'Add login', 'Design (done)', 'No decision logged for this step.'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', '#42', 'Add login', 'Design (done)', 'No decision logged for this step.'])
     await panel.unmount()
   })
 
@@ -782,6 +811,7 @@ describe('AgentFlowPanel step facts', () => {
     await panel.press('Design (done)')
 
     expect(panel.texts()).toEqual([
+      'No active issues.',
       'To decide',
       'Nothing to decide.',
       '#42',
@@ -839,6 +869,7 @@ describe('AgentFlowPanel to decide queue', () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue }))
 
     expect(panel.texts()).toEqual([
+      'No active issues.',
       'To decide',
       'Request: Is the link valid on two devices?',
       'Type: question',
@@ -869,7 +900,7 @@ describe('AgentFlowPanel to decide queue', () => {
   it('shows no waiting line for a request with no waiting time', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [queued('r-1', 'No instant')] }))
 
-    expect(panel.texts()).toEqual(['To decide', 'Request: No instant', 'Type: question', 'Step: s4', 'Blocking', 'Send', '#42', 'Add login', 'No steps yet.'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Request: No instant', 'Type: question', 'Step: s4', 'Blocking', 'Send', '#42', 'Add login', 'No steps yet.'])
     await panel.unmount()
   })
 
@@ -877,7 +908,7 @@ describe('AgentFlowPanel to decide queue', () => {
     const item = { ...queued('drift:added_step:00', 'Refactor the logger'), type: 'added_step', step: 's3', options: ['Approve', 'Reject'], blocking: false, origin: 'detected' }
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [item] }))
 
-    expect(panel.texts()).toEqual(['To decide', 'Detected: Refactor the logger', 'Type: added_step', 'Step: s3', 'Approve', 'Reject', 'Send', '#42', 'Add login', 'No steps yet.'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Detected: Refactor the logger', 'Type: added_step', 'Step: s3', 'Approve', 'Reject', 'Send', '#42', 'Add login', 'No steps yet.'])
     await panel.unmount()
   })
 
@@ -886,21 +917,21 @@ describe('AgentFlowPanel to decide queue', () => {
     const item = { ...queued('drift:out_of_scope:00', 'daemon/‮main.ts'), type: 'out_of_scope', step: null, role: '', options: ['Approve', 'Reject'], blocking: false, origin: 'detected' }
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [item] }))
 
-    expect(panel.texts()).toEqual(['To decide', 'Detected: daemon/main.ts', 'Type: out_of_scope', 'Step: Issue-level', 'Approve', 'Reject', 'Send', '#42', 'Add login', 'No steps yet.'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Detected: daemon/main.ts', 'Type: out_of_scope', 'Step: Issue-level', 'Approve', 'Reject', 'Send', '#42', 'Add login', 'No steps yet.'])
     await panel.unmount()
   })
 
   it('says there is nothing to decide when the queue is empty', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [] }))
 
-    expect(panel.texts()).toEqual(['To decide', 'Nothing to decide.', '#42', 'Add login', 'No steps yet.'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', '#42', 'Add login', 'No steps yet.'])
     await panel.unmount()
   })
 
   it('says the requests cannot be read, and not that there is nothing to decide, when the snapshot flags them unreadable', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [], requestsUnreadable: true }))
 
-    expect(panel.texts()).toEqual(['To decide', 'Requests cannot be read', '#42', 'Add login', 'No steps yet.'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Requests cannot be read', '#42', 'Add login', 'No steps yet.'])
     expect(panel.styleOf('Requests cannot be read')).toEqual({ color: '#fff' })
     await panel.unmount()
   })
@@ -921,6 +952,7 @@ describe('AgentFlowPanel to decide queue', () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [item], requestsUnreadable: true }))
 
     expect(panel.texts()).toEqual([
+      'No active issues.',
       'To decide',
       'Requests cannot be read',
       'Detected: Refactor the logger',
@@ -962,6 +994,7 @@ describe('AgentFlowPanel to decide queue', () => {
     )
 
     expect(panel.texts()).toEqual([
+      'No active issues.',
       'To decide',
       'Request: Which table?',
       'Type: question',
@@ -984,6 +1017,7 @@ describe('AgentFlowPanel to decide queue', () => {
 
     const texts = panel.texts()
     expect(texts.slice(0, texts.indexOf('#42'))).toEqual([
+      'No active issues.',
       'To decide',
       'Request: Approve the rollout?',
       'Type: question',
@@ -1015,6 +1049,7 @@ describe('AgentFlowPanel to decide queue', () => {
     const panel = await renderPanel(async () => snapshotReply({ issue: null, title: null, steps: [], queue, errors }))
 
     expect(panel.texts()).toEqual([
+      'No active issues.',
       'To decide',
       'Request: Which table?',
       'Type: question',
@@ -1038,14 +1073,14 @@ describe('AgentFlowPanel current agent', () => {
   it.each(['running', 'stopped', 'unknown'])('shows the role and the %s state right after the Current marker', async (state) => {
     const panel = await renderPanel(async () => withAgent(agentOf(state)))
 
-    expect(panel.texts()).toEqual(['To decide', 'Nothing to decide.', '#42', 'Add login', 'Implement (in_progress)', '38 min', 'Current', 'Agent: dev-a', state])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', '#42', 'Add login', 'Implement (in_progress)', '38 min', 'Current', 'Agent: dev-a', state])
     await panel.unmount()
   })
 
   it('shows no agent line and keeps the row intact when the snapshot has no current agent', async () => {
     const panel = await renderPanel(async () => withAgent(null))
 
-    expect(panel.texts()).toEqual(['To decide', 'Nothing to decide.', '#42', 'Add login', 'Implement (in_progress)', '38 min', 'Current'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', '#42', 'Add login', 'Implement (in_progress)', '38 min', 'Current'])
     await panel.unmount()
   })
 
@@ -1351,7 +1386,7 @@ describe('AgentFlowPanel answer form', () => {
 
       state.down = true
       await settle(2_000)
-      expect(panel.texts()).toHaveLength(1)
+      expect(panel.texts()).toHaveLength(2)
       state.down = false
       await settle(2_000)
 
@@ -1421,6 +1456,7 @@ describe('AgentFlowPanel answer form', () => {
 
       const texts = panel.texts()
       expect(texts.slice(0, texts.indexOf('#42'))).toEqual([
+        'No active issues.',
         'To decide',
         'Request: Which port?',
         'Type: question',
@@ -1436,7 +1472,7 @@ describe('AgentFlowPanel answer form', () => {
     })
 
     it('names the request of the last answer as safe plain text', async () => {
-      const panel = await answerAndLeave({ kind: 'answered', delivered: true }, [queued('r-1', '‮evil\u0007'), queue[1]!])
+      const panel = await answerAndLeave({ kind: 'answered', delivered: true }, [queued('r-1', '‮evil\u0007'), ...queue.slice(1)])
 
       expect(panel.texts()).toContain('Last answer to: evil')
       await panel.unmount()
@@ -1485,5 +1521,88 @@ describe('AgentFlowPanel, the loop mark (S22)', () => {
     const invoke = async () => snapshotReply()
     const panel = await renderPanel(invoke, { workspaceId: 'w7' })
     expect(panel.texts().filter((text: string) => text === 'Looping')).toHaveLength(0)
+  })
+})
+
+describe('AgentFlowPanel active issues', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('keeps_snapshot_on_screen_and_offers_no_editing_or_workspace_switch_action', async () => {
+    const calls: { method: string; input: unknown }[] = []
+    const invoke = async (method: string, input: unknown) => {
+      calls.push({ method, input })
+      return method === 'get-active-issues' ? activeReply('w8', '#43', 'Fix queue', 'looping') : snapshotReply()
+    }
+    const panel = await renderPanelWithHost(invoke, { workspaceId: 'w7' })
+
+    const texts = panel.texts()
+    expect(texts).toContain('Add login')
+    expect(texts).toContain('#43')
+    expect(texts).toContain('Fix queue')
+    expect(texts).toContain('Looping')
+    expect(calls).toHaveLength(2)
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        { method: 'get-snapshot', input: { workspaceId: 'w7' } },
+        { method: 'get-active-issues', input: { workspaceId: 'w7' } },
+      ]),
+    )
+    await expect(panel.press('#43')).rejects.toThrow('no pressable holds "#43"')
+    expect(calls).toHaveLength(2)
+    await panel.unmount()
+  })
+
+  it('reads active issues once per workspace and ignores a late reply after the workspace changes', async () => {
+    const pending = new Map<string, (reply: unknown) => void>()
+    const invoke = vi.fn(async (method: string, input: unknown) => {
+      const { workspaceId } = input as { workspaceId: string }
+      if (method === 'get-active-issues') {
+        return new Promise<unknown>((resolve) => {
+          pending.set(workspaceId, resolve)
+        })
+      }
+      return snapshotReply({ title: workspaceId })
+    })
+    const activeCalls = () => invoke.mock.calls.filter(([method]) => method === 'get-active-issues')
+    const panel = await renderPanelWithHost(invoke, { workspaceId: 'w1' })
+    expect(activeCalls()).toHaveLength(1)
+
+    await panel.update('w2')
+    expect(activeCalls()).toHaveLength(2)
+    expect(panel.texts()).toContain('w2')
+
+    await act(async () => {
+      pending.get('w1')?.(activeReply('w1', '#45', 'Late reply', 'unknown'))
+    })
+    expect(panel.texts()).not.toContain('Late reply')
+
+    await act(async () => {
+      pending.get('w2')?.(activeReply('w2', '#46', 'Current reply', 'progressing'))
+    })
+    expect(panel.texts()).toContain('Current reply')
+
+    await settle(10_000)
+    expect(activeCalls()).toHaveLength(2)
+    await panel.unmount()
+  })
+
+  it('keeps the snapshot and shows fixed copy when the active-issues read fails', async () => {
+    const invoke = vi.fn(async (method: string) => {
+      if (method === 'get-active-issues') throw new Error('secret active-issue detail')
+      return snapshotReply()
+    })
+    const panel = await renderPanelWithHost(invoke)
+
+    expect(invoke).toHaveBeenCalledWith('get-active-issues', { workspaceId: 'w1' })
+    expect(panel.texts()).toContain('Add login')
+    expect(panel.texts()).toContain('Active issues could not be loaded.')
+    expect(panel.texts().join(' ')).not.toContain('secret active-issue detail')
+    expect(panel.styleOf('Active issues could not be loaded.')).toEqual({ color: '#f00' })
+    await panel.unmount()
   })
 })

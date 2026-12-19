@@ -5,6 +5,7 @@ import { mock } from 'node:test'
 import { After } from '@cucumber/cucumber'
 import type { PluginServerContext } from '@getpaseo/plugin/server'
 import contribute from '../../panel/index.server.ts'
+import { getActiveIssuesRpc } from '../../panel/shared/active-issues-rpc'
 import { answerRequestRpc } from '../../panel/shared/answer-rpc.ts'
 import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc.ts'
 import { renderPanel } from '../../panel/client/testing/render-panel.tsx'
@@ -126,10 +127,18 @@ const hostInvoke = (world: PanelWorld) => {
     }),
   }
   handlers.set(answerRequestRpc.name, answerDaemon(world))
+  handlers.set(getActiveIssuesRpc.name, async () => ({
+    kind: 'active-issues',
+    scope: 'current-project',
+    entries: [],
+    omittedActiveIssues: 0,
+  }))
   for (const [name, handler] of Object.entries(world.daemon ?? {})) handlers.set(name, handler)
   return async (method: string, input: unknown) => {
     if (method === getSnapshotRpc.name && world.snapshotUnreachable) throw new Error('the server did not answer')
-    return handlers.get(method)!(input, { paseo: { workspaces, agents } })
+    const handler = handlers.get(method)
+    if (handler === undefined) throw new Error(`no handler for ${method}`)
+    return handler(input, { paseo: { workspaces, agents } })
   }
 }
 
