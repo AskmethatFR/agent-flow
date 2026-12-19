@@ -1,6 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react-test-renderer'
-import { renderPanel } from './testing/render-panel.tsx'
+import { renderPanel as renderPanelWithHost } from './testing/render-panel'
+
+const emptyActiveIssuesReply = {
+  kind: 'active-issues',
+  scope: 'current-project',
+  entries: [],
+  omittedActiveIssues: 0,
+} as const
+
+const renderPanel: typeof renderPanelWithHost = (invoke, options = {}) =>
+  renderPanelWithHost(
+    async (method, input) => (method === 'get-active-issues' ? emptyActiveIssuesReply : invoke(method, input)),
+    options,
+  )
 
 const step = (id: string, title: string, status = 'todo', timeSpent: { milliseconds: number; label: string } | null = null) => ({
   id,
@@ -45,6 +58,18 @@ const snapshotReply = (overrides: Record<string, unknown> = {}) => ({
     errors: [],
     ...overrides,
   },
+})
+
+const activeReply = (
+  workspaceId: string,
+  issue: string,
+  title: string,
+  attention: 'progressing' | 'waiting_on_you' | 'looping' | 'unknown' = 'progressing',
+) => ({
+  kind: 'active-issues' as const,
+  scope: 'current-project' as const,
+  entries: [{ workspaceId, snapshot: snapshotReply({ issue, title }).snapshot, attention }],
+  omittedActiveIssues: 0,
 })
 
 describe('AgentFlowPanel', () => {
@@ -1436,7 +1461,7 @@ describe('AgentFlowPanel answer form', () => {
     })
 
     it('names the request of the last answer as safe plain text', async () => {
-      const panel = await answerAndLeave({ kind: 'answered', delivered: true }, [queued('r-1', '‮evil\u0007'), queue[1]!])
+      const panel = await answerAndLeave({ kind: 'answered', delivered: true }, [queued('r-1', '‮evil\u0007'), ...queue.slice(1)])
 
       expect(panel.texts()).toContain('Last answer to: evil')
       await panel.unmount()
@@ -1485,5 +1510,88 @@ describe('AgentFlowPanel, the loop mark (S22)', () => {
     const invoke = async () => snapshotReply()
     const panel = await renderPanel(invoke, { workspaceId: 'w7' })
     expect(panel.texts().filter((text: string) => text === 'Looping')).toHaveLength(0)
+  })
+})
+
+describe('AgentFlowPanel active issues', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('keeps_snapshot_on_screen_and_offers_no_editing_or_workspace_switch_action', async () => {
+    const calls: { method: string; input: unknown }[] = []
+    const invoke = async (method: string, input: unknown) => {
+      calls.push({ method, input })
+      return method === 'get-active-issues' ? activeReply('w8', '#43', 'Fix queue', 'looping') : snapshotReply()
+    }
+    const panel = await renderPanelWithHost(invoke, { workspaceId: 'w7' })
+
+    const texts = panel.texts()
+    expect(texts).toContain('Add login')
+    expect(texts).toContain('#43')
+    expect(texts).toContain('Fix queue')
+    expect(texts).toContain('Looping')
+    expect(calls).toHaveLength(2)
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        { method: 'get-snapshot', input: { workspaceId: 'w7' } },
+        { method: 'get-active-issues', input: { workspaceId: 'w7' } },
+      ]),
+    )
+    await expect(panel.press('#43')).rejects.toThrow('no pressable holds "#43"')
+    expect(calls).toHaveLength(2)
+    await panel.unmount()
+  })
+
+  it('reads active issues once per workspace and ignores a late reply after the workspace changes', async () => {
+    const pending = new Map<string, (reply: unknown) => void>()
+    const invoke = vi.fn(async (method: string, input: unknown) => {
+      const { workspaceId } = input as { workspaceId: string }
+      if (method === 'get-active-issues') {
+        return new Promise<unknown>((resolve) => {
+          pending.set(workspaceId, resolve)
+        })
+      }
+      return snapshotReply({ title: workspaceId })
+    })
+    const activeCalls = () => invoke.mock.calls.filter(([method]) => method === 'get-active-issues')
+    const panel = await renderPanelWithHost(invoke, { workspaceId: 'w1' })
+    expect(activeCalls()).toHaveLength(1)
+
+    await panel.update('w2')
+    expect(activeCalls()).toHaveLength(2)
+    expect(panel.texts()).toContain('w2')
+
+    await act(async () => {
+      pending.get('w1')?.(activeReply('w1', '#45', 'Late reply', 'unknown'))
+    })
+    expect(panel.texts()).not.toContain('Late reply')
+
+    await act(async () => {
+      pending.get('w2')?.(activeReply('w2', '#46', 'Current reply', 'progressing'))
+    })
+    expect(panel.texts()).toContain('Current reply')
+
+    await settle(10_000)
+    expect(activeCalls()).toHaveLength(2)
+    await panel.unmount()
+  })
+
+  it('keeps the snapshot and shows fixed copy when the active-issues read fails', async () => {
+    const invoke = vi.fn(async (method: string) => {
+      if (method === 'get-active-issues') throw new Error('secret active-issue detail')
+      return snapshotReply()
+    })
+    const panel = await renderPanelWithHost(invoke)
+
+    expect(invoke).toHaveBeenCalledWith('get-active-issues', { workspaceId: 'w1' })
+    expect(panel.texts()).toContain('Add login')
+    expect(panel.texts()).toContain('Active issues cannot be read.')
+    expect(panel.texts().join(' ')).not.toContain('secret active-issue detail')
+    expect(panel.styleOf('Active issues cannot be read.')).toEqual({ color: '#f00' })
+    await panel.unmount()
   })
 })

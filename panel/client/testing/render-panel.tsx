@@ -2,7 +2,7 @@ import { act, create } from 'react-test-renderer'
 import type { ReactTestInstance, ReactTestRendererJSON } from 'react-test-renderer'
 import { PluginRpcProvider } from '@getpaseo/plugin/client/host'
 import type { PluginWorkspacePanelProps } from '@getpaseo/plugin/client'
-import { AgentFlowPanel } from '../agent-flow-panel.tsx'
+import { AgentFlowPanel } from '../agent-flow-panel'
 
 type Invoke = (method: string, input: unknown) => Promise<unknown>
 type Layout = PluginWorkspacePanelProps['layout']
