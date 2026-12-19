@@ -57,11 +57,13 @@ const valueNamesFromPluginClient = (statement: ts.Statement): string[] => {
   return []
 }
 
-const sdkValueImportsBeyondUseRpc = (text: string): string[] =>
+const allowedPluginClientValues = ['useRpc', 'useWorkspace']
+
+const sdkValueImportsBeyondAllowed = (text: string): string[] =>
   ts
     .createSourceFile('probe.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
     .statements.flatMap(valueNamesFromPluginClient)
-    .filter((name) => name !== 'useRpc')
+    .filter((name) => !allowedPluginClientValues.includes(name))
 
 const statusLiteral =
   /['"`](?:running|initializing|idle|error|closed|stopped|unknown)['"`]|\b(?:running|initializing|idle|error|closed|stopped|unknown)\s*:/i
@@ -92,7 +94,7 @@ describe('panel client boundary', () => {
   })
 
   it.each(productionFiles)('$path takes only useRpc as a value from the plugin client', ({ text }) => {
-    expect(sdkValueImportsBeyondUseRpc(text)).toEqual([])
+    expect(sdkValueImportsBeyondAllowed(text)).toEqual([])
   })
 
   it.each(productionFiles)('$path maps no agent status', ({ text }) => {
@@ -113,6 +115,8 @@ describe('panel client boundary', () => {
 
   it.each([
     ["import { useRpc } from '@getpaseo/plugin/client'", []],
+    ["import { useWorkspace } from '@getpaseo/plugin/client'", []],
+    ["import { useRpc, useWorkspace } from '@getpaseo/plugin/client'", []],
     ["import type { PluginWorkspacePanelProps } from '@getpaseo/plugin/client'", []],
     ["import { type PluginWorkspacePanelProps, useRpc } from '@getpaseo/plugin/client'", []],
     ["import { usePaseo } from '@getpaseo/plugin/client'", ['usePaseo']],
@@ -121,9 +125,9 @@ describe('panel client boundary', () => {
     ["import * as sdk from '@getpaseo/plugin/client'", ['*']],
     ["import sdk from '@getpaseo/plugin/client'", ['default']],
     ["export { usePaseo } from '@getpaseo/plugin/client'", ['usePaseo']],
-    ['const line = `Agent: ${role}`', []],
+    ['const line = `Agent: $' + '{role}`', []],
   ])('SDK import check on %s finds %j', (text, expected) => {
-    expect(sdkValueImportsBeyondUseRpc(text)).toEqual(expected)
+    expect(sdkValueImportsBeyondAllowed(text)).toEqual(expected)
   })
 
   it.each([
@@ -133,7 +137,7 @@ describe('panel client boundary', () => {
     ["const label = { idle: 'Stopped' }[state]", true],
     ['const label = { Unknown : 1 }', true],
     ['type Props = { errorColor: string }', false],
-    ['const line = `Agent: ${role} (${state})`', false],
+    ['const line = `Agent: $' + '{role} ($' + '{state})`', false],
     ["const line = 'Agent: dev-a (running)'", false],
   ])('status check on %s finds a status literal: %s', (text, expected) => {
     expect(statusLiteral.test(text)).toBe(expected)

@@ -27,6 +27,7 @@ const activeReply = (scope: Scope, entries: unknown[], omittedActiveIssues = 0) 
   scope,
   entries,
   omittedActiveIssues,
+  attentionRefresh: 'poll',
 })
 
 const entry = (index: number) => ({

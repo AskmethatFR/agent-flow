@@ -18,6 +18,17 @@ export const belongsToActiveProjectOf = (
 ): boolean => projectId === currentProjectId && hostStatus !== 'done'
 
 export const MAX_ACTIVE_ISSUES = 20
+export const ACTIVE_ISSUES_REFRESH_BOUND_MS = 2_000
+
+export type AttentionRefresh = 'poll' | 'push'
+
+export type AttentionRefreshSignals = {
+  readonly elapsedMs: number
+  readonly omittedActiveIssues: number
+}
+
+export const attentionRefreshOf = ({ elapsedMs, omittedActiveIssues }: AttentionRefreshSignals): AttentionRefresh =>
+  elapsedMs > ACTIVE_ISSUES_REFRESH_BOUND_MS || omittedActiveIssues > 0 ? 'push' : 'poll'
 
 export type ActiveWorktreeSelection<T extends WorktreeCandidate> = {
   readonly kept: readonly T[]

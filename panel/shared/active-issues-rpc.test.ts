@@ -26,6 +26,7 @@ const activeReply = {
   scope: 'current-project' as const,
   entries: [{ workspaceId: 'w1', snapshot, attention: 'progressing' }],
   omittedActiveIssues: 0,
+  attentionRefresh: 'poll' as const,
 }
 
 describe('getActiveIssuesRpc', () => {
@@ -35,6 +36,17 @@ describe('getActiveIssuesRpc', () => {
 
   it('mirrors the daemon reply field for field', () => {
     expectTypeOf<SchemaReply>().toEqualTypeOf<ActiveIssuesReply>()
+  })
+
+  it('the_rpc_reply_schema_requires_attention_refresh_on_every_active_issues_reply', () => {
+    for (const scope of ['current-project', 'current-workspace-only'] as const) {
+      for (const attentionRefresh of ['poll', 'push']) {
+        expect(getActiveIssuesRpc.output.safeParse({ ...activeReply, scope, attentionRefresh }).success).toBe(true)
+      }
+      const { attentionRefresh: _, ...without } = { ...activeReply, scope }
+      expect(getActiveIssuesRpc.output.safeParse(without).success).toBe(false)
+      expect(getActiveIssuesRpc.output.safeParse({ ...activeReply, scope, attentionRefresh: 'other' }).success).toBe(false)
+    }
   })
 
   it('accepts an active-issues reply and a refusal', () => {

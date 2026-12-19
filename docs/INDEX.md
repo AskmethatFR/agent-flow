@@ -5,6 +5,7 @@
 | ID | Title | Status | Updated | Links | Path |
 |---|---|---|---|---|---|
 | `active-issue-attention` | Active issue attention: unknown evidence first, then waiting on you, looping, progressing | current | 2026-12-19 | [[active-issue-discovery]], [[snapshot-contract]], [[queue-snapshot]], [[glossary]] | `docs/technical/decisions/active-issue-attention.md` |
+| `active-issue-live-refresh` | Active issue live refresh: bound failure expires polling until a workspace change | current | 2026-12-19 | [[active-issue-attention]], [[active-issue-discovery]], [[snapshot-rpc]], [[host-adapter-boundary]], [[glossary]] | `docs/technical/decisions/active-issue-live-refresh.md` |
 | `active-issue-discovery` | Active issue discovery: get-active-issues RPC, scope, 20-worktree cap, fallback | current | 2026-12-18 | [[snapshot-rpc]], [[snapshot-contract]], [[host-adapter-boundary]], [[queue-snapshot]], [[glossary]] | `docs/technical/decisions/active-issue-discovery.md` |
 | `answer-delivery` | Answer delivery: daemon-confined response writer, wake after write | current | 2026-12-10 | [[request-scope-contracts]], [[paseo-messaging]], [[paseo-agent-state]], [[snapshot-rpc]], [[queue-core]] | `docs/technical/decisions/answer-delivery.md` |
 | `answer-request` | Answer request: the panel's answer RPC and form | current | 2026-12-10 | [[answer-delivery]], [[snapshot-rpc]], [[paseo-api-version]] | `docs/technical/decisions/answer-request.md` |
@@ -40,6 +41,7 @@
 - `features/phase-5/drift-e2e.feature` — #6 Drift on a re-run of issue #77, S1 and S2 run in CI (#240) on the recorded-run fixtures, the live re-run is the `@manual` runbook (S3), no `@wip` left: each provoked drift type is detected (S1) and the normal run's false positives are counted against the zero bar (S2); design [[drift-detection]]
 - `features/phase-6/active-issue-discovery.feature` — #266 Active issue discovery: the active worktrees of the current project are gathered with their file-only snapshots (S1), capped at twenty (S2), disclosed with no workspace path or repository URL (S3), and a denied enumeration falls back to the current workspace with the `current-workspace-only` scope (S4); decision record [[active-issue-discovery]]
 - `features/phase-6/issue-attention.feature` — #267, #275, #276 Issue attention: a readable active issue carries an attention state computed in core, waiting on you before looping before progressing (S1, #275), while a failed host status, snapshot error, unreadable requests or omitted pending requests is `unknown` before those states (S4, #276); decision record [[active-issue-attention]]
+- `features/phase-6/active-issue-live-refresh.feature` — #282, #283, #284 Active issue live refresh: polling refreshes attention and removes expired issues (S1, S2), a bound failure expires polling until a workspace change (S3), and a push refresh removes an issue whose every plan step is done (S4); decision record [[active-issue-live-refresh]]
 
 ## T2
 

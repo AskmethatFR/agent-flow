@@ -1,6 +1,11 @@
 import { z } from 'zod'
-import { activeWorktreesOf, attentionOf, belongsToActiveProjectOf } from '@agent-flow/core/active-issues'
-import type { IssueAttention, WorktreeCandidate } from '@agent-flow/core/active-issues'
+import {
+  activeWorktreesOf,
+  attentionOf,
+  attentionRefreshOf,
+  belongsToActiveProjectOf,
+} from '@agent-flow/core/active-issues'
+import type { AttentionRefresh, IssueAttention, WorktreeCandidate } from '@agent-flow/core/active-issues'
 import { buildSnapshot } from '@agent-flow/core/snapshot'
 import type { Snapshot } from '@agent-flow/core/snapshot'
 import { readAgentFlowFile } from '../snapshot/read-agent-flow-file'
@@ -36,6 +41,7 @@ export type ActiveIssuesReply =
       readonly scope: ActiveIssuesScope
       readonly entries: readonly ActiveIssueEntry[]
       readonly omittedActiveIssues: number
+      readonly attentionRefresh: AttentionRefresh
     }
   | { readonly kind: 'refused'; readonly reason: 'unknown-worktree' }
 
@@ -44,6 +50,7 @@ export type GetActiveIssuesDeps = {
   readonly now: () => Date
   readonly home: string
   readonly env?: Readonly<Record<string, string | undefined>>
+  readonly clock?: () => number
 }
 
 const input = z.strictObject({ workspaceId: z.string().min(1).max(256) })
@@ -101,22 +108,33 @@ const currentWorkspaceFallbackOf = (
   workspaceId: string,
   realWorktree: string,
   hostStatus: string,
+  elapsed: () => number,
 ): ActiveIssuesReply => {
   const snapshot = buildSnapshot(readSnapshotFiles({ io, home, env }, realWorktree), now())
+  const attentionRefresh = attentionRefreshOf({ elapsedMs: elapsed(), omittedActiveIssues: 0 })
   if (snapshot.issue === null) {
-    return { kind: 'active-issues', scope: 'current-workspace-only', entries: [], omittedActiveIssues: 0 }
+    return {
+      kind: 'active-issues',
+      scope: 'current-workspace-only',
+      entries: [],
+      omittedActiveIssues: 0,
+      attentionRefresh,
+    }
   }
   return {
     kind: 'active-issues',
     scope: 'current-workspace-only',
     entries: [{ workspaceId, snapshot, attention: attentionOf({ hostStatus, snapshot }), label: 'Current workspace only' }],
     omittedActiveIssues: 0,
+    attentionRefresh,
   }
 }
 
 export const createGetActiveIssues =
-  ({ io, now, home, env }: GetActiveIssuesDeps) =>
+  ({ io, now, home, env, clock = Date.now }: GetActiveIssuesDeps) =>
   async (request: unknown, source: ActiveIssueSource): Promise<ActiveIssuesReply> => {
+    const startedAt = clock()
+    const elapsed = () => clock() - startedAt
     const parsed = input.safeParse(request)
     if (!parsed.success) return refused
     const current = await lookupOf(source, parsed.data.workspaceId)
@@ -134,6 +152,7 @@ export const createGetActiveIssues =
         parsed.data.workspaceId,
         realWorktree,
         projectedCurrent.status,
+        elapsed,
       )
     }
     const candidates = Array.from(candidatesOf(io, listed, projectId))
@@ -142,5 +161,11 @@ export const createGetActiveIssues =
       const snapshot = buildSnapshot(readSnapshotFiles({ io, home, env }, realWorktree, plan), now())
       return { workspaceId, snapshot, attention: attentionOf({ hostStatus, snapshot }) }
     })
-    return { kind: 'active-issues', scope: 'current-project', entries, omittedActiveIssues: omitted }
+    return {
+      kind: 'active-issues',
+      scope: 'current-project',
+      entries,
+      omittedActiveIssues: omitted,
+      attentionRefresh: attentionRefreshOf({ elapsedMs: elapsed(), omittedActiveIssues: omitted }),
+    }
   }

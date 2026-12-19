@@ -132,6 +132,7 @@ const hostInvoke = (world: PanelWorld) => {
     scope: 'current-project',
     entries: [],
     omittedActiveIssues: 0,
+    attentionRefresh: 'poll',
   }))
   for (const [name, handler] of Object.entries(world.daemon ?? {})) handlers.set(name, handler)
   return async (method: string, input: unknown) => {
@@ -152,6 +153,10 @@ const openWith = async (world: PanelWorld, invoke: Invoke): Promise<void> => {
 }
 
 export const openPanel = (world: PanelWorld): Promise<void> => openWith(world, hostInvoke(world))
+
+export const pushWorkspaceChange = async (world: PanelWorld): Promise<void> => {
+  await world.panel.notifyWorkspaceChange()
+}
 
 // The panel a step acts on: the one the scenario opened, else one opened now (drift-approval S3 never opens it).
 export const openedPanel = async (world: PanelWorld): Promise<RenderedPanel> => {

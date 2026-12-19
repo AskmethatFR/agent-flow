@@ -17,7 +17,7 @@ vi.mock('@cucumber/cucumber', () => ({
 import '../steps/issue-attention.steps'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const reportPath = join(repoRoot, 'reports', 'cucumber', 'cucumber.json')
+const reportPath = join(repoRoot, 'reports', 'cucumber', 'issue-attention.json')
 const evidenceRunStarted = Date.now()
 
 describe('issue-attention step definitions', () => {
@@ -37,6 +37,7 @@ describe('issue-attention cucumber evidence', () => {
       cwd: repoRoot,
       encoding: 'utf8',
       timeout: 30_000,
+      env: { ...process.env, CUCUMBER_REPORT_PATH: reportPath },
     })
     expect(run.status, `${run.stdout}${run.stderr}`).toBe(0)
   }, 30_000)

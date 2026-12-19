@@ -413,6 +413,23 @@ Acceptance: `issue-attention` S1 (`features/phase-6/issue-attention.feature`, #2
 S4 (`features/phase-6/issue-attention.feature`, #276);
 the technical decision is in [[active-issue-attention]].
 
+### Capability: keep the active issue strip current without reopening the panel
+
+The active issue strip polls every two seconds so attention and presence stay
+current. A discovery round that exceeds the bound or omits an active issue expires
+polling until a host workspace change triggers one push refresh.
+
+| Situation | Behaviour | Outcome |
+|---|---|---|
+| A discovery round completes within two seconds with no omitted active issue | The next two-second poll is scheduled. | Attention and presence stay current without reopening the panel. |
+| A discovery round exceeds two seconds or omits an active issue | Polling expires until the workspace changes. | A slow or incomplete round is not repeated on a timer. |
+| A workspace change arrives while polling is expired | One push refresh runs now. | The strip receives fresh active issues without reopening the panel. |
+| A push refresh reports every plan step of an issue done | The issue is omitted from the refreshed strip. | The strip no longer lists that expired issue. |
+
+Acceptance: `active-issue-live-refresh` S1-S4
+(`features/phase-6/active-issue-live-refresh.feature`, #282, #283, #284);
+the technical decision is in [[active-issue-live-refresh]].
+
 ### Capability: the step detail lists the decisions of the selected step
 
 Selecting a plan step in the panel shows that step's [[glossary]] step decisions,

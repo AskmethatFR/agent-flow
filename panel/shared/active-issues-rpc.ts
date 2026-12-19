@@ -21,6 +21,7 @@ export const getActiveIssuesRpc = defineRpc({
         scope: z.enum(['current-project', 'current-workspace-only']),
         entries: z.array(ActiveIssueEntrySchema).max(20).readonly(),
         omittedActiveIssues: z.number().int().nonnegative(),
+        attentionRefresh: z.enum(['poll', 'push']),
       })
       .readonly(),
     z.object({ kind: z.literal('refused'), reason: z.literal('unknown-worktree') }).readonly(),
