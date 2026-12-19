@@ -201,6 +201,27 @@ describe('standalone active issues discovery', () => {
     expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [], omittedActiveIssues: 0 })
   })
 
+  it('denied_standalone_enumeration_falls_back_to_current_workspace_only', async () => {
+    const current = worktreeOf('current-fallback', planOf('#46', 'Current workspace issue', 'in_progress'))
+    const source: LocalWorktreeSource = {
+      current: async () => activeDescriptorOf('w-current', currentProjectId, 'running', current),
+      list: async () => Promise.reject(new Error('enumeration denied')),
+    }
+
+    expect(await getActiveIssues(source)).toEqual({
+      kind: 'active-issues',
+      entries: [
+        {
+          workspaceId: 'w-current',
+          title: 'Current workspace issue',
+          attention: 'progressing',
+          label: 'Current workspace only',
+        },
+      ],
+      omittedActiveIssues: 0,
+    })
+  })
+
   it('omits listed descriptors without a usable root or an existing worktree', async () => {
     const current = worktreeOf('current')
     const relative = { ...activeDescriptorOf('w-relative', currentProjectId, 'running', current), worktreeRoot: 'relative' }

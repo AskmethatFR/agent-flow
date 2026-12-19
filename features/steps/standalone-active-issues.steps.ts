@@ -112,6 +112,28 @@ Given('twenty-one active issues in the current project', function (this: Standal
   )
 })
 
+Given(
+  'the standalone host denies project enumeration and the current workspace has a readable active issue',
+  function (this: StandaloneWorld): void {
+    this.root = realpathSync(mkdtempSync(join(tmpdir(), 'standalone-active-issues-')))
+    this.sentinelPath = join(this.root, 'sentinel-workspace-path-7f3a')
+    this.sentinelUrl = 'https://git.example.test/sentinel-repository-5e8f.git'
+    const current = worktreeOf(this.root, 'current', planOf('#46', 'Current workspace issue', 'in_progress'))
+    const descriptor = descriptorOf(
+      'w-current',
+      currentProjectId,
+      'running',
+      current,
+      this.sentinelPath,
+      this.sentinelUrl,
+    )
+    this.source = {
+      current: async () => descriptor,
+      list: async () => Promise.reject(new Error('enumeration denied')),
+    }
+  },
+)
+
 When('the operator opens standalone Agent Flow', async function (this: StandaloneWorld): Promise<void> {
   const getActiveIssues = createGetActiveIssues({ io: fs, now, home: join(this.root, 'home') })
   this.reply = await getActiveIssues(this.source)
@@ -147,6 +169,20 @@ Then(
     assert.equal(Reflect.get(this.reply, 'omittedActiveIssues'), 1)
   },
 )
+
+Then('only that issue is listed with "Current workspace only"', function (this: StandaloneWorld): void {
+  assert.equal(this.reply.kind, 'active-issues')
+  if (this.reply.kind !== 'active-issues') return
+  assert.deepEqual(this.reply.entries, [
+    {
+      workspaceId: 'w-current',
+      title: 'Current workspace issue',
+      attention: 'progressing',
+      label: 'Current workspace only',
+    },
+  ])
+  assert.equal(this.reply.omittedActiveIssues, 0)
+})
 
 After(function (this: StandaloneWorld): void {
   if (this.root !== undefined) rmSync(this.root, { recursive: true, force: true })
