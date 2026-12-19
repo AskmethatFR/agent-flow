@@ -1857,4 +1857,71 @@ describe('AgentFlowPanel running agent picker', () => {
     )
     await panel.unmount()
   })
+
+  it('pressing_the_selected_plan_less_row_opens_worktree_w7_detail', async () => {
+    const calls: { method: string; input: unknown }[] = []
+    const invoke = async (method: string, input: unknown) => {
+      calls.push({ method, input })
+      if (method === 'get-running-agents') return { kind: 'running-agents', choices: [choice('w7')] }
+      if (method === 'select-agent') return { kind: 'selected', selection: choice('w7') }
+      if (method === 'get-active-issues') return emptyActiveIssuesReply
+      const { workspaceId } = input as { workspaceId: string }
+      return snapshotReply({ title: `Worktree ${workspaceId} detail` })
+    }
+    const snapshotCallsFor = (workspaceId: string) =>
+      calls.filter(
+        ({ method, input }) =>
+          method === 'get-snapshot' && (input as { workspaceId: string }).workspaceId === workspaceId,
+      )
+    const panel = await renderPanelWithHost(invoke, { workspaceId: 'w1' })
+
+    await panel.press('Running agent · w7')
+    expect(snapshotCallsFor('w7')).toHaveLength(0)
+
+    await expect(panel.press('Running agent · w7')).resolves.toBeUndefined()
+    expect(snapshotCallsFor('w7')).toHaveLength(1)
+    expect(panel.texts()).toContain('Worktree w7 detail')
+    await panel.unmount()
+  })
+
+  describe('open detail polling', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('the_open_detail_polls_the_selected_worktree_snapshot', async () => {
+      const calls: { method: string; input: unknown }[] = []
+      let detailTitle = 'Worktree w7 detail'
+      const invoke = async (method: string, input: unknown) => {
+        calls.push({ method, input })
+        if (method === 'get-running-agents') return { kind: 'running-agents', choices: [choice('w7')] }
+        if (method === 'select-agent') return { kind: 'selected', selection: choice('w7') }
+        if (method === 'get-active-issues') return emptyActiveIssuesReply
+        const { workspaceId } = input as { workspaceId: string }
+        return snapshotReply({ title: workspaceId === 'w7' ? detailTitle : `Worktree ${workspaceId} detail` })
+      }
+      const detailCalls = () =>
+        calls.filter(
+          ({ method, input }) =>
+            method === 'get-snapshot' && (input as { workspaceId: string }).workspaceId === 'w7',
+        )
+      const panel = await renderPanelWithHost(invoke, { workspaceId: 'w1' })
+
+      await panel.press('Running agent · w7')
+      await panel.press('Running agent · w7')
+      expect(panel.texts()).toContain('Worktree w7 detail')
+      expect(detailCalls()).toHaveLength(1)
+
+      detailTitle = 'Worktree w7 refreshed'
+      await settle(1_999)
+      expect(detailCalls()).toHaveLength(1)
+      await settle(1)
+      expect(detailCalls()).toHaveLength(2)
+      expect(panel.texts()).toContain('Worktree w7 refreshed')
+      await panel.unmount()
+    })
+  })
 })

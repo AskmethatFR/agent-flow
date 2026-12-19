@@ -437,15 +437,17 @@ the technical decision is in [[active-issue-live-refresh]].
 
 The operator explicitly picks a running agent of the current project on a worktree with no
 plan; the panel shows the selected agent and its state, and refuses any ineligible or
-unknown choice without changing the current selection.
+unknown choice without changing the current selection. Pressing the selected row opens that
+worktree's detail, whose snapshot stays current through polling.
 
 | Situation | Behaviour | Outcome |
 |---|---|---|
 | A current-project plan-less worktree with a running or initializing host agent | Offered as `Running agent · <workspaceId>` and selectable. | The panel shows it selected with state `running`. |
+| The operator presses the selected plan-less row | The panel opens that worktree's detail. | The detail shows the selected worktree's snapshot and polls it for changes. |
 | A worktree whose plan is accepted, an idle or closed host agent, or a worktree of another project | Refused. | The current selection stays as it was. |
 | An unknown worktree, or a choice whose root cannot be resolved | Refused. | The current selection stays as it was. |
 
-Acceptance: `running-agent-picker` S1 (`features/phase-6/running-agent-picker.feature`, #291);
+Acceptance: `running-agent-picker` S1-S2 (`features/phase-6/running-agent-picker.feature`, #291, #292);
 the technical decision is in [[running-agent-selection]].
 
 ### Capability: the step detail lists the decisions of the selected step

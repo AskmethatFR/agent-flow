@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { ScrollView, Text } from 'react-native'
 import { useRpc } from '@getpaseo/plugin/client'
 import type { PluginWorkspacePanelProps } from '@getpaseo/plugin/client'
@@ -56,15 +57,17 @@ const Body = ({ state, send, theme }: BodyProps) => {
 }
 
 export const AgentFlowPanel = ({ workspaceId, theme, layout }: PluginWorkspacePanelProps) => {
+  const [openedWorkspaceId, setOpenedWorkspaceId] = useState<string | null>(null)
   const getSnapshot = useRpc(getSnapshotRpc)
-  const state = useSnapshotPolling(getSnapshot, workspaceId)
+  const detailWorkspaceId = openedWorkspaceId ?? workspaceId
+  const state = useSnapshotPolling(getSnapshot, detailWorkspaceId)
   const getActiveIssues = useRpc(getActiveIssuesRpc)
   const activeIssues = useActiveIssues(getActiveIssues, workspaceId)
   const getRunningAgents = useRpc(getRunningAgentsRpc)
   const selectRunningAgent = useRpc(selectAgentRpc)
   const runningAgents = useRunningAgentSelection(getRunningAgents, selectRunningAgent, workspaceId)
   const answerRequest = useRpc(answerRequestRpc)
-  const send = (requestId: string, answer: string) => answerRequest({ workspaceId, requestId, answer })
+  const send = (requestId: string, answer: string) => answerRequest({ workspaceId: detailWorkspaceId, requestId, answer })
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: theme.colors.surface0 }}
@@ -76,6 +79,7 @@ export const AgentFlowPanel = ({ workspaceId, theme, layout }: PluginWorkspacePa
         onChoose={(chosenWorkspaceId) => {
           void runningAgents.choose(chosenWorkspaceId)
         }}
+        onOpen={setOpenedWorkspaceId}
         textColor={theme.colors.foreground}
         accentColor={theme.colors.accent}
       />
@@ -84,7 +88,7 @@ export const AgentFlowPanel = ({ workspaceId, theme, layout }: PluginWorkspacePa
         textColor={theme.colors.foreground}
         errorColor={theme.colors.statusDanger}
       />
-      <Body key={workspaceId} state={state} send={send} theme={theme} />
+      <Body key={detailWorkspaceId} state={state} send={send} theme={theme} />
     </ScrollView>
   )
 }

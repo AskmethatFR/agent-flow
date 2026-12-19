@@ -6,22 +6,44 @@ type RunningAgentPickerProps = {
   choices: readonly RunningAgentChoice[]
   selected: RunningAgentSelection | null
   onChoose: (workspaceId: string) => void
+  onOpen?: (workspaceId: string) => void
   textColor: string
   accentColor: string
 }
 
-export const RunningAgentPicker = ({ choices, selected, onChoose, textColor, accentColor }: RunningAgentPickerProps) => {
+export const RunningAgentPicker = ({
+  choices,
+  selected,
+  onChoose,
+  onOpen,
+  textColor,
+  accentColor,
+}: RunningAgentPickerProps) => {
   if (choices.length === 0 && selected === null) return null
   const remaining = choices.filter(({ workspaceId }) => workspaceId !== selected?.workspaceId)
+  const selectedRow =
+    selected === null ? null : (
+      <View>
+        <Text style={{ color: accentColor }}>Selected agent</Text>
+        <Text style={{ color: accentColor }}>{toDisplayText(selected.label)}</Text>
+        <Text style={{ color: textColor }}>{selected.state}</Text>
+      </View>
+    )
+  const selectedContent =
+    selected !== null && onOpen !== undefined ? (
+      <Pressable
+        testID={`running-agent-${selected.workspaceId}`}
+        onPress={() => onOpen(selected.workspaceId)}
+        style={{ minHeight: 44, justifyContent: 'center' }}
+      >
+        {selectedRow}
+      </Pressable>
+    ) : (
+      selectedRow
+    )
   return (
     <View>
-      {selected === null ? null : (
-        <View>
-          <Text style={{ color: accentColor }}>Selected agent</Text>
-          <Text style={{ color: accentColor }}>{toDisplayText(selected.label)}</Text>
-          <Text style={{ color: textColor }}>{selected.state}</Text>
-        </View>
-      )}
+      {selectedContent}
       {remaining.map((choice) => (
         <Pressable
           key={choice.workspaceId}

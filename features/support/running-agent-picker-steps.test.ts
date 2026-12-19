@@ -25,9 +25,9 @@ const evidenceRunStarted = Date.now()
 
 describe('running-agent-picker step definitions', () => {
   it('registers the scenario Given, When and Then steps', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(1)
-    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(1)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(2)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(2)
+    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(2)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(3)
   })
 })
 
@@ -50,5 +50,6 @@ describe('running-agent-picker cucumber evidence', () => {
     const report = readFileSync(reportPath, 'utf8')
     expect(report).toContain('"name": "@feature:running-agent-picker"')
     expect(report).toContain('"name": "@scenario:S1"')
+    expect(report).toContain('"name": "@scenario:S2"')
   })
 })

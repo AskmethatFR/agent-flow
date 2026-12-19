@@ -16,3 +16,9 @@ Feature: Choose a running agent without a plan
       | a current-project plan-less worktree "w7" with a closed host agent | Running agent · w7 | refuses the choice without changing the current selection |
       | a running host agent in another project's plan-less worktree "w7" | Running agent · w7 | refuses the choice without changing the current selection |
       | no worktree named "missing" | Running agent · missing | refuses the choice without changing the current selection |
+
+  @scenario:S2
+  Scenario: Selecting a plan-less row opens worktree detail
+    Given "Running agent · w7" is selected on a plan-less worktree
+    When the operator selects that row
+    Then the panel opens worktree "w7" detail
