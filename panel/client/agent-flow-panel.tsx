@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ScrollView, Text } from 'react-native'
 import { useRpc } from '@getpaseo/plugin/client'
 import type { PluginWorkspacePanelProps } from '@getpaseo/plugin/client'
@@ -58,6 +58,9 @@ const Body = ({ state, send, theme }: BodyProps) => {
 
 export const AgentFlowPanel = ({ workspaceId, theme, layout }: PluginWorkspacePanelProps) => {
   const [openedWorkspaceId, setOpenedWorkspaceId] = useState<string | null>(null)
+  useEffect(() => {
+    setOpenedWorkspaceId(null)
+  }, [workspaceId])
   const getSnapshot = useRpc(getSnapshotRpc)
   const detailWorkspaceId = openedWorkspaceId ?? workspaceId
   const state = useSnapshotPolling(getSnapshot, detailWorkspaceId)
@@ -77,9 +80,15 @@ export const AgentFlowPanel = ({ workspaceId, theme, layout }: PluginWorkspacePa
         choices={runningAgents.choices}
         selected={runningAgents.selected}
         onChoose={(chosenWorkspaceId) => {
-          void runningAgents.choose(chosenWorkspaceId)
+          void runningAgents.choose(chosenWorkspaceId).then((accepted) => {
+            if (accepted) setOpenedWorkspaceId(null)
+          })
         }}
         onOpen={setOpenedWorkspaceId}
+        onClear={() => {
+          runningAgents.clear()
+          setOpenedWorkspaceId(null)
+        }}
         textColor={theme.colors.foreground}
         accentColor={theme.colors.accent}
       />

@@ -7,6 +7,7 @@ type RunningAgentPickerProps = {
   selected: RunningAgentSelection | null
   onChoose: (workspaceId: string) => void
   onOpen?: (workspaceId: string) => void
+  onClear?: () => void
   textColor: string
   accentColor: string
 }
@@ -16,6 +17,7 @@ export const RunningAgentPicker = ({
   selected,
   onChoose,
   onOpen,
+  onClear,
   textColor,
   accentColor,
 }: RunningAgentPickerProps) => {
@@ -44,6 +46,15 @@ export const RunningAgentPicker = ({
   return (
     <View>
       {selectedContent}
+      {selected !== null && onClear !== undefined ? (
+        <Pressable
+          testID="clear-running-agent-selection"
+          onPress={onClear}
+          style={{ minHeight: 44, justifyContent: 'center' }}
+        >
+          <Text style={{ color: textColor }}>Clear selection</Text>
+        </Pressable>
+      ) : null}
       {remaining.map((choice) => (
         <Pressable
           key={choice.workspaceId}

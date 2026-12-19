@@ -22,3 +22,15 @@ Feature: Choose a running agent without a plan
     Given "Running agent · w7" is selected on a plan-less worktree
     When the operator selects that row
     Then the panel opens worktree "w7" detail
+
+  @scenario:S3
+  Scenario: Changing the selection replaces the shown agent
+    Given "Running agent · w7" is selected
+    When the operator chooses "Running agent · w8" from the agent picker
+    Then "Running agent · w8" is the only selected agent
+
+  @scenario:S4
+  Scenario: Clearing the selection closes the shown agent detail
+    Given "Running agent · w7" is selected and its worktree detail is open
+    When the operator clears the agent selection
+    Then the panel shows no selected agent or open worktree detail

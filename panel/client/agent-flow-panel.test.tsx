@@ -1884,6 +1884,107 @@ describe('AgentFlowPanel running agent picker', () => {
     await panel.unmount()
   })
 
+  it('choosing_running_agent_w8_replaces_the_selected_w7_and_closes_its_detail', async () => {
+    const invoke = async (method: string, input: unknown) => {
+      if (method === 'get-running-agents') return { kind: 'running-agents', choices: [choice('w7'), choice('w8')] }
+      if (method === 'select-agent') {
+        const { chosenWorkspaceId } = input as { chosenWorkspaceId: string }
+        return { kind: 'selected', selection: choice(chosenWorkspaceId) }
+      }
+      if (method === 'get-active-issues') return emptyActiveIssuesReply
+      const { workspaceId } = input as { workspaceId: string }
+      return snapshotReply({ title: `Worktree ${workspaceId} detail` })
+    }
+    const panel = await renderPanelWithHost(invoke, { workspaceId: 'w1' })
+    await panel.press('Running agent · w7')
+    await panel.press('Running agent · w7')
+    expect(panel.texts()).toContain('Worktree w7 detail')
+
+    await panel.press('Running agent · w8')
+
+    const texts = panel.texts()
+    const selectedAt = texts.indexOf('Selected agent')
+    expect(selectedAt).toBeGreaterThanOrEqual(0)
+    expect(texts.slice(selectedAt + 1, selectedAt + 3)).toEqual(['Running agent · w8', 'running'])
+    expect(texts.filter((text) => text === 'Selected agent')).toHaveLength(1)
+    expect(texts).not.toContain('Worktree w7 detail')
+    expect(texts).toContain('Worktree w1 detail')
+    await panel.unmount()
+  })
+
+  it('a_refused_choice_keeps_the_previous_selected_agent_and_its_state', async () => {
+    const invoke = async (method: string, input: unknown) => {
+      if (method === 'get-running-agents') return { kind: 'running-agents', choices: [choice('w7'), choice('w8')] }
+      if (method === 'select-agent') {
+        const { chosenWorkspaceId } = input as { chosenWorkspaceId: string }
+        return chosenWorkspaceId === 'w7'
+          ? { kind: 'selected', selection: choice('w7') }
+          : { kind: 'refused', reason: 'ineligible-agent' }
+      }
+      if (method === 'get-active-issues') return emptyActiveIssuesReply
+      const { workspaceId } = input as { workspaceId: string }
+      return snapshotReply({ title: `Worktree ${workspaceId} detail` })
+    }
+    const panel = await renderPanelWithHost(invoke, { workspaceId: 'w1' })
+    await panel.press('Running agent · w7')
+    await panel.press('Running agent · w7')
+    expect(panel.texts()).toContain('Worktree w7 detail')
+
+    await panel.press('Running agent · w8')
+
+    const texts = panel.texts()
+    const selectedAt = texts.indexOf('Selected agent')
+    expect(selectedAt).toBeGreaterThanOrEqual(0)
+    expect(texts.slice(selectedAt + 1, selectedAt + 3)).toEqual(['Running agent · w7', 'running'])
+    expect(texts).toContain('Worktree w7 detail')
+    await panel.unmount()
+  })
+
+  it('clearing_the_selection_removes_the_row_and_closes_the_open_detail', async () => {
+    const invoke = async (method: string, input: unknown) => {
+      if (method === 'get-running-agents') return { kind: 'running-agents', choices: [choice('w7')] }
+      if (method === 'select-agent') return { kind: 'selected', selection: choice('w7') }
+      if (method === 'get-active-issues') return emptyActiveIssuesReply
+      const { workspaceId } = input as { workspaceId: string }
+      return snapshotReply({ title: `Worktree ${workspaceId} detail` })
+    }
+    const panel = await renderPanelWithHost(invoke, { workspaceId: 'w1' })
+    await panel.press('Running agent · w7')
+    await panel.press('Running agent · w7')
+    expect(panel.texts()).toContain('Worktree w7 detail')
+    expect(panel.texts()).toContain('Clear selection')
+
+    await panel.press('Clear selection')
+
+    const texts = panel.texts()
+    expect(texts).not.toContain('Selected agent')
+    expect(texts).not.toContain('Clear selection')
+    expect(texts).not.toContain('Worktree w7 detail')
+    expect(texts).toContain('Worktree w1 detail')
+    await panel.unmount()
+  })
+
+  it('the_panel_forgets_the_selection_when_its_workspace_changes', async () => {
+    const invoke = async (method: string, input: unknown) => {
+      if (method === 'get-running-agents') return { kind: 'running-agents', choices: [choice('w7')] }
+      if (method === 'select-agent') return { kind: 'selected', selection: choice('w7') }
+      if (method === 'get-active-issues') return emptyActiveIssuesReply
+      const { workspaceId } = input as { workspaceId: string }
+      return snapshotReply({ title: `Worktree ${workspaceId} detail` })
+    }
+    const panel = await renderPanelWithHost(invoke, { workspaceId: 'w1' })
+    await panel.press('Running agent · w7')
+    await panel.press('Running agent · w7')
+    expect(panel.texts()).toContain('Worktree w7 detail')
+
+    await panel.update('w2')
+
+    const texts = panel.texts()
+    expect(texts).not.toContain('Selected agent')
+    expect(texts).not.toContain('Worktree w7 detail')
+    await panel.unmount()
+  })
+
   describe('open detail polling', () => {
     beforeEach(() => {
       vi.useFakeTimers()

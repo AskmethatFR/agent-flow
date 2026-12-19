@@ -10,7 +10,8 @@ export type RunningAgentSelection = Extract<SelectAgentReply, { kind: 'selected'
 export type RunningAgentSelectionState = {
   readonly choices: readonly RunningAgentChoice[]
   readonly selected: RunningAgentSelection | null
-  readonly choose: (chosenWorkspaceId: string) => Promise<void>
+  readonly choose: (chosenWorkspaceId: string) => Promise<boolean>
+  readonly clear: () => void
 }
 
 export const useRunningAgentSelection = (
@@ -20,6 +21,10 @@ export const useRunningAgentSelection = (
 ): RunningAgentSelectionState => {
   const [choices, setChoices] = useState<readonly RunningAgentChoice[]>([])
   const [selected, setSelected] = useState<RunningAgentSelection | null>(null)
+
+  useEffect(() => {
+    setSelected(null)
+  }, [workspaceId])
 
   useEffect(() => {
     let active = true
@@ -37,12 +42,18 @@ export const useRunningAgentSelection = (
     }
   }, [getRunningAgents, workspaceId])
 
-  const choose = async (chosenWorkspaceId: string): Promise<void> => {
+  const choose = async (chosenWorkspaceId: string): Promise<boolean> => {
     try {
       const reply = await selectAgent({ workspaceId, chosenWorkspaceId })
-      if (reply.kind === 'selected') setSelected(reply.selection)
-    } catch {}
+      if (reply.kind !== 'selected') return false
+      setSelected(reply.selection)
+      return true
+    } catch {
+      return false
+    }
   }
 
-  return { choices, selected, choose }
+  const clear = (): void => setSelected(null)
+
+  return { choices, selected, choose, clear }
 }

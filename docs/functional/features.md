@@ -438,16 +438,21 @@ the technical decision is in [[active-issue-live-refresh]].
 The operator explicitly picks a running agent of the current project on a worktree with no
 plan; the panel shows the selected agent and its state, and refuses any ineligible or
 unknown choice without changing the current selection. Pressing the selected row opens that
-worktree's detail, whose snapshot stays current through polling.
+worktree's detail, whose snapshot stays current through polling. Another accepted choice
+replaces the selection and closes the previous agent's open detail; a refused choice changes
+neither. Clearing the selection or changing the panel workspace forgets it and closes any
+detail opened for the previously selected agent.
 
 | Situation | Behaviour | Outcome |
 |---|---|---|
 | A current-project plan-less worktree with a running or initializing host agent | Offered as `Running agent · <workspaceId>` and selectable. | The panel shows it selected with state `running`. |
 | The operator presses the selected plan-less row | The panel opens that worktree's detail. | The detail shows the selected worktree's snapshot and polls it for changes. |
-| A worktree whose plan is accepted, an idle or closed host agent, or a worktree of another project | Refused. | The current selection stays as it was. |
-| An unknown worktree, or a choice whose root cannot be resolved | Refused. | The current selection stays as it was. |
+| The operator chooses another eligible running agent | The accepted choice replaces the selection and closes the previous agent's detail. | Only the newly chosen agent is selected. |
+| The operator clears the selection, or the panel workspace changes | The panel forgets the selection and closes its open detail. | No selected agent or agent worktree detail carries over. |
+| A worktree whose plan is accepted, an idle or closed host agent, or a worktree of another project | Refused. | The current selection and its detail stay as they were. |
+| An unknown worktree, or a choice whose root cannot be resolved | Refused. | The current selection and its detail stay as they were. |
 
-Acceptance: `running-agent-picker` S1-S2 (`features/phase-6/running-agent-picker.feature`, #291, #292);
+Acceptance: `running-agent-picker` S1-S4 (`features/phase-6/running-agent-picker.feature`, #291, #292, #293);
 the technical decision is in [[running-agent-selection]].
 
 ### Capability: the step detail lists the decisions of the selected step
