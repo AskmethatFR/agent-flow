@@ -10,9 +10,15 @@ const emptyActiveIssuesReply = {
   attentionRefresh: 'poll',
 } as const
 
+const emptyRunningAgentsReply = { kind: 'running-agents', choices: [] } as const
+
 const renderPanel: typeof renderPanelWithHost = (invoke, options = {}) =>
   renderPanelWithHost(
-    async (method, input) => (method === 'get-active-issues' ? emptyActiveIssuesReply : invoke(method, input)),
+    async (method, input) => {
+      if (method === 'get-active-issues') return emptyActiveIssuesReply
+      if (method === 'get-running-agents') return emptyRunningAgentsReply
+      return invoke(method, input)
+    },
     options,
   )
 
@@ -1539,6 +1545,7 @@ describe('AgentFlowPanel active issues', () => {
     const calls: { method: string; input: unknown }[] = []
     const invoke = async (method: string, input: unknown) => {
       calls.push({ method, input })
+      if (method === 'get-running-agents') return emptyRunningAgentsReply
       return method === 'get-active-issues' ? activeReply('w8', '#43', 'Fix queue', 'looping') : snapshotReply()
     }
     const panel = await renderPanelWithHost(invoke, { workspaceId: 'w7' })
@@ -1548,15 +1555,16 @@ describe('AgentFlowPanel active issues', () => {
     expect(texts).toContain('#43')
     expect(texts).toContain('Fix queue')
     expect(texts).toContain('Looping')
-    expect(calls).toHaveLength(2)
+    expect(calls).toHaveLength(3)
     expect(calls).toEqual(
       expect.arrayContaining([
         { method: 'get-snapshot', input: { workspaceId: 'w7' } },
         { method: 'get-active-issues', input: { workspaceId: 'w7' } },
+        { method: 'get-running-agents', input: { workspaceId: 'w7' } },
       ]),
     )
     await expect(panel.press('#43')).rejects.toThrow('no pressable holds "#43"')
-    expect(calls).toHaveLength(2)
+    expect(calls).toHaveLength(3)
     await panel.unmount()
   })
 
@@ -1786,6 +1794,67 @@ describe('AgentFlowPanel active issues', () => {
     await act(async () => {
       pending[1]?.(activeReply('w8', '#43', 'Fix queue', 'progressing', 'push'))
     })
+    await panel.unmount()
+  })
+})
+
+describe('AgentFlowPanel running agent picker', () => {
+  const choice = (workspaceId: string) => ({
+    workspaceId,
+    label: `Running agent · ${workspaceId}`,
+    state: 'running' as const,
+  })
+
+  it('chooser_selects_a_plan_less_running_agent_and_shows_it_selected_with_state_running', async () => {
+    const calls: { method: string; input: unknown }[] = []
+    const invoke = async (method: string, input: unknown) => {
+      calls.push({ method, input })
+      if (method === 'get-running-agents') return { kind: 'running-agents', choices: [choice('w7')] }
+      if (method === 'select-agent') return { kind: 'selected', selection: choice('w7') }
+      if (method === 'get-active-issues') return emptyActiveIssuesReply
+      return snapshotReply()
+    }
+    const panel = await renderPanelWithHost(invoke, { workspaceId: 'w1' })
+
+    await panel.press('Running agent · w7')
+
+    expect(calls).toContainEqual({ method: 'get-running-agents', input: { workspaceId: 'w1' } })
+    expect(calls).toContainEqual({ method: 'select-agent', input: { workspaceId: 'w1', chosenWorkspaceId: 'w7' } })
+    const texts = panel.texts()
+    const selectedAt = texts.indexOf('Selected agent')
+    expect(selectedAt).toBeGreaterThanOrEqual(0)
+    expect(texts.slice(selectedAt + 1, selectedAt + 3)).toEqual(['Running agent · w7', 'running'])
+    await panel.unmount()
+  })
+
+  it('chooser_refuses_idle_closed_foreign_and_unknown_choices', async () => {
+    const choices = [choice('w7'), choice('w8'), choice('w9'), choice('w10')]
+    const refusals: Record<string, unknown> = {
+      w7: { kind: 'refused', reason: 'ineligible-agent' },
+      w8: { kind: 'refused', reason: 'ineligible-agent' },
+      w9: { kind: 'refused', reason: 'ineligible-agent' },
+      w10: { kind: 'refused', reason: 'unknown-worktree' },
+    }
+    const selects: unknown[] = []
+    const invoke = async (method: string, input: unknown) => {
+      if (method === 'get-running-agents') return { kind: 'running-agents', choices }
+      if (method === 'select-agent') {
+        selects.push(input)
+        return refusals[(input as { chosenWorkspaceId: string }).chosenWorkspaceId]
+      }
+      if (method === 'get-active-issues') return emptyActiveIssuesReply
+      return snapshotReply()
+    }
+    const panel = await renderPanelWithHost(invoke, { workspaceId: 'w1' })
+
+    for (const offered of choices) {
+      await panel.press(offered.label)
+      expect(panel.texts()).not.toContain('Selected agent')
+      expect(panel.texts()).not.toContain('running')
+    }
+    expect(selects).toEqual(
+      choices.map((offered) => ({ workspaceId: 'w1', chosenWorkspaceId: offered.workspaceId })),
+    )
     await panel.unmount()
   })
 })

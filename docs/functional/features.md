@@ -3,7 +3,7 @@ id: "feature-catalog"
 type: "functional"
 owner: "pm"
 status: "current"
-updated: "2026-12-18"
+updated: "2026-12-19"
 links:
   - "glossary"
   - "real-issue-run"
@@ -14,6 +14,7 @@ links:
   - "answer-request"
   - "drift-items"
   - "active-issue-discovery"
+  - "running-agent-selection"
 answers:
   - "Which roles log decisions, in which runtimes, and what does each logged line carry?"
   - "Which data contracts under .agent-flow/ are frozen and validated?"
@@ -45,6 +46,7 @@ answers:
   - "When is a proposed step listed to decide, and what does its item offer?"
   - "Which steps does the plan rail mark Proposed?"
   - "Which worktrees are discovered as active issues, and what does the reply say about its scope?"
+  - "Which running agents can the operator pick, and which choices are refused?"
 decided_in:
   - "#21"
   - "#41"
@@ -67,6 +69,7 @@ decided_in:
   - "#217"
   - "#218"
   - "#266"
+  - "#291"
 ---
 
 # Feature catalog
@@ -429,6 +432,21 @@ polling until a host workspace change triggers one push refresh.
 Acceptance: `active-issue-live-refresh` S1-S4
 (`features/phase-6/active-issue-live-refresh.feature`, #282, #283, #284);
 the technical decision is in [[active-issue-live-refresh]].
+
+### Capability: choose a running agent without a plan
+
+The operator explicitly picks a running agent of the current project on a worktree with no
+plan; the panel shows the selected agent and its state, and refuses any ineligible or
+unknown choice without changing the current selection.
+
+| Situation | Behaviour | Outcome |
+|---|---|---|
+| A current-project plan-less worktree with a running or initializing host agent | Offered as `Running agent · <workspaceId>` and selectable. | The panel shows it selected with state `running`. |
+| A worktree whose plan is accepted, an idle or closed host agent, or a worktree of another project | Refused. | The current selection stays as it was. |
+| An unknown worktree, or a choice whose root cannot be resolved | Refused. | The current selection stays as it was. |
+
+Acceptance: `running-agent-picker` S1 (`features/phase-6/running-agent-picker.feature`, #291);
+the technical decision is in [[running-agent-selection]].
 
 ### Capability: the step detail lists the decisions of the selected step
 
