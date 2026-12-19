@@ -8,7 +8,8 @@ import { digestOf } from '@agent-flow/core/drift'
 import { createGetSnapshot } from './get-snapshot'
 import type { AgentEntry, AgentListOptions, AgentSource } from './agent-status'
 import type { WorkspaceReading, WorkspaceSource } from './get-snapshot'
-import type { CiStatusRead } from './ci-status'
+import { createGhRunner } from './ci-status'
+import type { CiStatusRead, CiStatusSource } from './ci-status'
 import type { GitChangesRead, GitChangesSource } from './git-changes'
 import type { ReadIo } from './read-agent-flow-file'
 
@@ -616,6 +617,52 @@ describe('getSnapshot', () => {
         headRefOid: headCommit,
         statusCheckRollup: [{ __typename: 'CheckRun', status: 'COMPLETED', conclusion }],
       })
+
+    const failingGh = (error: Error & { code?: unknown }, stderr: string): CiStatusSource =>
+      createGhRunner(
+        (_file, _args, _options, callback) => {
+          callback(error, '', stderr)
+          return undefined
+        },
+        '/usr/bin/gh',
+        {},
+      )
+
+    it('branch_without_pull_request_yields_no_ci_fact_and_no_error', async () => {
+      const worktree = inProgressWorktree()
+      const baseline = await snapshotOf(worktree)
+      const withGh = createGetSnapshot({
+        io,
+        now: () => now,
+        ciStatus: failingGh(
+          Object.assign(new Error('Command failed'), { code: 1 }),
+          'no pull requests found for branch "feature/x"\n',
+        ),
+        home: homeOf(),
+      })
+      const reply = await withGh({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }), noAgents)
+      expect(reply).toEqual({ kind: 'snapshot', snapshot: { ...baseline, ci: null, errors: [] } })
+    })
+
+    it('gh_missing_still_adds_ci_status_error', async () => {
+      const worktree = inProgressWorktree()
+      const baseline = await snapshotOf(worktree)
+      const withGh = createGetSnapshot({
+        io,
+        now: () => now,
+        ciStatus: failingGh(Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }), ''),
+        home: homeOf(),
+      })
+      const reply = await withGh({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }), noAgents)
+      expect(reply).toEqual({
+        kind: 'snapshot',
+        snapshot: {
+          ...baseline,
+          ci: null,
+          errors: [{ file: 'ci-status', location: null, field: null, message: 'gh is not installed' }],
+        },
+      })
+    })
 
     it('hands the raw status of gh to core, which maps it to the CI fact', async () => {
       ciRead = async () => ({ status: rollupWith('FAILURE') })

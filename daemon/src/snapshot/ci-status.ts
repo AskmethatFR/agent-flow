@@ -15,26 +15,33 @@ export type ExecFile = (
   file: string,
   args: readonly string[],
   options: ExecFileOptions,
-  callback: (error: (Error & { code?: unknown }) | null, stdout: string) => void,
+  callback: (error: (Error & { code?: unknown }) | null, stdout: string, stderr?: string) => void,
 ) => unknown
 
 export type CiStatusUnavailable = { readonly unavailable: 'gh-missing' | 'gh-failed' }
 
-export type CiStatusRead = { readonly status: string } | CiStatusUnavailable
+export type CiStatusRead = { readonly status: string } | { readonly noPullRequest: true } | CiStatusUnavailable
 
 export type CiStatusSource = (worktree: string) => Promise<CiStatusRead>
 
 const GH_ARGS = ['pr', 'view', '--json', 'headRefOid,statusCheckRollup'] as const
 const GH_TIMEOUT_MS = 10_000
+const NO_PULL_REQUEST = 'no pull requests found for branch'
 
-const failureOf = (error: { code?: unknown }): CiStatusUnavailable =>
-  ({ unavailable: error.code === 'ENOENT' ? 'gh-missing' : 'gh-failed' })
+const isNoPullRequest = (error: { code?: unknown }, stderr: string): boolean =>
+  error.code === 1 && stderr.split('\n').some((line) => line.startsWith(NO_PULL_REQUEST))
+
+const failureOf = (error: { code?: unknown }, stderr: string): CiStatusRead => {
+  if (error.code === 'ENOENT') return { unavailable: 'gh-missing' }
+  if (isNoPullRequest(error, stderr)) return { noPullRequest: true }
+  return { unavailable: 'gh-failed' }
+}
 
 const runGh = (execFile: ExecFile, gh: string, options: ExecFileOptions): Promise<CiStatusRead> =>
   new Promise((resolve) => {
     try {
-      execFile(gh, GH_ARGS, options, (error, stdout) => {
-        resolve(error === null ? { status: stdout } : failureOf(error))
+      execFile(gh, GH_ARGS, options, (error, stdout, stderr) => {
+        resolve(error === null ? { status: stdout } : failureOf(error, stderr ?? ''))
       })
     } catch {
       resolve({ unavailable: 'gh-failed' })
