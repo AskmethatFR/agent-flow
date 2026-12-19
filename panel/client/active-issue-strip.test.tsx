@@ -182,12 +182,90 @@ describe('ActiveIssueStrip', () => {
     await act(async () => none.unmount())
   })
 
+  it('shows_agent_flow_cannot_read_this_workspace_when_discovery_refuses', async () => {
+    const renderer = await renderStrip({
+      kind: 'reply',
+      reply: { kind: 'refused', reason: 'unknown-worktree' },
+    })
+
+    expect(textsOf(renderer.toJSON())).toEqual(['Agent Flow cannot read this workspace.'])
+    await act(async () => renderer.unmount())
+  })
+
+  it('shows_active_issues_could_not_be_loaded_without_transport_detail', async () => {
+    const renderer = await renderStrip({ kind: 'unreachable' })
+
+    const texts = textsOf(renderer.toJSON())
+    expect(texts).toEqual(['Active issues could not be loaded.'])
+    expect(texts.join(' ')).not.toContain('secret transport detail')
+    await act(async () => renderer.unmount())
+  })
+
+  it('keeps_issue_listed_with_its_snapshot_error_rows', async () => {
+    const issue = entry('w1', '#42', 'Add login', 'progressing')
+    const renderer = await renderStrip({
+      kind: 'reply',
+      reply: {
+        kind: 'active-issues',
+        scope: 'current-project',
+        entries: [
+          {
+            ...issue,
+            snapshot: {
+              ...issue.snapshot,
+              errors: [{ file: 'plan.json', location: null, field: null, message: 'malformed' }],
+            },
+          },
+        ],
+        omittedActiveIssues: 0,
+      },
+    })
+
+    expect(textsOf(renderer.toJSON())).toEqual(['#42', 'Add login', 'Progressing', 'plan.json · malformed'])
+    await act(async () => renderer.unmount())
+  })
+
+  it('shows_hostile_title_and_error_text_stripped_and_bounded_with_attention_readable', async () => {
+    const hostile = `${String.fromCodePoint(0x202e)}evil${String.fromCodePoint(0x07)}`
+    const long = 'x'.repeat(300)
+    const issue = entry('w1', `#${hostile}`, `${long}${hostile}`, 'waiting_on_you')
+    const renderer = await renderStrip({
+      kind: 'reply',
+      reply: {
+        kind: 'active-issues',
+        scope: 'current-project',
+        entries: [
+          {
+            ...issue,
+            snapshot: {
+              ...issue.snapshot,
+              errors: [{ file: `f${hostile}`, location: null, field: null, message: `${long}${hostile}` }],
+            },
+          },
+        ],
+        omittedActiveIssues: 0,
+      },
+    })
+
+    const texts = textsOf(renderer.toJSON())
+    const title = texts.find((text) => text.startsWith('x'))
+    const error = texts.find((text) => text.startsWith('fevil'))
+    expect(texts).toContain('#evil')
+    expect(texts).toContain('Waiting on you')
+    expect(Array.from(title ?? '')).toHaveLength(200)
+    expect(Array.from(error ?? '')).toHaveLength(200)
+    expect(error ?? '').toContain('fevil')
+    expect(texts.join(' ')).not.toContain(String.fromCodePoint(0x202e))
+    expect(texts.join(' ')).not.toContain(String.fromCodePoint(0x07))
+    await act(async () => renderer.unmount())
+  })
+
   it.each([
     [{ kind: 'loading' }, 'Loading active issues…', '#fff'],
-    [{ kind: 'unreachable' }, 'Active issues cannot be read.', '#f00'],
+    [{ kind: 'unreachable' }, 'Active issues could not be loaded.', '#f00'],
     [
       { kind: 'reply', reply: { kind: 'refused', reason: 'unknown-worktree' } },
-      'Active issues cannot be read.',
+      'Agent Flow cannot read this workspace.',
       '#f00',
     ],
   ] as const)('shows fixed copy for %j', async (state, copy, color) => {

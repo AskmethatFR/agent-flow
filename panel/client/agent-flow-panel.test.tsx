@@ -1600,9 +1600,9 @@ describe('AgentFlowPanel active issues', () => {
 
     expect(invoke).toHaveBeenCalledWith('get-active-issues', { workspaceId: 'w1' })
     expect(panel.texts()).toContain('Add login')
-    expect(panel.texts()).toContain('Active issues cannot be read.')
+    expect(panel.texts()).toContain('Active issues could not be loaded.')
     expect(panel.texts().join(' ')).not.toContain('secret active-issue detail')
-    expect(panel.styleOf('Active issues cannot be read.')).toEqual({ color: '#f00' })
+    expect(panel.styleOf('Active issues could not be loaded.')).toEqual({ color: '#f00' })
     await panel.unmount()
   })
 })

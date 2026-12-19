@@ -17,8 +17,8 @@ import '../steps/active-issue-strip.steps'
 
 describe('active-issue-strip step definitions', () => {
   it('registers the scenario Given, When and Then steps', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(1)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(2)
     expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(1)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(1)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(2)
   })
 })

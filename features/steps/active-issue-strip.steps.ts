@@ -67,6 +67,56 @@ Given(
   },
 )
 
+Given(
+  /^(an issue snapshot with a plan\.json error|discovery refused for an unknown current workspace|discovery transport rejecting with secret detail|hostile issue title and error text)$/,
+  function (this: PanelWorld, failure: string): void {
+    if (failure === 'discovery refused for an unknown current workspace') {
+      useReplies(this, { kind: 'refused', reason: 'unknown-worktree' })
+      return
+    }
+    if (failure === 'discovery transport rejecting with secret detail') {
+      this.daemon = {
+        [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot: snapshot(null, null) }),
+        [getActiveIssuesRpc.name]: async () => Promise.reject(new Error('secret transport detail')),
+      }
+      return
+    }
+    if (failure === 'an issue snapshot with a plan.json error') {
+      const current = entry(42)
+      useReplies(
+        this,
+        activeReply('current-project', [
+          {
+            ...current,
+            snapshot: {
+              ...current.snapshot,
+              errors: [{ file: 'plan.json', location: null, field: null, message: 'malformed' }],
+            },
+          },
+        ]),
+      )
+      return
+    }
+    const hostile = `${String.fromCodePoint(0x202e)}evil${String.fromCodePoint(0x07)}`
+    const long = 'x'.repeat(300)
+    const current = entry(42)
+    useReplies(
+      this,
+      activeReply('current-project', [
+        {
+          ...current,
+          snapshot: {
+            ...current.snapshot,
+            issue: `#${hostile}`,
+            title: `${long}${hostile}`,
+            errors: [{ file: `f${hostile}`, location: null, field: null, message: `${long}${hostile}` }],
+          },
+        },
+      ]),
+    )
+  },
+)
+
 When('the operator opens the Agent Flow panel', async function (this: PanelWorld): Promise<void> {
   await openPanel(this)
 })
@@ -99,3 +149,37 @@ Then(/^the strip shows (.+)$/, function (this: PanelWorld, scopeEvidence: string
   }
   assert.fail(`unknown scope evidence: ${scopeEvidence}`)
 })
+
+Then(
+  /^(the issue stays listed with its "plan\.json · malformed" error row|"Agent Flow cannot read this workspace\."|"Active issues could not be loaded\." and no secret detail|control characters stripped, text bounded to 200 code points, issue and error still readable)$/,
+  function (this: PanelWorld, visibleOutcome: string): void {
+    const texts = this.texts
+    if (visibleOutcome === 'the issue stays listed with its "plan.json · malformed" error row') {
+      const issueAt = texts.indexOf('#42')
+      const errorAt = texts.indexOf('plan.json · malformed')
+      assert.ok(issueAt >= 0 && errorAt > issueAt, JSON.stringify(texts))
+      return
+    }
+    if (visibleOutcome === '"Agent Flow cannot read this workspace."') {
+      assert.ok(texts.includes('Agent Flow cannot read this workspace.'), JSON.stringify(texts))
+      return
+    }
+    if (visibleOutcome === '"Active issues could not be loaded." and no secret detail') {
+      assert.ok(texts.includes('Active issues could not be loaded.'), JSON.stringify(texts))
+      assert.equal(texts.some((text) => text.includes('secret transport detail')), false, JSON.stringify(texts))
+      return
+    }
+    const title = texts.find((text) => text.startsWith('x'))
+    const error = texts.find((text) => text.startsWith('fevil'))
+    assert.ok(texts.includes('#evil'), JSON.stringify(texts))
+    assert.ok(texts.includes('Progressing'), JSON.stringify(texts))
+    assert.equal(Array.from(title ?? '').length, 200, JSON.stringify(texts))
+    assert.equal(Array.from(error ?? '').length, 200, JSON.stringify(texts))
+    assert.ok(error?.includes('fevil'), JSON.stringify(texts))
+    assert.equal(
+      texts.some((text) => text.includes(String.fromCodePoint(0x202e)) || text.includes(String.fromCodePoint(0x07))),
+      false,
+      JSON.stringify(texts),
+    )
+  },
+)
