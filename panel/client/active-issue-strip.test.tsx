@@ -83,6 +83,105 @@ describe('ActiveIssueStrip', () => {
     await act(async () => renderer.unmount())
   })
 
+  it('shows_current_workspace_only_above_the_one_fallback_issue', async () => {
+    const renderer = await renderStrip({
+      kind: 'reply',
+      reply: {
+        kind: 'active-issues',
+        scope: 'current-workspace-only',
+        entries: [entry('w1', '#42', 'Add login', 'waiting_on_you')],
+        omittedActiveIssues: 0,
+      },
+    })
+
+    expect(textsOf(renderer.toJSON())).toEqual(['Current workspace only', '#42', 'Add login', 'Waiting on you'])
+    await act(async () => renderer.unmount())
+  })
+
+  it('shows_current_workspace_only_and_no_issue_row_when_fallback_snapshot_unreadable', async () => {
+    const renderer = await renderStrip({
+      kind: 'reply',
+      reply: {
+        kind: 'active-issues',
+        scope: 'current-workspace-only',
+        entries: [],
+        omittedActiveIssues: 0,
+      },
+    })
+
+    const texts = textsOf(renderer.toJSON())
+    expect(texts).toEqual(['Current workspace only'])
+    expect(texts.filter((text) => text.startsWith('#'))).toEqual([])
+    await act(async () => renderer.unmount())
+  })
+
+  it('says_no_active_issues_on_empty_current_project_reply_without_partial_scope_label', async () => {
+    const renderer = await renderStrip({
+      kind: 'reply',
+      reply: {
+        kind: 'active-issues',
+        scope: 'current-project',
+        entries: [],
+        omittedActiveIssues: 0,
+      },
+    })
+
+    const texts = textsOf(renderer.toJSON())
+    expect(texts).toEqual(['No active issues.'])
+    expect(texts).not.toContain('Current workspace only')
+    await act(async () => renderer.unmount())
+  })
+
+  it('keeps_no_active_issues_off_empty_current_workspace_only_reply', async () => {
+    const renderer = await renderStrip({
+      kind: 'reply',
+      reply: {
+        kind: 'active-issues',
+        scope: 'current-workspace-only',
+        entries: [],
+        omittedActiveIssues: 0,
+      },
+    })
+
+    const texts = textsOf(renderer.toJSON())
+    expect(texts).toEqual(['Current workspace only'])
+    expect(texts).not.toContain('No active issues.')
+    await act(async () => renderer.unmount())
+  })
+
+  it('lists_twenty_issues_and_says_active_issues_not_shown_one_and_no_omitted_line_when_none', async () => {
+    const omitted = await renderStrip({
+      kind: 'reply',
+      reply: {
+        kind: 'active-issues',
+        scope: 'current-project',
+        entries: Array.from({ length: 20 }, (_, index) =>
+          entry(`w${index + 1}`, `#${index + 1}`, `Issue ${index + 1}`, 'progressing'),
+        ),
+        omittedActiveIssues: 1,
+      },
+    })
+
+    const omittedTexts = textsOf(omitted.toJSON())
+    expect(omittedTexts.filter((text) => /^#\d+$/.test(text))).toHaveLength(20)
+    expect(omittedTexts).toHaveLength(61)
+    expect(omittedTexts.at(-1)).toBe('Active issues not shown: 1')
+    await act(async () => omitted.unmount())
+
+    const none = await renderStrip({
+      kind: 'reply',
+      reply: {
+        kind: 'active-issues',
+        scope: 'current-project',
+        entries: [entry('w1', '#1', 'Issue 1', 'progressing')],
+        omittedActiveIssues: 0,
+      },
+    })
+    expect(textsOf(none.toJSON())).not.toContain('Active issues not shown: 0')
+    expect(textsOf(none.toJSON()).some((text) => text.startsWith('Active issues not shown:'))).toBe(false)
+    await act(async () => none.unmount())
+  })
+
   it.each([
     [{ kind: 'loading' }, 'Loading active issues…', '#fff'],
     [{ kind: 'unreachable' }, 'Active issues cannot be read.', '#f00'],

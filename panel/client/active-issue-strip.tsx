@@ -15,6 +15,12 @@ export const ActiveIssueStrip = ({ state, textColor, errorColor }: ActiveIssueSt
   if (state.reply.kind === 'refused') return <Text style={{ color: errorColor }}>Active issues cannot be read.</Text>
   return (
     <View>
+      {state.reply.scope === 'current-workspace-only' ? (
+        <Text style={{ color: textColor }}>Current workspace only</Text>
+      ) : null}
+      {state.reply.scope === 'current-project' && state.reply.entries.length === 0 ? (
+        <Text style={{ color: textColor }}>No active issues.</Text>
+      ) : null}
       {state.reply.entries.map((entry) => (
         <View key={entry.workspaceId}>
           {entry.snapshot.issue === null ? null : (
@@ -26,6 +32,9 @@ export const ActiveIssueStrip = ({ state, textColor, errorColor }: ActiveIssueSt
           <Text style={{ color: textColor }}>{attentionLabelOf(entry.attention)}</Text>
         </View>
       ))}
+      {state.reply.omittedActiveIssues === 0 ? null : (
+        <Text style={{ color: textColor }}>{`Active issues not shown: ${state.reply.omittedActiveIssues}`}</Text>
+      )}
     </View>
   )
 }
