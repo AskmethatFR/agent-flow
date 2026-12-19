@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { PluginServerContext } from '@getpaseo/plugin/server'
 import contribute from '../index.server.ts'
 import { getActiveIssuesRpc } from '../shared/active-issues-rpc.ts'
+import { getRunningAgentsRpc, selectAgentRpc } from '../shared/agent-selection-rpc.ts'
 import { answerRequestRpc } from '../shared/answer-rpc.ts'
 import { getSnapshotRpc } from '../shared/snapshot-rpc.ts'
 
@@ -38,8 +39,14 @@ const answerHandler = (): Handler => {
 }
 
 describe('answer registration', () => {
-  it('serves the snapshot, answer and active-issues RPCs', () => {
-    expect(registered().map(({ contract }) => contract)).toEqual([getSnapshotRpc, answerRequestRpc, getActiveIssuesRpc])
+  it('serves the snapshot, answer, active-issues and agent-selection RPCs', () => {
+    expect(registered().map(({ contract }) => contract)).toEqual([
+      getSnapshotRpc,
+      answerRequestRpc,
+      getActiveIssuesRpc,
+      getRunningAgentsRpc,
+      selectAgentRpc,
+    ])
   })
 
   it('refuses an answer for a workspace the host does not know', async () => {

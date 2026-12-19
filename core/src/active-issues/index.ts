@@ -6,6 +6,12 @@ export {
   MAX_ACTIVE_ISSUES,
 } from './active-issues'
 export { attentionOf } from './attention'
+export {
+  MAX_RUNNING_AGENTS,
+  runningAgentChoiceOf,
+  runningAgentChoicesOf,
+  runningAgentLabelOf,
+} from './running-agent'
 export type {
   ActiveWorktreeSelection,
   AttentionRefresh,
@@ -14,3 +20,4 @@ export type {
   WorktreeHeader,
 } from './active-issues'
 export type { AttentionSignals, IssueAttention } from './attention'
+export type { RunningAgentCandidate, RunningAgentChoice } from './running-agent'

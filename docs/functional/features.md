@@ -3,7 +3,7 @@ id: "feature-catalog"
 type: "functional"
 owner: "pm"
 status: "current"
-updated: "2026-12-18"
+updated: "2026-12-19"
 links:
   - "glossary"
   - "real-issue-run"
@@ -14,6 +14,7 @@ links:
   - "answer-request"
   - "drift-items"
   - "active-issue-discovery"
+  - "running-agent-selection"
 answers:
   - "Which roles log decisions, in which runtimes, and what does each logged line carry?"
   - "Which data contracts under .agent-flow/ are frozen and validated?"
@@ -45,6 +46,7 @@ answers:
   - "When is a proposed step listed to decide, and what does its item offer?"
   - "Which steps does the plan rail mark Proposed?"
   - "Which worktrees are discovered as active issues, and what does the reply say about its scope?"
+  - "Which running agents can the operator pick, and which choices are refused?"
 decided_in:
   - "#21"
   - "#41"
@@ -67,6 +69,7 @@ decided_in:
   - "#217"
   - "#218"
   - "#266"
+  - "#291"
 ---
 
 # Feature catalog
@@ -429,6 +432,28 @@ polling until a host workspace change triggers one push refresh.
 Acceptance: `active-issue-live-refresh` S1-S4
 (`features/phase-6/active-issue-live-refresh.feature`, #282, #283, #284);
 the technical decision is in [[active-issue-live-refresh]].
+
+### Capability: choose a running agent without a plan
+
+The operator explicitly picks a running agent of the current project on a worktree with no
+plan; the panel shows the selected agent and its state, and refuses any ineligible or
+unknown choice without changing the current selection. Pressing the selected row opens that
+worktree's detail, whose snapshot stays current through polling. Another accepted choice
+replaces the selection and closes the previous agent's open detail; a refused choice changes
+neither. Clearing the selection or changing the panel workspace forgets it and closes any
+detail opened for the previously selected agent.
+
+| Situation | Behaviour | Outcome |
+|---|---|---|
+| A current-project plan-less worktree with a running or initializing host agent | Offered as `Running agent · <workspaceId>` and selectable. | The panel shows it selected with state `running`. |
+| The operator presses the selected plan-less row | The panel opens that worktree's detail. | The detail shows the selected worktree's snapshot and polls it for changes. |
+| The operator chooses another eligible running agent | The accepted choice replaces the selection and closes the previous agent's detail. | Only the newly chosen agent is selected. |
+| The operator clears the selection, or the panel workspace changes | The panel forgets the selection and closes its open detail. | No selected agent or agent worktree detail carries over. |
+| A worktree whose plan is accepted, an idle or closed host agent, or a worktree of another project | Refused. | The current selection and its detail stay as they were. |
+| An unknown worktree, or a choice whose root cannot be resolved | Refused. | The current selection and its detail stay as they were. |
+
+Acceptance: `running-agent-picker` S1-S4 (`features/phase-6/running-agent-picker.feature`, #291, #292, #293);
+the technical decision is in [[running-agent-selection]].
 
 ### Capability: the step detail lists the decisions of the selected step
 

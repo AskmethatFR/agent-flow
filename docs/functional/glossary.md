@@ -3,7 +3,7 @@ id: "glossary"
 type: "functional"
 owner: "pm"
 status: "current"
-updated: "2026-12-18"
+updated: "2026-12-19"
 links:
   - "feature-catalog"
   - "verified-facts"
@@ -22,6 +22,7 @@ answers:
   - "What are the decisions of a step?"
   - "What does contract check mean, and what is an unsafe layout?"
   - "What do current agent and display state mean?"
+  - "What is a running agent selection?"
   - "What is the OpenCode launcher?"
   - "What is a fact, and what do a fact's origin, source and label mean?"
   - "What do declared fact, verified fact and unattached fact mean?"
@@ -46,6 +47,7 @@ decided_in:
   - "#219"
   - "#266"
   - "#267"
+  - "#293"
 ---
 
 # Glossary — ubiquitous language
@@ -72,6 +74,7 @@ decided_in:
 | **current step** | The in-progress plan step that started last (first in plan order on a tie); none when nothing is in progress. |
 | **current agent** | The agent working on the current step, shown on the plan rail under that step as its role and, on its own line, its display state. None, and nothing shown, when no agent runs on the worktree, no step is in progress, or the plan is unusable. |
 | **display state** | How the panel shows an agent: `running`, `stopped` (an idle or errored host agent) or `unknown`. Core derives it from the host's raw status; the panel never maps it, and it follows the panel's polling. |
+| **running agent selection** | The panel's in-memory choice of one eligible running agent, kept separately from the current workspace's plan. An accepted choice replaces it and a refused choice preserves it; clearing it or changing the panel workspace forgets it and closes any detail opened for the previously selected agent. |
 | **step event** | The start or the finish of a plan step at a given time, as seen by capture. Not the `step_event` kind of a decision record, which is a log entry. |
 | **plan writer** | The part of capture that applies a step event to a worktree's plan and stores the result in that worktree's `.agent-flow/plan.json`, and nowhere else. It never creates a first plan and never keeps a plan that fails its contract. |
 | **request** | One record, in `requests.jsonl`, of something a role needs from outside the plan: a question, an added step, or work found out of scope or out of spec. Has an id, a request type and a blocking flag. |
