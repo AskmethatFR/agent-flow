@@ -6,6 +6,7 @@ const ActiveIssueEntrySchema = z
   .strictObject({
     workspaceId: z.string().max(256),
     snapshot: SnapshotSchema,
+    attention: z.enum(['progressing', 'waiting_on_you', 'looping', 'unknown']),
     label: z.string().optional(),
   })
   .readonly()

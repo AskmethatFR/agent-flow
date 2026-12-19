@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { activeWorktreesOf, belongsToActiveProjectOf } from '@agent-flow/core/active-issues'
-import type { WorktreeCandidate } from '@agent-flow/core/active-issues'
+import { activeWorktreesOf, attentionOf, belongsToActiveProjectOf } from '@agent-flow/core/active-issues'
+import type { IssueAttention, WorktreeCandidate } from '@agent-flow/core/active-issues'
 import { buildSnapshot } from '@agent-flow/core/snapshot'
 import type { Snapshot } from '@agent-flow/core/snapshot'
 import { readAgentFlowFile } from '../snapshot/read-agent-flow-file'
@@ -24,6 +24,7 @@ export type ActiveIssueSource = {
 export type ActiveIssueEntry = {
   readonly workspaceId: string
   readonly snapshot: Snapshot
+  readonly attention: IssueAttention
   readonly label?: string
 }
 
@@ -99,6 +100,7 @@ const currentWorkspaceFallbackOf = (
   { io, now, home, env }: GetActiveIssuesDeps,
   workspaceId: string,
   realWorktree: string,
+  hostStatus: string,
 ): ActiveIssuesReply => {
   const snapshot = buildSnapshot(readSnapshotFiles({ io, home, env }, realWorktree), now())
   if (snapshot.issue === null) {
@@ -107,7 +109,7 @@ const currentWorkspaceFallbackOf = (
   return {
     kind: 'active-issues',
     scope: 'current-workspace-only',
-    entries: [{ workspaceId, snapshot, label: 'Current workspace only' }],
+    entries: [{ workspaceId, snapshot, attention: attentionOf({ hostStatus, snapshot }), label: 'Current workspace only' }],
     omittedActiveIssues: 0,
   }
 }
@@ -127,13 +129,18 @@ export const createGetActiveIssues =
     if (realWorktree === null) return refused
     const listed = await listedOf(source, projectId)
     if (listed === null) {
-      return currentWorkspaceFallbackOf({ io, now, home, env }, parsed.data.workspaceId, realWorktree)
+      return currentWorkspaceFallbackOf(
+        { io, now, home, env },
+        parsed.data.workspaceId,
+        realWorktree,
+        projectedCurrent.status,
+      )
     }
     const candidates = Array.from(candidatesOf(io, listed, projectId))
     const { kept, omitted } = activeWorktreesOf(candidates, projectId)
-    const entries = kept.map(({ workspaceId, realWorktree, plan }) => ({
-      workspaceId,
-      snapshot: buildSnapshot(readSnapshotFiles({ io, home, env }, realWorktree, plan), now()),
-    }))
+    const entries = kept.map(({ workspaceId, realWorktree, plan, hostStatus }) => {
+      const snapshot = buildSnapshot(readSnapshotFiles({ io, home, env }, realWorktree, plan), now())
+      return { workspaceId, snapshot, attention: attentionOf({ hostStatus, snapshot }) }
+    })
     return { kind: 'active-issues', scope: 'current-project', entries, omittedActiveIssues: omitted }
   }
