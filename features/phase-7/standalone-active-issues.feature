@@ -24,3 +24,9 @@ Feature: Discover and show active issue attention standalone
     Given four active issues outside Paseo: one progressing, one waiting on you with a looping step, one looping without blocking input, and one with failed host status, snapshot error, unreadable requests and omitted requests plus blocking input and a looping step
     When the operator opens standalone Agent Flow
     Then all four stay listed as "Progressing", "Waiting on you", "Looping" and "Unknown" respectively
+
+  @scenario:S5
+  Scenario: Attention refreshes when unknown evidence becomes readable
+    Given standalone Agent Flow lists an active issue as "Unknown"
+    When its run data becomes readable with a pending blocking request
+    Then without reopening, that issue remains listed as "Waiting on you"

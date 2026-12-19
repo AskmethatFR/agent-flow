@@ -15,6 +15,8 @@ type StandaloneWorld = {
   root: string
   source: ReturnType<typeof createLocalWorktreeSource>
   reply: LocalActiveIssuesReply
+  refreshActiveIssues: () => Promise<LocalActiveIssuesReply>
+  refreshRequestsPath: string
   sentinelPath: string
   sentinelUrl: string
 }
@@ -41,6 +43,7 @@ const planOf = (issue: string, title: string, status: 'in_progress' | 'done'): u
 })
 
 const attentionTitles = ['Standalone progressing issue', 'Standalone waiting issue', 'Standalone looping issue', 'Standalone unknown issue'] as const
+const refreshTitle = 'Standalone refresh issue'
 
 const requestLineOf = (blocking: boolean): string =>
   JSON.stringify({
@@ -208,9 +211,38 @@ Given(
   },
 )
 
+Given('standalone Agent Flow lists an active issue as "Unknown"', async function (this: StandaloneWorld): Promise<void> {
+  this.root = realpathSync(mkdtempSync(join(tmpdir(), 'standalone-active-issues-')))
+  this.sentinelPath = join(this.root, 'sentinel-workspace-path-7f3a')
+  this.sentinelUrl = 'https://git.example.test/sentinel-repository-5e8f.git'
+  const current = worktreeOf(this.root, 'current-refresh')
+  const active = worktreeOf(this.root, 'refresh', planOf('#55', refreshTitle, 'in_progress'))
+  this.refreshRequestsPath = join(active, '.agent-flow', 'requests.jsonl')
+  writeFileSync(this.refreshRequestsPath, '{')
+  this.source = createLocalWorktreeSource(
+    descriptorOf('w-current', currentProjectId, 'running', current, this.sentinelPath, this.sentinelUrl),
+    [descriptorOf('w-refresh', currentProjectId, 'running', active, this.sentinelPath, this.sentinelUrl)],
+  )
+  const getActiveIssues = createGetActiveIssues({ io: fs, now, home: join(this.root, 'home') })
+  this.refreshActiveIssues = () => getActiveIssues(this.source)
+
+  this.reply = await this.refreshActiveIssues()
+
+  assert.equal(this.reply.kind, 'active-issues')
+  if (this.reply.kind !== 'active-issues') return
+  assert.deepEqual(this.reply.entries, [
+    { workspaceId: 'w-refresh', title: refreshTitle, attention: 'unknown' },
+  ])
+})
+
 When('the operator opens standalone Agent Flow', async function (this: StandaloneWorld): Promise<void> {
   const getActiveIssues = createGetActiveIssues({ io: fs, now, home: join(this.root, 'home') })
   this.reply = await getActiveIssues(this.source)
+})
+
+When('its run data becomes readable with a pending blocking request', async function (this: StandaloneWorld): Promise<void> {
+  writeFileSync(this.refreshRequestsPath, `${requestLineOf(true)}\n`)
+  this.reply = await this.refreshActiveIssues()
 })
 
 Then(
@@ -274,6 +306,14 @@ Then(
     )
   },
 )
+
+Then('without reopening, that issue remains listed as "Waiting on you"', function (this: StandaloneWorld): void {
+  assert.equal(this.reply.kind, 'active-issues')
+  if (this.reply.kind !== 'active-issues') return
+  assert.deepEqual(this.reply.entries, [
+    { workspaceId: 'w-refresh', title: refreshTitle, attention: 'waiting_on_you' },
+  ])
+})
 
 After(function (this: StandaloneWorld): void {
   if (this.root !== undefined) rmSync(this.root, { recursive: true, force: true })

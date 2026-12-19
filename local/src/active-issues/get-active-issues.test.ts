@@ -202,6 +202,34 @@ describe('standalone active issues discovery', () => {
     })
   })
 
+  it('standalone_attention_refreshes_without_reopening_on_readable_run_data', async () => {
+    const current = worktreeOf('current-refresh')
+    const active = worktreeOf('refresh', planOf('#55', 'Refresh issue', 'in_progress'), (agentFlow) => {
+      writeFileSync(join(agentFlow, 'requests.jsonl'), '{')
+    })
+    const source = sourceOf(activeDescriptorOf('w-current', currentProjectId, 'running', current), [
+      activeDescriptorOf('w-refresh', currentProjectId, 'running', active),
+    ])
+    const getActiveIssues = createGetActiveIssues({ io: fs, now: () => now, home: join(root, 'home') })
+
+    const initialReply = await getActiveIssues(source)
+
+    expect(initialReply).toEqual({
+      kind: 'active-issues',
+      omittedActiveIssues: 0,
+      entries: [{ workspaceId: 'w-refresh', title: 'Refresh issue', attention: 'unknown' }],
+    })
+
+    writeFileSync(join(active, '.agent-flow', 'requests.jsonl'), `${requestLine}\n`)
+    const refreshedReply = await getActiveIssues(source)
+
+    expect(refreshedReply).toEqual({
+      kind: 'active-issues',
+      omittedActiveIssues: 0,
+      entries: [{ workspaceId: 'w-refresh', title: 'Refresh issue', attention: 'waiting_on_you' }],
+    })
+  })
+
   it('standalone_discovery_caps_at_twenty_and_counts_omitted_issues', async () => {
     const current = worktreeOf('current-cap')
     const active = Array.from({ length: 21 }, (_, index) => {
