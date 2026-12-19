@@ -1,6 +1,8 @@
 import { act, create } from 'react-test-renderer'
 import type { ReactTestInstance, ReactTestRendererJSON } from 'react-test-renderer'
-import { PluginRpcProvider } from '@getpaseo/plugin/client/host'
+import { PluginClientStateProvider, PluginRpcProvider } from '@getpaseo/plugin/client/host'
+import type { PluginClientStateSource } from '@getpaseo/plugin/client/host'
+import type { PluginWorkspaceSnapshot } from '@getpaseo/plugin'
 import type { PluginWorkspacePanelProps } from '@getpaseo/plugin/client'
 import { AgentFlowPanel } from '../agent-flow-panel'
 
@@ -31,6 +33,57 @@ const panelProps = (workspaceId: string, compact: boolean): PluginWorkspacePanel
   layout: { compact, platform: 'web' } satisfies Layout,
 })
 
+export type WorkspaceSource = {
+  readonly source: PluginClientStateSource
+  readonly notify: () => void
+}
+
+const workspaceSnapshotOf = (id: string, version: number): PluginWorkspaceSnapshot => ({
+  id,
+  projectId: 'project-1',
+  projectDisplayName: 'Project',
+  projectRootPath: '/project',
+  directory: `/project/${id}`,
+  projectKind: 'git',
+  kind: 'worktree',
+  name: id,
+  title: id,
+  status: 'running',
+  statusEnteredAt: version === 0 ? null : `2026-12-19T00:00:${String(version).padStart(2, '0')}.000Z`,
+  archivingAt: null,
+  diffStat: null,
+})
+
+export const workspaceSourceOf = (): WorkspaceSource => {
+  let version = 0
+  const snapshots = new Map<string, PluginWorkspaceSnapshot>()
+  const listeners = new Set<() => void>()
+  const snapshotOf = (id: string): PluginWorkspaceSnapshot => {
+    const existing = snapshots.get(id)
+    if (existing !== undefined) return existing
+    const created = workspaceSnapshotOf(id, version)
+    snapshots.set(id, created)
+    return created
+  }
+  return {
+    source: {
+      subscribe: (listener) => {
+        listeners.add(listener)
+        return () => {
+          listeners.delete(listener)
+        }
+      },
+      getWorkspace: snapshotOf,
+      getAgent: () => null,
+    },
+    notify: () => {
+      version += 1
+      for (const id of [...snapshots.keys()]) snapshots.set(id, workspaceSnapshotOf(id, version))
+      for (const listener of listeners) listener()
+    },
+  }
+}
+
 const textsOf = (node: ReactTestRendererJSON | ReactTestRendererJSON[] | null): string[] => {
   if (node === null) return []
   if (Array.isArray(node)) return node.flatMap((child) => textsOf(child))
@@ -60,6 +113,7 @@ export type RenderedPanel = {
   pressIdTwice(testID: string): Promise<void>
   propsOf(testID: string): Record<string, unknown>
   update(workspaceId: string): Promise<void>
+  notifyWorkspaceChange(): Promise<void>
   unmount(): Promise<void>
 }
 
@@ -67,13 +121,16 @@ export type RenderedPanel = {
 
 export const renderPanel = async (
   invoke: Invoke,
-  options: { workspaceId?: string; compact?: boolean } = {},
+  options: { workspaceId?: string; compact?: boolean; workspace?: WorkspaceSource } = {},
 ): Promise<RenderedPanel> => {
   const compact = options.compact ?? false
+  const workspace = options.workspace ?? workspaceSourceOf()
   const element = (workspaceId: string) => (
-    <PluginRpcProvider invoke={invoke}>
-      <AgentFlowPanel {...panelProps(workspaceId, compact)} />
-    </PluginRpcProvider>
+    <PluginClientStateProvider source={workspace.source}>
+      <PluginRpcProvider invoke={invoke}>
+        <AgentFlowPanel {...panelProps(workspaceId, compact)} />
+      </PluginRpcProvider>
+    </PluginClientStateProvider>
   )
   let renderer!: ReturnType<typeof create>
   await act(async () => {
@@ -127,6 +184,11 @@ export const renderPanel = async (
     update: async (workspaceId) => {
       await act(async () => {
         renderer.update(element(workspaceId))
+      })
+    },
+    notifyWorkspaceChange: async () => {
+      await act(async () => {
+        workspace.notify()
       })
     },
     unmount: async () => {

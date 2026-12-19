@@ -7,6 +7,7 @@ const emptyActiveIssuesReply = {
   scope: 'current-project',
   entries: [],
   omittedActiveIssues: 0,
+  attentionRefresh: 'poll',
 } as const
 
 const renderPanel: typeof renderPanelWithHost = (invoke, options = {}) =>
@@ -65,11 +66,13 @@ const activeReply = (
   issue: string,
   title: string,
   attention: 'progressing' | 'waiting_on_you' | 'looping' | 'unknown' = 'progressing',
+  attentionRefresh: 'poll' | 'push' = 'poll',
 ) => ({
   kind: 'active-issues' as const,
   scope: 'current-project' as const,
   entries: [{ workspaceId, snapshot: snapshotReply({ issue, title }).snapshot, attention }],
   omittedActiveIssues: 0,
+  attentionRefresh,
 })
 
 describe('AgentFlowPanel', () => {
@@ -1618,7 +1621,7 @@ describe('AgentFlowPanel active issues', () => {
       }))
     const invoke = vi.fn(async (method: string) => {
       if (method === 'get-active-issues') {
-        return { kind: 'active-issues', scope: 'current-project', entries: entries(), omittedActiveIssues: 0 }
+        return { kind: 'active-issues', scope: 'current-project', entries: entries(), omittedActiveIssues: 0, attentionRefresh: 'poll' }
       }
       return snapshotReply({ issue: null, title: null })
     })
@@ -1650,7 +1653,7 @@ describe('AgentFlowPanel active issues', () => {
     })
     const invoke = vi.fn(async (method: string) => {
       if (method === 'get-active-issues') {
-        return { kind: 'active-issues', scope: 'current-project', entries: done ? [] : [issue()], omittedActiveIssues: 0 }
+        return { kind: 'active-issues', scope: 'current-project', entries: done ? [] : [issue()], omittedActiveIssues: 0, attentionRefresh: 'poll' }
       }
       return snapshotReply({ issue: null, title: null })
     })
@@ -1690,5 +1693,99 @@ describe('AgentFlowPanel active issues', () => {
     await panel.unmount()
     await settle(10_000)
     expect(activeCalls()).toHaveLength(2)
+  })
+
+  it('the_strip_stops_polling_after_a_bound_failure_and_makes_no_poll_before_a_workspace_change', async () => {
+    const invoke = vi.fn(async (method: string) => {
+      if (method === 'get-active-issues') return activeReply('w8', '#43', 'Fix queue', 'progressing', 'push')
+      return snapshotReply()
+    })
+    const activeCalls = () => invoke.mock.calls.filter(([method]) => method === 'get-active-issues')
+    const panel = await renderPanelWithHost(invoke)
+    expect(activeCalls()).toHaveLength(1)
+    expect(panel.texts()).toContain('#43')
+
+    await settle(10_000)
+    expect(activeCalls()).toHaveLength(1)
+    await panel.unmount()
+  })
+
+  it('a_pushed_workspace_change_after_expiry_refreshes_once_and_a_within_bound_reply_rearms_polling', async () => {
+    let expired = true
+    const invoke = vi.fn(async (method: string) => {
+      if (method === 'get-active-issues') {
+        return activeReply(
+          'w8',
+          '#43',
+          'Fix queue',
+          expired ? 'progressing' : 'waiting_on_you',
+          expired ? 'push' : 'poll',
+        )
+      }
+      return snapshotReply()
+    })
+    const activeCalls = () => invoke.mock.calls.filter(([method]) => method === 'get-active-issues')
+    const panel = await renderPanelWithHost(invoke)
+    expect(activeCalls()).toHaveLength(1)
+
+    await settle(3_000)
+    expect(activeCalls()).toHaveLength(1)
+
+    expired = false
+    await panel.notifyWorkspaceChange()
+    expect(activeCalls()).toHaveLength(2)
+    expect(panel.texts()).toContain('Waiting on you')
+
+    await settle(2_000)
+    expect(activeCalls()).toHaveLength(3)
+    await panel.unmount()
+  })
+
+  it('a_push_while_polling_is_healthy_causes_no_call_and_a_push_during_a_round_coalesces_to_one', async () => {
+    const healthyInvoke = vi.fn(async (method: string) => {
+      if (method === 'get-active-issues') return activeReply('w8', '#43', 'Fix queue', 'progressing', 'poll')
+      return snapshotReply()
+    })
+    const healthyCalls = () => healthyInvoke.mock.calls.filter(([method]) => method === 'get-active-issues')
+    const healthy = await renderPanelWithHost(healthyInvoke)
+    expect(healthyCalls()).toHaveLength(1)
+
+    await healthy.notifyWorkspaceChange()
+    expect(healthyCalls()).toHaveLength(1)
+    await healthy.unmount()
+
+    const pending: ((reply: unknown) => void)[] = []
+    let activeRounds = 0
+    const invoke = vi.fn((method: string) => {
+      if (method === 'get-active-issues') {
+        activeRounds += 1
+        if (activeRounds === 1) {
+          return Promise.resolve(activeReply('w8', '#43', 'Fix queue', 'progressing', 'push'))
+        }
+        return new Promise((resolve) => {
+          pending.push(resolve)
+        })
+      }
+      return Promise.resolve(snapshotReply())
+    })
+    const activeCalls = () => invoke.mock.calls.filter(([method]) => method === 'get-active-issues')
+    const panel = await renderPanelWithHost(invoke)
+    expect(activeCalls()).toHaveLength(1)
+
+    await panel.notifyWorkspaceChange()
+    expect(activeCalls()).toHaveLength(2)
+    await panel.notifyWorkspaceChange()
+    await panel.notifyWorkspaceChange()
+    expect(activeCalls()).toHaveLength(2)
+
+    await act(async () => {
+      pending[0]?.(activeReply('w8', '#43', 'Fix queue', 'progressing', 'push'))
+    })
+    expect(activeCalls()).toHaveLength(3)
+
+    await act(async () => {
+      pending[1]?.(activeReply('w8', '#43', 'Fix queue', 'progressing', 'push'))
+    })
+    await panel.unmount()
   })
 })

@@ -56,6 +56,7 @@ describe('ActiveIssueStrip', () => {
       reply: {
         kind: 'active-issues',
         scope: 'current-project',
+        attentionRefresh: 'poll',
         entries: [
           entry('w1', '#42', 'Add login', 'waiting_on_you'),
           entry('w2', '#43', 'Fix queue', 'looping'),
@@ -89,6 +90,7 @@ describe('ActiveIssueStrip', () => {
       reply: {
         kind: 'active-issues',
         scope: 'current-workspace-only',
+        attentionRefresh: 'poll',
         entries: [entry('w1', '#42', 'Add login', 'waiting_on_you')],
         omittedActiveIssues: 0,
       },
@@ -104,6 +106,7 @@ describe('ActiveIssueStrip', () => {
       reply: {
         kind: 'active-issues',
         scope: 'current-workspace-only',
+        attentionRefresh: 'poll',
         entries: [],
         omittedActiveIssues: 0,
       },
@@ -121,6 +124,7 @@ describe('ActiveIssueStrip', () => {
       reply: {
         kind: 'active-issues',
         scope: 'current-project',
+        attentionRefresh: 'poll',
         entries: [],
         omittedActiveIssues: 0,
       },
@@ -138,6 +142,7 @@ describe('ActiveIssueStrip', () => {
       reply: {
         kind: 'active-issues',
         scope: 'current-workspace-only',
+        attentionRefresh: 'poll',
         entries: [],
         omittedActiveIssues: 0,
       },
@@ -155,6 +160,7 @@ describe('ActiveIssueStrip', () => {
       reply: {
         kind: 'active-issues',
         scope: 'current-project',
+        attentionRefresh: 'poll',
         entries: Array.from({ length: 20 }, (_, index) =>
           entry(`w${index + 1}`, `#${index + 1}`, `Issue ${index + 1}`, 'progressing'),
         ),
@@ -173,6 +179,7 @@ describe('ActiveIssueStrip', () => {
       reply: {
         kind: 'active-issues',
         scope: 'current-project',
+        attentionRefresh: 'poll',
         entries: [entry('w1', '#1', 'Issue 1', 'progressing')],
         omittedActiveIssues: 0,
       },
@@ -208,6 +215,7 @@ describe('ActiveIssueStrip', () => {
       reply: {
         kind: 'active-issues',
         scope: 'current-project',
+        attentionRefresh: 'poll',
         entries: [
           {
             ...issue,
@@ -234,6 +242,7 @@ describe('ActiveIssueStrip', () => {
       reply: {
         kind: 'active-issues',
         scope: 'current-project',
+        attentionRefresh: 'poll',
         entries: [
           {
             ...issue,

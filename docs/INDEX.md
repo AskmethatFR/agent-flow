@@ -5,6 +5,7 @@
 | ID | Title | Status | Updated | Links | Path |
 |---|---|---|---|---|---|
 | `active-issue-attention` | Active issue attention: unknown evidence first, then waiting on you, looping, progressing | current | 2026-12-19 | [[active-issue-discovery]], [[snapshot-contract]], [[queue-snapshot]], [[glossary]] | `docs/technical/decisions/active-issue-attention.md` |
+| `active-issue-live-refresh` | Active issue live refresh: bound failure expires polling until a workspace change | current | 2026-12-19 | [[active-issue-attention]], [[active-issue-discovery]], [[snapshot-rpc]], [[host-adapter-boundary]], [[glossary]] | `docs/technical/decisions/active-issue-live-refresh.md` |
 | `active-issue-discovery` | Active issue discovery: get-active-issues RPC, scope, 20-worktree cap, fallback | current | 2026-12-18 | [[snapshot-rpc]], [[snapshot-contract]], [[host-adapter-boundary]], [[queue-snapshot]], [[glossary]] | `docs/technical/decisions/active-issue-discovery.md` |
 | `answer-delivery` | Answer delivery: daemon-confined response writer, wake after write | current | 2026-12-10 | [[request-scope-contracts]], [[paseo-messaging]], [[paseo-agent-state]], [[snapshot-rpc]], [[queue-core]] | `docs/technical/decisions/answer-delivery.md` |
 | `answer-request` | Answer request: the panel's answer RPC and form | current | 2026-12-10 | [[answer-delivery]], [[snapshot-rpc]], [[paseo-api-version]] | `docs/technical/decisions/answer-request.md` |

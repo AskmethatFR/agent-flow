@@ -112,6 +112,20 @@ const writeLoopingFacts = (worktree: string): void => {
 const getActiveIssues = (source: ActiveIssueSource, request: unknown = { workspaceId: currentWorkspaceId }) =>
   createGetActiveIssues({ io: fs, now: () => now, home: join(root, 'home') })(request, source)
 
+const clockOf = (...readings: number[]): (() => number) => {
+  const values = [...readings]
+  return () => values.shift() ?? 0
+}
+
+const activeReplyOf = async (source: ActiveIssueSource, clock: () => number) => {
+  const reply = await createGetActiveIssues({ io: fs, now: () => now, home: join(root, 'home'), clock })(
+    { workspaceId: currentWorkspaceId },
+    source,
+  )
+  if (reply.kind !== 'active-issues') throw new Error('expected an active-issues reply')
+  return reply
+}
+
 const currentDescriptor = (worktree: string, projectId = currentProjectId): ActiveIssueDescriptor =>
   descriptorOf(currentWorkspaceId, projectId, 'running', worktree)
 
@@ -129,6 +143,7 @@ describe('getActiveIssues', () => {
       kind: 'active-issues',
       scope: 'current-project',
       omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
       entries: [
         {
           workspaceId: 'w-42',
@@ -165,6 +180,7 @@ describe('getActiveIssues', () => {
       scope: 'current-project',
       entries: [],
       omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
     })
   })
 
@@ -178,6 +194,7 @@ describe('getActiveIssues', () => {
       scope: 'current-project',
       entries: [],
       omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
     })
   })
 
@@ -191,6 +208,7 @@ describe('getActiveIssues', () => {
       scope: 'current-project',
       entries: [],
       omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
     })
   })
 
@@ -205,6 +223,7 @@ describe('getActiveIssues', () => {
       kind: 'active-issues',
       scope: 'current-project',
       omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
       entries: [
         {
           workspaceId: 'w-42',
@@ -230,6 +249,7 @@ describe('getActiveIssues', () => {
       scope: 'current-project',
       entries: [],
       omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
     })
   })
 
@@ -261,6 +281,7 @@ describe('getActiveIssues', () => {
       scope: 'current-workspace-only',
       entries: [],
       omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
     })
   })
 
@@ -275,6 +296,7 @@ describe('getActiveIssues', () => {
       kind: 'active-issues',
       scope: 'current-workspace-only',
       omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
       entries: [
         {
           workspaceId: currentWorkspaceId,
@@ -331,6 +353,7 @@ describe('getActiveIssues', () => {
       kind: 'active-issues',
       scope: 'current-project',
       omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
       entries: [],
     })
   })
@@ -343,6 +366,7 @@ describe('getActiveIssues', () => {
       kind: 'active-issues',
       scope: 'current-project',
       omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
       entries: [],
     })
   })
@@ -495,6 +519,7 @@ describe('getActiveIssues', () => {
       kind: 'active-issues',
       scope: 'current-project',
       omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
       entries: [
         expect.objectContaining({
           workspaceId: 'w-42',
@@ -520,6 +545,7 @@ describe('getActiveIssues', () => {
       kind: 'active-issues',
       scope: 'current-project',
       omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
       entries: [
         {
           workspaceId: 'w-42',
@@ -546,6 +572,7 @@ describe('getActiveIssues', () => {
       kind: 'active-issues',
       scope: 'current-project',
       omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
       entries: [
         {
           workspaceId: 'w-42',
@@ -562,6 +589,65 @@ describe('getActiveIssues', () => {
     })
   })
 
+  it('reports_push_refresh_when_the_discovery_round_exceeds_two_seconds', async () => {
+    const current = worktreeOf('current')
+    const visible = worktreeOf('visible', planOf('#42', 'in_progress'))
+    const listed = sourceOf(currentDescriptor(current), [
+      descriptorOf('w-42', currentProjectId, 'running', visible),
+    ])
+
+    expect((await activeReplyOf(listed, clockOf(0, 2_001))).attentionRefresh).toBe('push')
+
+    const refused: ActiveIssueSource = {
+      ref: () => ({ refresh: async () => currentDescriptor(current) }),
+      list: async () => Promise.reject(new Error('permission denied')),
+    }
+    const fallback = await activeReplyOf(refused, clockOf(0, 2_001))
+
+    expect(fallback.scope).toBe('current-workspace-only')
+    expect(fallback.attentionRefresh).toBe('push')
+  })
+
+  it('reports_poll_refresh_at_exactly_two_seconds_and_when_no_issue_is_omitted', async () => {
+    const current = worktreeOf('current')
+    const visible = worktreeOf('visible', planOf('#42', 'in_progress'))
+    const listed = sourceOf(currentDescriptor(current), [
+      descriptorOf('w-42', currentProjectId, 'running', visible),
+    ])
+
+    expect((await activeReplyOf(listed, clockOf(0, 2_000))).attentionRefresh).toBe('poll')
+    expect((await activeReplyOf(listed, clockOf(0, 1_999))).attentionRefresh).toBe('poll')
+
+    const atCap = Array.from({ length: 20 }, (_, index) => {
+      const worktree = worktreeOf(`cap-${index + 1}`, planOf(`#${index + 1}`, 'in_progress'))
+      return descriptorOf(`w-cap-${index + 1}`, currentProjectId, 'running', worktree)
+    })
+    const atCapReply = await activeReplyOf(sourceOf(currentDescriptor(current), atCap), clockOf(0, 2_000))
+
+    expect(atCapReply.omittedActiveIssues).toBe(0)
+    expect(atCapReply.attentionRefresh).toBe('poll')
+
+    const refused: ActiveIssueSource = {
+      ref: () => ({ refresh: async () => currentDescriptor(current) }),
+      list: async () => Promise.reject(new Error('permission denied')),
+    }
+    expect((await activeReplyOf(refused, clockOf(0, 2_000))).attentionRefresh).toBe('poll')
+  })
+
+  it('reports_push_refresh_when_the_round_omits_an_active_issue', async () => {
+    const current = worktreeOf('current')
+    const active = Array.from({ length: 21 }, (_, index) => {
+      const worktree = worktreeOf(`active-${index + 1}`, planOf(`#${index + 1}`, 'in_progress'))
+      return descriptorOf(`w-${index + 1}`, currentProjectId, 'running', worktree)
+    })
+
+    const reply = await activeReplyOf(sourceOf(currentDescriptor(current), active), clockOf(0, 0))
+
+    expect(reply.entries).toHaveLength(20)
+    expect(reply.omittedActiveIssues).toBe(1)
+    expect(reply.attentionRefresh).toBe('push')
+  })
+
   it('discovery_current_workspace_fallback_entry_carries_attention', async () => {
     const current = worktreeOf('current', planOf('#42', 'in_progress'))
     const source: ActiveIssueSource = {
@@ -575,6 +661,7 @@ describe('getActiveIssues', () => {
       kind: 'active-issues',
       scope: 'current-workspace-only',
       omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
       entries: [
         {
           workspaceId: currentWorkspaceId,

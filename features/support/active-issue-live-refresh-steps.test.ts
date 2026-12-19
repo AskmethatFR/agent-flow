@@ -15,19 +15,19 @@ vi.mock('@cucumber/cucumber', () => ({
 }))
 
 // The panel host renders the React Native panel; the registration check needs none of it.
-vi.mock('../support/panel-host', () => ({ openPanel: async () => {} }))
+vi.mock('../support/panel-host', () => ({ openPanel: async () => {}, pushWorkspaceChange: async () => {} }))
 
 import '../steps/active-issue-live-refresh.steps'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const reportPath = join(repoRoot, 'reports', 'cucumber', 'cucumber.json')
+const reportPath = join(repoRoot, 'reports', 'cucumber', 'active-issue-live-refresh.json')
 const evidenceRunStarted = Date.now()
 
 describe('active-issue-live-refresh step definitions', () => {
   it('registers the scenario Given, When and Then steps', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(2)
-    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(2)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(2)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(3)
+    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(3)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(3)
   })
 })
 
@@ -39,6 +39,7 @@ describe('active-issue-live-refresh cucumber evidence', () => {
       cwd: repoRoot,
       encoding: 'utf8',
       timeout: 30_000,
+      env: { ...process.env, CUCUMBER_REPORT_PATH: reportPath },
     })
     expect(run.status, `${run.stdout}${run.stderr}`).toBe(0)
   }, 30_000)
@@ -50,5 +51,6 @@ describe('active-issue-live-refresh cucumber evidence', () => {
     expect(report).toContain('"name": "@feature:active-issue-live-refresh"')
     expect(report).toContain('"name": "@scenario:S1"')
     expect(report).toContain('"name": "@scenario:S2"')
+    expect(report).toContain('"name": "@scenario:S3"')
   })
 })

@@ -14,3 +14,14 @@ Feature: Active issue live refresh
     Given the panel is open with an active issue whose plan has an unfinished step
     When the issue's last unfinished plan step is marked "done"
     Then the next two-second poll no longer lists that issue
+
+  @scenario:S3
+  Scenario Outline: Bound failure expires polling until workspace change
+    Given the panel is polling active issues
+    When <bound failure>
+    Then later attention arrives by push refresh, with no polling before the workspace changes
+
+    Examples:
+      | bound failure |
+      | elapsed discovery exceeds two seconds |
+      | discovery returns twenty entries and reports one omitted active issue |

@@ -20,7 +20,7 @@ vi.mock('../support/panel-host', () => ({ openPanel: async () => {} }))
 import '../steps/active-issue-strip.steps'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const reportPath = join(repoRoot, 'reports', 'cucumber', 'cucumber.json')
+const reportPath = join(repoRoot, 'reports', 'cucumber', 'active-issue-strip.json')
 const evidenceRunStarted = Date.now()
 
 describe('active-issue-strip step definitions', () => {
@@ -39,6 +39,7 @@ describe('active-issue-strip cucumber evidence', () => {
       cwd: repoRoot,
       encoding: 'utf8',
       timeout: 30_000,
+      env: { ...process.env, CUCUMBER_REPORT_PATH: reportPath },
     })
     expect(run.status, `${run.stdout}${run.stderr}`).toBe(0)
   }, 30_000)
