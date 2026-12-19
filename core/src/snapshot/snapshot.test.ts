@@ -98,8 +98,13 @@ describe('buildSnapshot', () => {
     expect(buildSnapshot({ plan: text }, now)).toEqual(expected)
   })
 
+  it('plan_less_worktree_snapshot_has_no_steps_and_no_error', () => {
+    const snapshot = buildSnapshot({ plan: { unavailable: 'missing' } }, now)
+    expect(snapshot.steps).toEqual([])
+    expect(snapshot.errors).toEqual([])
+  })
+
   it.each([
-    ['missing', 'is missing'],
     ['unreadable', 'cannot be read'],
     ['too-large', 'exceeds 1048576 characters'],
   ] as const)('gives the %s plan file one error and no steps', (unavailable, message) => {
@@ -380,9 +385,9 @@ describe('buildSnapshot', () => {
     })
 
     it('puts the error after the error of an unavailable plan file', () => {
-      const snapshot = buildSnapshot({ plan: { unavailable: 'missing' } }, now, unavailable)
+      const snapshot = buildSnapshot({ plan: { unavailable: 'unreadable' } }, now, unavailable)
       expect(snapshot.errors).toEqual([
-        { file: 'plan.json', location: null, field: null, message: 'is missing' },
+        { file: 'plan.json', location: null, field: null, message: 'cannot be read' },
         hostError,
       ])
     })

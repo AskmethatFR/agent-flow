@@ -27,7 +27,12 @@ export const unavailableError = (file: string, code: FileUnavailable['unavailabl
 export const unavailableErrors = (file: string, { unavailable }: FileUnavailable): ContractError[] =>
   unavailable === 'missing' ? [] : [unavailableError(file, unavailable)]
 
-export const readPlanFile = (planFile: AgentFlowFile): ReadPlanResult =>
-  typeof planFile === 'string'
-    ? readPlan(planFile)
-    : { accepted: false, errors: [unavailableError('plan.json', planFile.unavailable)] }
+type ReadPlanFileResult =
+  | ReadPlanResult
+  | { readonly accepted: false; readonly errors: readonly [] }
+
+export const readPlanFile = (planFile: AgentFlowFile): ReadPlanFileResult => {
+  if (typeof planFile === 'string') return readPlan(planFile)
+  if (planFile.unavailable === 'missing') return { accepted: false, errors: [] }
+  return { accepted: false, errors: [unavailableError('plan.json', planFile.unavailable)] }
+}

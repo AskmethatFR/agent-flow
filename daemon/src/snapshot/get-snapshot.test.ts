@@ -190,7 +190,7 @@ describe('getSnapshot', () => {
     expect(reply).toMatchObject({ kind: 'snapshot', snapshot: { issue: '#1' } })
   })
 
-  it('serves a snapshot with a contract error when plan.json is missing', async () => {
+  it('serves a snapshot with no steps or errors when plan.json is missing', async () => {
     const worktree = join(root, 'empty')
     mkdirSync(worktree)
     const reply = await getSnapshot({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }))
@@ -208,7 +208,7 @@ describe('getSnapshot', () => {
         queue: [],
         omittedRequests: 0,
         requestsUnreadable: false,
-        errors: [{ file: 'plan.json', location: null, field: null, message: 'is missing' }],
+        errors: [],
       },
     })
   })
