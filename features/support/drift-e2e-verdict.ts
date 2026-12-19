@@ -23,8 +23,8 @@ export type Verdict = {
   readonly detectors: Readonly<Record<Detector, DetectorVerdict>>
   readonly drop: readonly Detector[]
   // The errors the snapshot read from the captured files (the #240 barrier, Dev-lead F2): a verdict
-  // carrying any is a failed verdict, never a clean zero-count run. Core reports a missing plan.json
-  // as `is missing` and a malformed one as `is not valid JSON`.
+  // carrying any is a failed verdict, never a clean zero-count run. Core reports no error for a missing
+  // plan.json and `is not valid JSON` for a malformed one.
   readonly errors: readonly ContractError[]
 }
 

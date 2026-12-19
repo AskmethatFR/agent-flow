@@ -104,7 +104,7 @@ export const createGetSnapshot =
     }
     const snapshot = buildSnapshot(files, now(), agentStatus)
     const hostErrors = [
-      ...('status' in ci ? [] : [ciStatusErrorOf(ci)]),
+      ...('unavailable' in ci ? [ciStatusErrorOf(ci)] : []),
       ...gitErrorsOf(git),
     ]
     return { kind: 'snapshot', snapshot: { ...snapshot, errors: [...snapshot.errors, ...hostErrors] } }

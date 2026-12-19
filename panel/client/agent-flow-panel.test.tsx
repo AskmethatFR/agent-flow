@@ -222,6 +222,16 @@ describe('AgentFlowPanel states', () => {
     await panel.unmount()
   })
 
+  it('panel_plan_less_detail_shows_no_steps_and_no_snapshot_error_block', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({ issue: null, title: null, steps: [], errors: [] }),
+    )
+
+    expect(panel.texts()).toContain('No steps yet.')
+    expect(panel.texts()).not.toContain('Snapshot errors')
+    await panel.unmount()
+  })
+
   it('shows the empty-plan copy and the errors when a rejected plan has no steps', async () => {
     const errors = [{ file: 'plan.json', location: null, field: null, message: 'malformed' }]
     const panel = await renderPanel(async () =>

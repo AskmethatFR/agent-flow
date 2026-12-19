@@ -8,13 +8,17 @@ import type { ExecFile, ExecFileOptions } from './ci-status'
 
 type Call = { readonly file: string; readonly args: readonly string[]; readonly options: ExecFileOptions }
 
-type Outcome = { readonly error: (Error & { code?: unknown }) | null; readonly stdout: string }
+type Outcome = {
+  readonly error: (Error & { code?: unknown }) | null
+  readonly stdout: string
+  readonly stderr?: string
+}
 
 const recording = (outcome: Outcome): { exec: ExecFile; calls: Call[] } => {
   const calls: Call[] = []
   const exec: ExecFile = (file, args, options, callback) => {
     calls.push({ file, args, options })
-    callback(outcome.error, outcome.stdout)
+    callback(outcome.error, outcome.stdout, outcome.stderr)
     return undefined
   }
   return { exec, calls }
@@ -67,6 +71,34 @@ describe('createGhRunner', () => {
   it('reports a missing gh when the spawn fails with ENOENT', async () => {
     const { exec } = recording({ error: failure('ENOENT'), stdout: '' })
     expect(await createGhRunner(exec, gh, {})('/work/tree')).toEqual({ unavailable: 'gh-missing' })
+  })
+
+  const noPullRequest = 'no pull requests found for branch "feature/x"\n'
+
+  it('reports no pull request when gh exits 1 saying the branch has no pull request to stderr', async () => {
+    const { exec } = recording({ error: failure(1), stdout: '', stderr: noPullRequest })
+    const read = await createGhRunner(exec, gh, {})('/work/tree')
+    expect(read).toEqual({ noPullRequest: true })
+    expect(JSON.stringify(read)).not.toContain('feature/x')
+  })
+
+  it('reports no pull request when the phrase follows another stderr line', async () => {
+    const { exec } = recording({ error: failure(1), stdout: '', stderr: `warning: x\n${noPullRequest}` })
+    expect(await createGhRunner(exec, gh, {})('/work/tree')).toEqual({ noPullRequest: true })
+  })
+
+  const nearMisses: [string, Outcome][] = [
+    [
+      'the no-pull-request phrase only ends a stderr line',
+      { error: failure(1), stdout: '', stderr: `warning: ${noPullRequest}` },
+    ],
+    ['the no-pull-request phrase is on stdout', { error: failure(1), stdout: noPullRequest, stderr: '' }],
+    ['gh exits with another code', { error: failure(2), stdout: '', stderr: noPullRequest }],
+    ['gh exits 1 with another stderr line', { error: failure(1), stdout: '', stderr: 'gh: not logged in\n' }],
+  ]
+  it.each(nearMisses)('still reports a gh failure when %s', async (_, outcome) => {
+    const { exec } = recording(outcome)
+    expect(await createGhRunner(exec, gh, {})('/work/tree')).toEqual({ unavailable: 'gh-failed' })
   })
 
   const failures: [string, Outcome][] = [

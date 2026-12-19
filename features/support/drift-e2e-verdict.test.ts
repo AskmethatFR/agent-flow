@@ -151,17 +151,16 @@ describe('the verdict of the normal run', () => {
   })
 })
 
-// The #240 feature barrier (Dev-lead F2): a broken or missing captured file fails the verdict — its
-// errors surface in the verdict, and a zero count beside them is not a clean zero-count run. Core
-// reports the missing plan.json as `is missing` (snapshot/agent-flow-file.ts:20-25) and the
-// malformed one as `is not valid JSON` (contracts/plan.ts:79).
+// drift-e2e/S1 (story #306): a missing captured plan yields no steps and no error. A malformed captured
+// plan still fails the verdict — its errors surface in the verdict, and a zero count beside them is not
+// a clean zero-count run. Core reports the malformed one as `is not valid JSON` (contracts/plan.ts:79).
 describe('the verdict of a run whose captured plan is broken or missing', () => {
-  it('verdict_fails_when_the_captured_plan_is_missing', () => {
+  it('verdict_has_no_steps_and_no_error_when_the_captured_plan_is_missing', () => {
     const dir = runDirOf({})
     const verdict = verdictOf(dir, RUN_START)
     expect(verdict.detectors.loop.count).toBe(0)
     expect(verdict.drop).toEqual([])
-    expect(verdict.errors).toEqual([{ file: 'plan.json', location: null, field: null, message: 'is missing' }])
+    expect(verdict.errors).toEqual([])
   })
 
   it('verdict_fails_when_the_captured_plan_is_malformed', () => {
