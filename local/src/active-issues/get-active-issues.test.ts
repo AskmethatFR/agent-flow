@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -49,16 +50,48 @@ const planOf = (issue: string, title: string, status: 'in_progress' | 'done'): u
   ],
 })
 
-const requestLine = JSON.stringify({
-  id: 'r-42',
-  at: '2026-12-01T09:10:00.000Z',
-  step: 's1',
-  role: 'dev-a',
-  type: 'question',
-  text: 'Which table?',
-  options: ['orders', 'invoices'],
-  blocking: true,
-})
+const requestLineOf = (blocking: boolean, id = 'r-42'): string =>
+  JSON.stringify({
+    id,
+    at: '2026-12-01T09:10:00.000Z',
+    step: 's1',
+    role: 'dev-a',
+    type: 'question',
+    text: 'Which table?',
+    options: ['orders', 'invoices'],
+    blocking,
+  })
+
+const requestLine = requestLineOf(true)
+
+const failingLine = (at: string): string =>
+  JSON.stringify({
+    at,
+    tool: 'vitest',
+    step: 's1',
+    attachment: 'role',
+    role: 'dev-a',
+    roleFrom: 'agent',
+    passed: 0,
+    total: 1,
+    failedSuites: 0,
+    failures: [{ test: 'core/src/example.test.ts > loops', fingerprint: '0'.repeat(32) }],
+  })
+
+const writeLoopingFacts = (worktree: string): void => {
+  const text = ['2026-12-01T09:10:00.000Z', '2026-12-01T09:20:00.000Z', '2026-12-01T09:30:00.000Z']
+    .map((at) => `${failingLine(at)}\n`)
+    .join('')
+  writeFileSync(join(worktree, '.agent-flow', 'verified-facts.jsonl'), text)
+  const record = join(
+    root,
+    'home/.local/state/agent-flow/worktrees',
+    createHash('sha256').update(realpathSync(worktree)).digest('hex'),
+    'verified-facts.jsonl',
+  )
+  mkdirSync(join(record, '..'), { recursive: true })
+  writeFileSync(record, text)
+}
 
 const descriptorOf = (
   id: string,
@@ -130,6 +163,43 @@ describe('standalone active issues discovery', () => {
     expect(serialized).not.toContain(sentinelUrl)
     expect(serialized).not.toContain('Other project issue')
     expect(serialized).not.toContain('Finished issue')
+  })
+
+  it('standalone_multi_issue_attention_unknown_before_waiting_looping_progressing', async () => {
+    const current = worktreeOf('current-attention')
+    const progressing = worktreeOf('progressing', planOf('#51', 'Progressing issue', 'in_progress'))
+    const waiting = worktreeOf('waiting', planOf('#52', 'Waiting issue', 'in_progress'), (agentFlow) => {
+      writeFileSync(join(agentFlow, 'requests.jsonl'), `${requestLine}\n`)
+    })
+    writeLoopingFacts(waiting)
+    const looping = worktreeOf('looping', planOf('#53', 'Looping issue', 'in_progress'), (agentFlow) => {
+      writeFileSync(join(agentFlow, 'requests.jsonl'), `${requestLineOf(false)}\n`)
+    })
+    writeLoopingFacts(looping)
+    const unknown = worktreeOf('unknown', planOf('#54', 'Unknown issue', 'in_progress'), (agentFlow) => {
+      writeFileSync(join(agentFlow, 'requests.jsonl'), `${requestLine}\n`)
+      writeFileSync(join(agentFlow, 'decisions.jsonl'), '{')
+    })
+    writeLoopingFacts(unknown)
+    const source = sourceOf(activeDescriptorOf('w-current', currentProjectId, 'running', current), [
+      activeDescriptorOf('w-progressing', currentProjectId, 'running', progressing),
+      activeDescriptorOf('w-waiting', currentProjectId, 'running', waiting),
+      activeDescriptorOf('w-looping', currentProjectId, 'running', looping),
+      activeDescriptorOf('w-unknown', currentProjectId, 'failed', unknown),
+    ])
+
+    const reply = await getActiveIssues(source)
+
+    expect(reply).toEqual({
+      kind: 'active-issues',
+      omittedActiveIssues: 0,
+      entries: [
+        { workspaceId: 'w-progressing', title: 'Progressing issue', attention: 'progressing' },
+        { workspaceId: 'w-waiting', title: 'Waiting issue', attention: 'waiting_on_you' },
+        { workspaceId: 'w-looping', title: 'Looping issue', attention: 'looping' },
+        { workspaceId: 'w-unknown', title: 'Unknown issue', attention: 'unknown' },
+      ],
+    })
   })
 
   it('standalone_discovery_caps_at_twenty_and_counts_omitted_issues', async () => {

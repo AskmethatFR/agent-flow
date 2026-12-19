@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -38,6 +39,49 @@ const planOf = (issue: string, title: string, status: 'in_progress' | 'done'): u
     },
   ],
 })
+
+const attentionTitles = ['Standalone progressing issue', 'Standalone waiting issue', 'Standalone looping issue', 'Standalone unknown issue'] as const
+
+const requestLineOf = (blocking: boolean): string =>
+  JSON.stringify({
+    id: 'r-42',
+    at: '2026-12-01T09:10:00.000Z',
+    step: 's1',
+    role: 'dev-a',
+    type: 'question',
+    text: 'Which table?',
+    options: ['orders', 'invoices'],
+    blocking,
+  })
+
+const failingLine = (at: string): string =>
+  JSON.stringify({
+    at,
+    tool: 'vitest',
+    step: 's1',
+    attachment: 'role',
+    role: 'dev-a',
+    roleFrom: 'agent',
+    passed: 0,
+    total: 1,
+    failedSuites: 0,
+    failures: [{ test: 'core/src/example.test.ts > loops', fingerprint: '0'.repeat(32) }],
+  })
+
+const writeLoopingFacts = (root: string, worktree: string): void => {
+  const text = ['2026-12-01T09:10:00.000Z', '2026-12-01T09:20:00.000Z', '2026-12-01T09:30:00.000Z']
+    .map((at) => `${failingLine(at)}\n`)
+    .join('')
+  writeFileSync(join(worktree, '.agent-flow', 'verified-facts.jsonl'), text)
+  const record = join(
+    root,
+    'home/.local/state/agent-flow/worktrees',
+    createHash('sha256').update(realpathSync(worktree)).digest('hex'),
+    'verified-facts.jsonl',
+  )
+  mkdirSync(join(record, '..'), { recursive: true })
+  writeFileSync(record, text)
+}
 
 const descriptorOf = (
   id: string,
@@ -134,6 +178,36 @@ Given(
   },
 )
 
+Given(
+  'four active issues outside Paseo: one progressing, one waiting on you with a looping step, one looping without blocking input, and one with failed host status, snapshot error, unreadable requests and omitted requests plus blocking input and a looping step',
+  function (this: StandaloneWorld): void {
+    this.root = realpathSync(mkdtempSync(join(tmpdir(), 'standalone-active-issues-')))
+    this.sentinelPath = join(this.root, 'sentinel-workspace-path-7f3a')
+    this.sentinelUrl = 'https://git.example.test/sentinel-repository-5e8f.git'
+    const current = worktreeOf(this.root, 'current-attention')
+    const progressing = worktreeOf(this.root, 'progressing', planOf('#51', attentionTitles[0], 'in_progress'))
+    const waiting = worktreeOf(this.root, 'waiting', planOf('#52', attentionTitles[1], 'in_progress'))
+    writeFileSync(join(waiting, '.agent-flow', 'requests.jsonl'), `${requestLineOf(true)}\n`)
+    writeLoopingFacts(this.root, waiting)
+    const looping = worktreeOf(this.root, 'looping', planOf('#53', attentionTitles[2], 'in_progress'))
+    writeFileSync(join(looping, '.agent-flow', 'requests.jsonl'), `${requestLineOf(false)}\n`)
+    writeLoopingFacts(this.root, looping)
+    const unknown = worktreeOf(this.root, 'unknown', planOf('#54', attentionTitles[3], 'in_progress'))
+    writeFileSync(join(unknown, '.agent-flow', 'requests.jsonl'), `${requestLineOf(true)}\n`)
+    writeFileSync(join(unknown, '.agent-flow', 'decisions.jsonl'), '{')
+    writeLoopingFacts(this.root, unknown)
+    this.source = createLocalWorktreeSource(
+      descriptorOf('w-current', currentProjectId, 'running', current, this.sentinelPath, this.sentinelUrl),
+      [
+        descriptorOf('w-progressing', currentProjectId, 'running', progressing, this.sentinelPath, this.sentinelUrl),
+        descriptorOf('w-waiting', currentProjectId, 'running', waiting, this.sentinelPath, this.sentinelUrl),
+        descriptorOf('w-looping', currentProjectId, 'running', looping, this.sentinelPath, this.sentinelUrl),
+        descriptorOf('w-unknown', currentProjectId, 'failed', unknown, this.sentinelPath, this.sentinelUrl),
+      ],
+    )
+  },
+)
+
 When('the operator opens standalone Agent Flow', async function (this: StandaloneWorld): Promise<void> {
   const getActiveIssues = createGetActiveIssues({ io: fs, now, home: join(this.root, 'home') })
   this.reply = await getActiveIssues(this.source)
@@ -183,6 +257,23 @@ Then('only that issue is listed with "Current workspace only"', function (this: 
   ])
   assert.equal(this.reply.omittedActiveIssues, 0)
 })
+
+Then(
+  'all four stay listed as "Progressing", "Waiting on you", "Looping" and "Unknown" respectively',
+  function (this: StandaloneWorld): void {
+    assert.equal(this.reply.kind, 'active-issues')
+    if (this.reply.kind !== 'active-issues') return
+    assert.deepEqual(
+      this.reply.entries.map(({ title, attention }) => ({ title, attention })),
+      [
+        { title: attentionTitles[0], attention: 'progressing' },
+        { title: attentionTitles[1], attention: 'waiting_on_you' },
+        { title: attentionTitles[2], attention: 'looping' },
+        { title: attentionTitles[3], attention: 'unknown' },
+      ],
+    )
+  },
+)
 
 After(function (this: StandaloneWorld): void {
   if (this.root !== undefined) rmSync(this.root, { recursive: true, force: true })

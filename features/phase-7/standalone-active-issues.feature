@@ -18,3 +18,9 @@ Feature: Discover and show active issue attention standalone
     Given the standalone host denies project enumeration and the current workspace has a readable active issue
     When the operator opens standalone Agent Flow
     Then only that issue is listed with "Current workspace only"
+
+  @scenario:S4
+  Scenario: Every listed issue shows attention with unknown taking precedence
+    Given four active issues outside Paseo: one progressing, one waiting on you with a looping step, one looping without blocking input, and one with failed host status, snapshot error, unreadable requests and omitted requests plus blocking input and a looping step
+    When the operator opens standalone Agent Flow
+    Then all four stay listed as "Progressing", "Waiting on you", "Looping" and "Unknown" respectively
