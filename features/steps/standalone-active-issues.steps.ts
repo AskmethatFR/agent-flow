@@ -86,6 +86,32 @@ Given(
   },
 )
 
+Given('twenty-one active issues in the current project', function (this: StandaloneWorld): void {
+  this.root = realpathSync(mkdtempSync(join(tmpdir(), 'standalone-active-issues-')))
+  this.sentinelPath = join(this.root, 'sentinel-workspace-path-7f3a')
+  this.sentinelUrl = 'https://git.example.test/sentinel-repository-5e8f.git'
+  const current = worktreeOf(this.root, 'current')
+  const entries = Array.from({ length: 21 }, (_, index) => {
+    const worktree = worktreeOf(
+      this.root,
+      `active-${index + 1}`,
+      planOf(`#${index + 1}`, `Standalone active issue ${index + 1}`, 'in_progress'),
+    )
+    return descriptorOf(
+      `w-active-${index + 1}`,
+      currentProjectId,
+      'running',
+      worktree,
+      this.sentinelPath,
+      this.sentinelUrl,
+    )
+  })
+  this.source = createLocalWorktreeSource(
+    descriptorOf('w-current', currentProjectId, 'running', current, this.sentinelPath, this.sentinelUrl),
+    entries,
+  )
+})
+
 When('the operator opens standalone Agent Flow', async function (this: StandaloneWorld): Promise<void> {
   const getActiveIssues = createGetActiveIssues({ io: fs, now, home: join(this.root, 'home') })
   this.reply = await getActiveIssues(this.source)
@@ -109,6 +135,16 @@ Then(
     assert.equal(serialized.includes(this.sentinelUrl), false, 'the reply discloses the repository URL')
     assert.equal(serialized.includes('Other project issue'), false, 'the reply lists another project issue')
     assert.equal(serialized.includes('Completed issue'), false, 'the reply lists a completed issue')
+  },
+)
+
+Then(
+  'twenty issues are listed and "Active issues not shown: 1" appears',
+  function (this: StandaloneWorld): void {
+    assert.equal(this.reply.kind, 'active-issues')
+    if (this.reply.kind !== 'active-issues') return
+    assert.equal(this.reply.entries.length, 20)
+    assert.equal(Reflect.get(this.reply, 'omittedActiveIssues'), 1)
   },
 )
 

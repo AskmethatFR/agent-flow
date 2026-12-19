@@ -119,6 +119,7 @@ describe('standalone active issues discovery', () => {
 
     expect(reply).toEqual({
       kind: 'active-issues',
+      omittedActiveIssues: 0,
       entries: [
         { workspaceId: 'w-first', title: 'Add login', attention: 'progressing' },
         { workspaceId: 'w-second', title: 'Fix payment', attention: 'waiting_on_you' },
@@ -129,6 +130,28 @@ describe('standalone active issues discovery', () => {
     expect(serialized).not.toContain(sentinelUrl)
     expect(serialized).not.toContain('Other project issue')
     expect(serialized).not.toContain('Finished issue')
+  })
+
+  it('standalone_discovery_caps_at_twenty_and_counts_omitted_issues', async () => {
+    const current = worktreeOf('current-cap')
+    const active = Array.from({ length: 21 }, (_, index) => {
+      const worktree = worktreeOf(
+        `active-${index + 1}`,
+        planOf(`#${index + 1}`, `Active issue ${index + 1}`, 'in_progress'),
+      )
+      return activeDescriptorOf(`w-active-${index + 1}`, currentProjectId, 'running', worktree)
+    })
+
+    const reply = await getActiveIssues(
+      sourceOf(activeDescriptorOf('w-current', currentProjectId, 'running', current), active),
+    )
+
+    expect(reply.kind).toBe('active-issues')
+    if (reply.kind !== 'active-issues') return
+    expect(reply.entries.map(({ workspaceId }) => workspaceId)).toEqual(
+      Array.from({ length: 20 }, (_, index) => `w-active-${index + 1}`),
+    )
+    expect(reply).toHaveProperty('omittedActiveIssues', 1)
   })
 
   it.each([
@@ -175,7 +198,7 @@ describe('standalone active issues discovery', () => {
       list: async () => Promise.reject(new Error('enumeration denied')),
     }
 
-    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [] })
+    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [], omittedActiveIssues: 0 })
   })
 
   it('omits listed descriptors without a usable root or an existing worktree', async () => {
@@ -189,7 +212,7 @@ describe('standalone active issues discovery', () => {
       missing,
     ])
 
-    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [] })
+    expect(await getActiveIssues(source)).toEqual({ kind: 'active-issues', entries: [], omittedActiveIssues: 0 })
   })
 
   it('exposes the standalone active issues entry point', async () => {
@@ -198,7 +221,7 @@ describe('standalone active issues discovery', () => {
 
     const reply = await createIndexGetActiveIssues({ io: fs, now: () => now, home: join(root, 'home') })(source)
 
-    expect(reply).toEqual({ kind: 'active-issues', entries: [] })
+    expect(reply).toEqual({ kind: 'active-issues', entries: [], omittedActiveIssues: 0 })
   })
 
   it('keeps an active worktree that follows unusable or inactive descriptors', async () => {
@@ -215,6 +238,7 @@ describe('standalone active issues discovery', () => {
 
     expect(await getActiveIssues(source)).toEqual({
       kind: 'active-issues',
+      omittedActiveIssues: 0,
       entries: [{ workspaceId: 'w-active', title: 'Kept issue', attention: 'progressing' }],
     })
   })

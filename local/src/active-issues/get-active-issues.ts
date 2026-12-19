@@ -14,7 +14,11 @@ export type LocalActiveIssue = {
 }
 
 export type LocalActiveIssuesReply =
-  | { readonly kind: 'active-issues'; readonly entries: readonly LocalActiveIssue[] }
+  | {
+      readonly kind: 'active-issues'
+      readonly entries: readonly LocalActiveIssue[]
+      readonly omittedActiveIssues: number
+    }
   | { readonly kind: 'refused'; readonly reason: 'unknown-worktree' }
 
 export type GetLocalActiveIssuesDeps = {
@@ -82,12 +86,12 @@ export const createGetActiveIssues =
     if (projectId.length === 0) return refused
     if (realPathOf(io, current.worktreeRoot) === null) return refused
     const listed = await listedOf(source, projectId)
-    if (listed === null) return { kind: 'active-issues', entries: [] }
+    if (listed === null) return { kind: 'active-issues', entries: [], omittedActiveIssues: 0 }
     const candidates = Array.from(candidatesOf(io, listed, projectId))
-    const { kept } = activeWorktreesOf(candidates, projectId)
+    const { kept, omitted } = activeWorktreesOf(candidates, projectId)
     const entries = kept.map(({ workspaceId, realWorktree, plan, hostStatus }) => {
       const snapshot = buildSnapshot(readSnapshotFiles({ io, home, env }, realWorktree, plan), now())
       return { workspaceId, title: snapshot.title, attention: attentionOf({ hostStatus, snapshot }) }
     })
-    return { kind: 'active-issues', entries }
+    return { kind: 'active-issues', entries, omittedActiveIssues: omitted }
   }
