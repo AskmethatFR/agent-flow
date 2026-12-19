@@ -18,11 +18,11 @@ export type BoundaryViolation = {
   readonly rule: BoundaryRule
 }
 
-const SIBLING_PACKAGE = /^@agent-flow\/(daemon|panel|capture-)/
+const SIBLING_PACKAGE = /^@agent-flow\/(daemon|local|panel|capture-)/
 const SOURCE_EXTENSION = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/
 const HOST_PACKAGE = /paseo|opencode/i
 const REACT_NATIVE_PACKAGE = /^(react-native(-.+)?|@react-native(-[^/]+)?\/.+)$/
-const SIBLING_FOLDERS = ['daemon', 'panel', 'capture']
+const SIBLING_FOLDERS = ['daemon', 'local', 'panel', 'capture']
 
 const packageName = (specifier: string): string => {
   const segments = specifier.split('/')

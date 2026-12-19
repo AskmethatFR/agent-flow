@@ -25,14 +25,17 @@ describe('core import boundary', () => {
   describe('sibling-workspace', () => {
     forbiddenImports('sibling-workspace', [
       ["import { a } from '@agent-flow/daemon'", '@agent-flow/daemon'],
+      ["import type { a } from '@agent-flow/local'", '@agent-flow/local'],
       ["import type { a } from '@agent-flow/panel'", '@agent-flow/panel'],
       ["export { a } from '@agent-flow/capture-shared'", '@agent-flow/capture-shared'],
       ["const a = await import('@agent-flow/capture-opencode')", '@agent-flow/capture-opencode'],
       ["const a = require('@agent-flow/capture-claude-code')", '@agent-flow/capture-claude-code'],
       ["import { a } from '../../../daemon/src/index'", '../../../daemon/src/index'],
+      ["import { a } from '../../../local/src/index'", '../../../local/src/index'],
       ["import { a } from '../../../panel/index.client'", '../../../panel/index.client'],
       ["import { a } from '../../../capture/shared/src/index'", '../../../capture/shared/src/index'],
       ["import { a } from '../../../daemon'", '../../../daemon'],
+      ["import { a } from '../../../local'", '../../../local'],
     ])
 
     allowedImports('sibling-workspace near misses', [

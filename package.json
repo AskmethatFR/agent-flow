@@ -9,6 +9,7 @@
   "workspaces": [
     "core",
     "daemon",
+    "local",
     "panel",
     "capture/shared",
     "capture/claude-code",

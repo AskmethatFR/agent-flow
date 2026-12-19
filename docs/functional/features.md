@@ -3,7 +3,7 @@ id: "feature-catalog"
 type: "functional"
 owner: "pm"
 status: "current"
-updated: "2026-12-19"
+updated: "2026-12-20"
 links:
   - "glossary"
   - "real-issue-run"
@@ -15,6 +15,7 @@ links:
   - "drift-items"
   - "active-issue-discovery"
   - "running-agent-selection"
+  - "standalone-active-issue-discovery"
 answers:
   - "Which roles log decisions, in which runtimes, and what does each logged line carry?"
   - "Which data contracts under .agent-flow/ are frozen and validated?"
@@ -46,6 +47,7 @@ answers:
   - "When is a proposed step listed to decide, and what does its item offer?"
   - "Which steps does the plan rail mark Proposed?"
   - "Which worktrees are discovered as active issues, and what does the reply say about its scope?"
+  - "How does standalone Agent Flow discover current-project active issues without Paseo?"
   - "Which running agents can the operator pick, and which choices are refused?"
 decided_in:
   - "#21"
@@ -70,6 +72,7 @@ decided_in:
   - "#218"
   - "#266"
   - "#291"
+  - "#294"
 ---
 
 # Feature catalog
@@ -395,6 +398,22 @@ current workspace.
 
 Acceptance: `active-issue-discovery` S1-S4 (`features/phase-6/active-issue-discovery.feature`);
 the technical decision is in [[active-issue-discovery]].
+
+### Capability: discover active issues outside Paseo
+
+The standalone host adapter discovers the current project's active issues from local
+worktree descriptors, using the same core active rule and attention and the same
+file-only snapshot contracts as the Paseo host, and lists only their safe labels.
+
+| Situation | Behaviour | Outcome |
+|---|---|---|
+| Two active issues in the current project | Their titles and attention states are listed. | The operator sees the current project's active issues outside Paseo. |
+| A descriptor carrying a workspace path or repository URL | The descriptor is projected before any read. | The reply discloses neither the path nor the repository URL. |
+| A descriptor of another project or a completed issue | Skipped before any worktree read. | Only current-project active issues are listed. |
+
+Acceptance: `standalone-active-issues` S1
+(`features/phase-7/standalone-active-issues.feature`, #294);
+the technical decision is in [[standalone-active-issue-discovery]].
 
 ### Capability: attention state of an active issue
 

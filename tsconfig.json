@@ -5,6 +5,7 @@
     "core/src",
     "core/test",
     "daemon/src",
+    "local/src",
     "panel/index.client.tsx",
     "panel/index.server.ts",
     "panel/client",

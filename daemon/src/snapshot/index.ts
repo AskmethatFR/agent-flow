@@ -10,6 +10,9 @@ export type { CiStatusRead, CiStatusSource, ExecFile } from './ci-status'
 export type { GitChangesSource } from './git-changes'
 export type { SnapshotReply, WorkspaceSource } from './get-snapshot'
 export type { ReadIo } from './read-agent-flow-file'
+export { readAgentFlowFile } from './read-agent-flow-file'
+export { readSnapshotFiles } from './snapshot-inputs'
+export { realPathOf } from './worktree-root'
 export { createGetSnapshot, createGhRunner, createGitRunner, resolveOnPath }
 
 export const getSnapshot = createGetSnapshot({

@@ -11,7 +11,7 @@ const projects = (vitestConfig.test?.projects ?? []) as {
   test: { root: string; include: string[] }
 }[]
 
-const allowedTopLevel = ['core', 'daemon', 'panel', 'capture', 'features', 'vitest.config.ts']
+const allowedTopLevel = ['core', 'daemon', 'local', 'panel', 'capture', 'features', 'vitest.config.ts']
 
 const topLevelOf = (entry: string) => posix.normalize(entry).split('/')[0] ?? ''
 
