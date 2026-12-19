@@ -1586,8 +1586,10 @@ describe('AgentFlowPanel active issues', () => {
     })
     expect(panel.texts()).toContain('Current reply')
 
-    await settle(10_000)
+    await settle(1_999)
     expect(activeCalls()).toHaveLength(2)
+    await settle(1)
+    expect(activeCalls()).toHaveLength(3)
     await panel.unmount()
   })
 
@@ -1604,5 +1606,89 @@ describe('AgentFlowPanel active issues', () => {
     expect(panel.texts().join(' ')).not.toContain('secret active-issue detail')
     expect(panel.styleOf('Active issues could not be loaded.')).toEqual({ color: '#f00' })
     await panel.unmount()
+  })
+
+  it('polls_active_issues_every_two_seconds_and_shows_waiting_on_you_without_reopening', async () => {
+    let waiting = false
+    const entries = () =>
+      Array.from({ length: 20 }, (_, index) => ({
+        workspaceId: `w${index + 1}`,
+        snapshot: snapshotReply({ issue: `#${index + 1}`, title: `Issue ${index + 1}` }).snapshot,
+        attention: index === 0 && waiting ? 'waiting_on_you' : 'progressing',
+      }))
+    const invoke = vi.fn(async (method: string) => {
+      if (method === 'get-active-issues') {
+        return { kind: 'active-issues', scope: 'current-project', entries: entries(), omittedActiveIssues: 0 }
+      }
+      return snapshotReply({ issue: null, title: null })
+    })
+    const activeCalls = () => invoke.mock.calls.filter(([method]) => method === 'get-active-issues')
+    const panel = await renderPanelWithHost(invoke)
+    expect(panel.texts().filter((text) => /^#\d+$/.test(text))).toHaveLength(20)
+    expect(panel.texts()).not.toContain('Waiting on you')
+
+    waiting = true
+    await settle(1_999)
+    expect(activeCalls()).toHaveLength(1)
+    await settle(1)
+    expect(activeCalls()).toHaveLength(2)
+    expect(panel.texts()).toContain('Waiting on you')
+    expect(panel.texts().filter((text) => /^#\d+$/.test(text))).toHaveLength(20)
+    await panel.unmount()
+  })
+
+  it('drops_an_issue_from_the_strip_on_the_next_poll_after_its_last_plan_step_is_done', async () => {
+    let done = false
+    const issue = () => ({
+      workspaceId: 'w8',
+      snapshot: snapshotReply({
+        issue: '#43',
+        title: 'Fix queue',
+        steps: [step('s1', 'Implement', done ? 'done' : 'in_progress')],
+      }).snapshot,
+      attention: 'progressing',
+    })
+    const invoke = vi.fn(async (method: string) => {
+      if (method === 'get-active-issues') {
+        return { kind: 'active-issues', scope: 'current-project', entries: done ? [] : [issue()], omittedActiveIssues: 0 }
+      }
+      return snapshotReply({ issue: null, title: null })
+    })
+    const panel = await renderPanelWithHost(invoke)
+    expect(panel.texts()).toContain('#43')
+
+    done = true
+    await settle(2_000)
+    expect(panel.texts()).not.toContain('#43')
+    expect(panel.texts()).toContain('No active issues.')
+    await panel.unmount()
+  })
+
+  it('stops_polling_on_unmount_and_never_overlaps_a_pending_round', async () => {
+    const pending: ((reply: unknown) => void)[] = []
+    const invoke = vi.fn((method: string) => {
+      if (method === 'get-active-issues') {
+        return new Promise((resolve) => {
+          pending.push(resolve)
+        })
+      }
+      return Promise.resolve(snapshotReply())
+    })
+    const activeCalls = () => invoke.mock.calls.filter(([method]) => method === 'get-active-issues')
+    const panel = await renderPanelWithHost(invoke)
+    expect(activeCalls()).toHaveLength(1)
+
+    await settle(10_000)
+    expect(activeCalls()).toHaveLength(1)
+
+    await act(async () => {
+      pending[0]?.(activeReply('w8', '#43', 'Fix queue'))
+    })
+    await settle(2_000)
+    expect(activeCalls()).toHaveLength(2)
+
+    await panel.unmount()
+    await settle(10_000)
+    expect(activeCalls()).toHaveLength(2)
   })
 })

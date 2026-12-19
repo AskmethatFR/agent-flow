@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { z } from 'zod'
 import type { getActiveIssuesRpc } from '../shared/active-issues-rpc.ts'
+import { SNAPSHOT_POLL_INTERVAL_MS } from './use-snapshot-polling.ts'
 
 export type ActiveIssuesReply = z.output<typeof getActiveIssuesRpc.output>
 
@@ -18,16 +19,24 @@ export const useActiveIssues = (
   useEffect(() => {
     setState({ kind: 'loading' })
     let active = true
-    void getActiveIssues({ workspaceId }).then(
-      (reply) => {
-        if (active) setState({ kind: 'reply', reply })
-      },
-      () => {
-        if (active) setState({ kind: 'unreachable' })
-      },
-    )
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const poll = () => {
+      void getActiveIssues({ workspaceId })
+        .then(
+          (reply): ActiveIssuesState => ({ kind: 'reply', reply }),
+          (): ActiveIssuesState => ({ kind: 'unreachable' }),
+        )
+        .then((next) => {
+          if (active) {
+            setState(next)
+            timer = setTimeout(poll, SNAPSHOT_POLL_INTERVAL_MS)
+          }
+        })
+    }
+    poll()
     return () => {
       active = false
+      clearTimeout(timer)
     }
   }, [getActiveIssues, workspaceId])
 
