@@ -17,6 +17,7 @@ type Live = {
   waiting: boolean
   done: boolean
   calls: number
+  push: boolean
 }
 
 type LiveWorld = PanelWorld & { live?: Live }
@@ -71,7 +72,7 @@ const twentyIssues = (waiting: boolean) =>
   })
 
 const openLivePanel = async (world: LiveWorld, reply: (live: Live) => unknown): Promise<void> => {
-  const live: Live = { waiting: false, done: false, calls: 0 }
+  const live: Live = { waiting: false, done: false, calls: 0, push: false }
   world.live = live
   world.daemon = {
     [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot: snapshot(null, null) }),
@@ -271,3 +272,38 @@ Then(
     assert.ok(this.texts.includes('Waiting on you'), JSON.stringify(this.texts))
   },
 )
+
+Given(
+  'polling has expired and push refresh is active for an issue with an unfinished plan step',
+  async function (this: LiveWorld): Promise<void> {
+    await openLivePanel(this, (live) => ({
+      kind: 'active-issues',
+      scope: 'current-project',
+      entries: live.done
+        ? []
+        : [{ workspaceId: 'w8', snapshot: snapshot('#43', 'Fix queue', [planStep('in_progress')]), attention: 'progressing' }],
+      omittedActiveIssues: 0,
+      attentionRefresh: 'push',
+    }))
+    assert.ok(this.live, 'the panel is not open')
+    assert.ok(this.texts.includes('#43'), JSON.stringify(this.texts))
+    await tickTwoSeconds()
+    assert.equal(this.live.calls, 1, 'the panel polled after expiry')
+  },
+)
+
+When('a push refresh reports every plan step {string}', async function (this: LiveWorld, status: string): Promise<void> {
+  assert.ok(this.live, 'the panel is not open')
+  assert.equal(status, 'done')
+  const callsBefore = this.live.calls
+  this.live.done = true
+  await pushWorkspaceChange(this)
+  this.texts = this.panel.texts()
+  assert.equal(this.live.calls, callsBefore + 1, JSON.stringify(this.texts))
+})
+
+Then('the strip no longer lists that issue', function (this: LiveWorld): void {
+  assert.ok(this.live, 'the panel is not open')
+  assert.equal(this.texts.includes('#43'), false, JSON.stringify(this.texts))
+  assert.ok(this.texts.includes('No active issues.'), JSON.stringify(this.texts))
+})

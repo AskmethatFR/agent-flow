@@ -41,6 +41,7 @@
 - `features/phase-5/drift-e2e.feature` — #6 Drift on a re-run of issue #77, S1 and S2 run in CI (#240) on the recorded-run fixtures, the live re-run is the `@manual` runbook (S3), no `@wip` left: each provoked drift type is detected (S1) and the normal run's false positives are counted against the zero bar (S2); design [[drift-detection]]
 - `features/phase-6/active-issue-discovery.feature` — #266 Active issue discovery: the active worktrees of the current project are gathered with their file-only snapshots (S1), capped at twenty (S2), disclosed with no workspace path or repository URL (S3), and a denied enumeration falls back to the current workspace with the `current-workspace-only` scope (S4); decision record [[active-issue-discovery]]
 - `features/phase-6/issue-attention.feature` — #267, #275, #276 Issue attention: a readable active issue carries an attention state computed in core, waiting on you before looping before progressing (S1, #275), while a failed host status, snapshot error, unreadable requests or omitted pending requests is `unknown` before those states (S4, #276); decision record [[active-issue-attention]]
+- `features/phase-6/active-issue-live-refresh.feature` — #282, #283, #284 Active issue live refresh: polling refreshes attention and removes expired issues (S1, S2), a bound failure expires polling until a workspace change (S3), and a push refresh removes an issue whose every plan step is done (S4); decision record [[active-issue-live-refresh]]
 
 ## T2
 

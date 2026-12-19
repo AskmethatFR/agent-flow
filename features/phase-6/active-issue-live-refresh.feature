@@ -25,3 +25,9 @@ Feature: Active issue live refresh
       | bound failure |
       | elapsed discovery exceeds two seconds |
       | discovery returns twenty entries and reports one omitted active issue |
+
+  @scenario:S4
+  Scenario: Push refresh removes an expired issue
+    Given polling has expired and push refresh is active for an issue with an unfinished plan step
+    When a push refresh reports every plan step "done"
+    Then the strip no longer lists that issue
