@@ -28,6 +28,7 @@
 | `snapshot-facts` | Snapshot facts: per-step shape, declared facts first, deferrals | current | 2026-11-11 | [[snapshot-contract]], [[snapshot-decisions]], [[verified-facts]], [[snapshot-rpc]], [[decisions-jsonl-schema]] | `docs/technical/decisions/snapshot-facts.md` |
 | `snapshot-rpc` | Snapshot RPC: workspaceId addressing, wire, reader chain, packaging | current | 2026-11-02 | [[host-adapter-boundary]], [[snapshot-contract]], [[paseo-api-version]], [[plan-writer-confinement]], [[workspace-layout-core-boundary]], [[paseo-agent-state]] | `docs/technical/decisions/snapshot-rpc.md` |
 | `standalone-active-issue-discovery` | Standalone active issue discovery: local host adapter and safe labels | current | 2026-12-20 | [[active-issue-discovery]], [[active-issue-attention]], [[host-adapter-boundary]], [[glossary]] | `docs/technical/decisions/standalone-active-issue-discovery.md` |
+| `standalone-real-issue-run` | Standalone real-issue run: launch-to-done proof, evidence and verdicts | current | 2026-12-20 | [[standalone-active-issue-discovery]], [[snapshot-contract]], [[host-adapter-boundary]], [[real-issue-run]] | `docs/technical/local/standalone-real-issue-run.md` |
 
 - `features/phase-0/plan-contract.feature` — #23 Frozen contract: plan.json accepts a valid sample, rejects an unknown step status (S1, S2)
 - `features/phase-0/decisions-contract.feature` — #32 Frozen contract: decisions.jsonl accepts a valid sample, reports a malformed line by number (S1, S2)
@@ -46,6 +47,7 @@
 - `features/phase-6/active-issue-live-refresh.feature` — #282, #283, #284 Active issue live refresh: polling refreshes attention and removes expired issues (S1, S2), a bound failure expires polling until a workspace change (S3), and a push refresh removes an issue whose every plan step is done (S4); decision record [[active-issue-live-refresh]]
 - `features/phase-6/running-agent-picker.feature` — #291 Choose a running agent without a plan: a current-project plan-less worktree whose host agent is running or initializing is selected with state running, while idle, closed, another-project and unknown choices are refused without changing the selection (S1); decision record [[running-agent-selection]]
 - `features/phase-7/standalone-active-issues.feature` — #286 Standalone active issue discovery: outside Paseo, only the current project's active issues are listed with their titles and attention states, with neither sentinel host location (S1); decision record [[standalone-active-issue-discovery]]
+- `features/phase-7/standalone-real-issue-e2e.feature` — #289 Prove a real issue launch to done outside Paseo, run by hand (`@manual`): the local follow capability shows the selected issue (S1), reaches done without reselection (S2), matches the existing run records (S3), and the launch-to-done evidence shows no change to core or frozen `.agent-flow/` contracts (S4); runbook [[standalone-real-issue-run]]
 
 ## T2
 
