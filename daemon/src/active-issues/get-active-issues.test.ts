@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { AgentSource } from '../snapshot/agent-status'
 import type { ReadIo } from '../snapshot/read-agent-flow-file'
 import { createGetActiveIssues } from './get-active-issues'
 import type { ActiveIssueDescriptor, ActiveIssueSource } from './get-active-issues'
@@ -109,8 +110,13 @@ const writeLoopingFacts = (worktree: string): void => {
   writeFileSync(record, text)
 }
 
-const getActiveIssues = (source: ActiveIssueSource, request: unknown = { workspaceId: currentWorkspaceId }) =>
-  createGetActiveIssues({ io: fs, now: () => now, home: join(root, 'home') })(request, source)
+const noAgents: AgentSource = { list: async () => ({ entries: [] }) }
+
+const getActiveIssues = (
+  source: ActiveIssueSource,
+  request: unknown = { workspaceId: currentWorkspaceId },
+  agents: AgentSource = noAgents,
+) => createGetActiveIssues({ io: fs, now: () => now, home: join(root, 'home') })(request, source, agents)
 
 const clockOf = (...readings: number[]): (() => number) => {
   const values = [...readings]
@@ -170,6 +176,38 @@ describe('getActiveIssues', () => {
     })
   })
 
+  it('plan_entry_unchanged', async () => {
+    const current = worktreeOf('current')
+    const visible = worktreeOf('visible', planOf('#42', 'in_progress'))
+    const agents: AgentSource = {
+      list: async () => ({
+        entries: [
+          {
+            agent: { id: 'a-42', status: 'running' },
+            project: { checkout: { worktreeRoot: visible } },
+          },
+        ],
+      }),
+    }
+    const source = sourceOf(currentDescriptor(current), [
+      descriptorOf('w-42', currentProjectId, 'running', visible),
+    ])
+
+    expect(await getActiveIssues(source, { workspaceId: currentWorkspaceId }, agents)).toEqual({
+      kind: 'active-issues',
+      scope: 'current-project',
+      entries: [
+        {
+          workspaceId: 'w-42',
+          attention: 'progressing',
+          snapshot: expect.objectContaining({ issue: '#42', title: 'Plan #42', errors: [] }),
+        },
+      ],
+      omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
+    })
+  })
+
   it('another_project_worktree_omitted', async () => {
     const current = worktreeOf('current')
     const visible = worktreeOf('visible', planOf('#42', 'in_progress'))
@@ -190,6 +228,89 @@ describe('getActiveIssues', () => {
     const source = sourceOf(currentDescriptor(current), [descriptorOf('w-42', currentProjectId, 'running', visible)])
 
     expect(await getActiveIssues(source)).toEqual({
+      kind: 'active-issues',
+      scope: 'current-project',
+      entries: [],
+      omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
+    })
+  })
+
+  it('lists_plain_running_agent', async () => {
+    const current = worktreeOf('current')
+    const plain = join(root, 'plain')
+    mkdirSync(plain, { recursive: true })
+    const agents: AgentSource = {
+      list: async () => ({
+        entries: [
+          {
+            agent: { id: 'a-plain', status: 'running' },
+            project: { checkout: { worktreeRoot: plain } },
+          },
+        ],
+      }),
+    }
+    const source = sourceOf(currentDescriptor(current), [
+      descriptorOf('w-plain', currentProjectId, 'running', plain),
+    ])
+
+    expect(await getActiveIssues(source, { workspaceId: currentWorkspaceId }, agents)).toEqual({
+      kind: 'active-issues',
+      scope: 'current-project',
+      entries: [
+        {
+          workspaceId: 'w-plain',
+          label: 'Running agent · w-plain',
+          attention: 'progressing',
+          snapshot: expect.objectContaining({ issue: null, title: null, errors: [] }),
+        },
+      ],
+      omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
+    })
+  })
+
+  it('omits_idle_or_agentless', async () => {
+    const current = worktreeOf('current')
+    const idle = worktreeOf('idle')
+    const agentless = worktreeOf('agentless')
+    const agents: AgentSource = {
+      list: async () => ({
+        entries: [
+          {
+            agent: { id: 'a-idle', status: 'idle' },
+            project: { checkout: { worktreeRoot: idle } },
+          },
+        ],
+      }),
+    }
+    const source = sourceOf(currentDescriptor(current), [
+      descriptorOf('w-idle', currentProjectId, 'running', idle),
+      descriptorOf('w-agentless', currentProjectId, 'running', agentless),
+    ])
+
+    expect(await getActiveIssues(source, { workspaceId: currentWorkspaceId }, agents)).toEqual({
+      kind: 'active-issues',
+      scope: 'current-project',
+      entries: [],
+      omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
+    })
+  })
+
+  it('rejected_agent_list_no_entry', async () => {
+    const current = worktreeOf('current')
+    const plain = worktreeOf('plain')
+    const agents: AgentSource = {
+      list: async () => {
+        throw new Error('permission denied')
+      },
+    }
+    const source = sourceOf(currentDescriptor(current), [
+      descriptorOf('w-plain', currentProjectId, 'running', plain),
+    ])
+
+    expect(await getActiveIssues(source, { workspaceId: currentWorkspaceId }, agents)).toEqual({
       kind: 'active-issues',
       scope: 'current-project',
       entries: [],

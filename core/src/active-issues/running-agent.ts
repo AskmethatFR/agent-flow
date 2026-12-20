@@ -21,14 +21,19 @@ export const runningAgentLabelOf = (workspaceId: string): string => `Running age
 
 const isPlanLess = (plan: AgentFlowFile): boolean => !readPlanFile(plan).accepted
 
+export const isEligibleRunningAgent = (
+  candidate: Pick<RunningAgentCandidate, 'projectId' | 'agentStatus' | 'plan'>,
+  currentProjectId: string,
+): boolean =>
+  candidate.projectId === currentProjectId &&
+  isPlanLess(candidate.plan) &&
+  displayStateOf(candidate.agentStatus) === 'running'
+
 export const runningAgentChoiceOf = (
   candidate: RunningAgentCandidate,
   currentProjectId: string,
 ): RunningAgentChoice | null => {
-  const eligible =
-    candidate.projectId === currentProjectId &&
-    isPlanLess(candidate.plan) &&
-    displayStateOf(candidate.agentStatus) === 'running'
+  const eligible = isEligibleRunningAgent(candidate, currentProjectId)
   return eligible
     ? { workspaceId: candidate.workspaceId, label: runningAgentLabelOf(candidate.workspaceId), state: 'running' }
     : null

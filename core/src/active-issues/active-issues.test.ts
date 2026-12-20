@@ -65,6 +65,21 @@ describe('activeWorktreesOf', () => {
     expect(selection.omitted).toBe(1)
   })
 
+  it('plain_and_plan_share_cap', () => {
+    const plain = (id: string) =>
+      candidateOf({ id, plan: { unavailable: 'missing' }, agentStatus: 'running' })
+    const selection = activeWorktreesOf(
+      [...candidatesOf(19), plain('plain-1'), plain('plain-2')],
+      'project-current',
+    )
+
+    expect(selection.kept.map(({ id }) => id)).toEqual([
+      ...candidatesOf(19).map(({ id }) => id),
+      'plain-1',
+    ])
+    expect(selection.omitted).toBe(1)
+  })
+
   it('reports no omitted worktree when the active count reaches the cap', () => {
     expect(activeWorktreesOf(candidatesOf(20), 'project-current').omitted).toBe(0)
   })

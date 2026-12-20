@@ -4,10 +4,13 @@ import {
   attentionOf,
   attentionRefreshOf,
   belongsToActiveProjectOf,
+  runningAgentChoiceOf,
 } from '@agent-flow/core/active-issues'
 import type { AttentionRefresh, IssueAttention, WorktreeCandidate } from '@agent-flow/core/active-issues'
 import { buildSnapshot } from '@agent-flow/core/snapshot'
 import type { Snapshot } from '@agent-flow/core/snapshot'
+import { agentStatusOf } from '../snapshot/agent-status'
+import type { AgentSource } from '../snapshot/agent-status'
 import { readAgentFlowFile } from '../snapshot/read-agent-flow-file'
 import type { ReadIo } from '../snapshot/read-agent-flow-file'
 import { readSnapshotFiles } from '../snapshot/snapshot-inputs'
@@ -82,25 +85,40 @@ const listedOf = async (
   }
 }
 
-function* candidatesOf(
+const candidateOf = async (
+  io: ReadIo,
+  descriptor: ActiveIssueDescriptor,
+  projectId: string,
+  agents: AgentSource | undefined,
+): Promise<Candidate | null> => {
+  const projected = workspaceDescriptorOf(descriptor)
+  if (projected === null) return null
+  if (!belongsToActiveProjectOf({ projectId: projected.projectId, hostStatus: projected.status }, projectId)) return null
+  const realWorktree = realPathOf(io, projected.worktreeRoot)
+  if (realWorktree === null) return null
+  const agentStatus = agents === undefined ? undefined : await agentStatusOf(agents, io, realWorktree)
+  return {
+    workspaceId: projected.workspaceId,
+    projectId: projected.projectId,
+    hostStatus: projected.status,
+    agentStatus: typeof agentStatus === 'string' ? agentStatus : null,
+    realWorktree,
+    plan: readAgentFlowFile(io, realWorktree, 'plan.json'),
+  }
+}
+
+const candidatesOf = async (
   io: ReadIo,
   listed: readonly ActiveIssueDescriptor[],
   projectId: string,
-): Generator<Candidate> {
+  agents: AgentSource | undefined,
+): Promise<readonly Candidate[]> => {
+  const candidates: Candidate[] = []
   for (const descriptor of listed) {
-    const projected = workspaceDescriptorOf(descriptor)
-    if (projected === null) continue
-    if (!belongsToActiveProjectOf({ projectId: projected.projectId, hostStatus: projected.status }, projectId)) continue
-    const realWorktree = realPathOf(io, projected.worktreeRoot)
-    if (realWorktree === null) continue
-    yield {
-      workspaceId: projected.workspaceId,
-      projectId: projected.projectId,
-      hostStatus: projected.status,
-      realWorktree,
-      plan: readAgentFlowFile(io, realWorktree, 'plan.json'),
-    }
+    const candidate = await candidateOf(io, descriptor, projectId, agents)
+    if (candidate !== null) candidates.push(candidate)
   }
+  return candidates
 }
 
 const currentWorkspaceFallbackOf = (
@@ -132,7 +150,7 @@ const currentWorkspaceFallbackOf = (
 
 export const createGetActiveIssues =
   ({ io, now, home, env, clock = Date.now }: GetActiveIssuesDeps) =>
-  async (request: unknown, source: ActiveIssueSource): Promise<ActiveIssuesReply> => {
+  async (request: unknown, source: ActiveIssueSource, agents?: AgentSource): Promise<ActiveIssuesReply> => {
     const startedAt = clock()
     const elapsed = () => clock() - startedAt
     const parsed = input.safeParse(request)
@@ -155,12 +173,23 @@ export const createGetActiveIssues =
         elapsed,
       )
     }
-    const candidates = Array.from(candidatesOf(io, listed, projectId))
+    const candidates = await candidatesOf(io, listed, projectId, agents)
     const { kept, omitted } = activeWorktreesOf(candidates, projectId)
-    const entries = kept.map(({ workspaceId, realWorktree, plan, hostStatus }) => {
-      const snapshot = buildSnapshot(readSnapshotFiles({ io, home, env }, realWorktree, plan), now())
-      return { workspaceId, snapshot, attention: attentionOf({ hostStatus, snapshot }) }
-    })
+    const entries = kept.map(
+      ({ workspaceId, projectId: candidateProjectId, realWorktree, plan, hostStatus, agentStatus }) => {
+        const snapshot = buildSnapshot(readSnapshotFiles({ io, home, env }, realWorktree, plan), now())
+        const runningAgent = runningAgentChoiceOf(
+          { workspaceId, projectId: candidateProjectId, agentStatus: agentStatus ?? '', plan },
+          projectId,
+        )
+        return {
+          workspaceId,
+          snapshot,
+          attention: attentionOf({ hostStatus, snapshot }),
+          ...(runningAgent === null ? {} : { label: runningAgent.label }),
+        }
+      },
+    )
     return {
       kind: 'active-issues',
       scope: 'current-project',
