@@ -3,7 +3,9 @@ import * as fs from 'node:fs'
 import { homedir } from 'node:os'
 import { createGhRunner, resolveGh, resolveOnPath } from './ci-status'
 import { createGetSnapshot } from './get-snapshot'
+import type { SnapshotAgentSource, SnapshotReply, WorkspaceSource } from './get-snapshot'
 import { createGitRunner } from './git-changes'
+import { createObservationStore } from './observation-store'
 
 export type { AgentSource } from './agent-status'
 export type { CiStatusRead, CiStatusSource, ExecFile } from './ci-status'
@@ -15,11 +17,21 @@ export { readSnapshotFiles } from './snapshot-inputs'
 export { realPathOf } from './worktree-root'
 export { createGetSnapshot, createGhRunner, createGitRunner, resolveOnPath }
 
-export const getSnapshot = createGetSnapshot({
+const now = (): Date => new Date()
+
+const snapshot = createGetSnapshot({
   io: fs,
-  now: () => new Date(),
+  now,
   ciStatus: createGhRunner(execFile, resolveGh(process.env)),
   home: homedir(),
   env: process.env,
   gitChanges: createGitRunner(execFile, resolveOnPath(process.env, 'git')),
 })
+
+const observations = createObservationStore({ now })
+
+export const getSnapshot = (
+  request: unknown,
+  workspaces: WorkspaceSource,
+  agents: SnapshotAgentSource,
+): Promise<SnapshotReply> => snapshot(request, workspaces, observations.observing(agents))

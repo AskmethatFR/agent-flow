@@ -11,6 +11,7 @@ import type { SnapshotAgentSource, WorkspaceReading, WorkspaceSource } from './g
 import { createGhRunner } from './ci-status'
 import type { CiStatusRead, CiStatusSource } from './ci-status'
 import type { GitChangesRead, GitChangesSource } from './git-changes'
+import { createObservationStore } from './observation-store'
 import type { ReadIo } from './read-agent-flow-file'
 
 const now = new Date('2026-11-01T10:00:00.000Z')
@@ -1037,6 +1038,113 @@ describe('getSnapshot', () => {
       mkdirSync(worktree)
       return worktree
     }
+
+    const polling = (clock: { current: Date }) => {
+      const inner = createGetSnapshot({ io, now: () => clock.current, ciStatus, home: homeOf() })
+      const observations = createObservationStore({ now: () => clock.current })
+      return (request: unknown, workspaces: WorkspaceSource, agents: SnapshotAgentSource) =>
+        inner(request, workspaces, observations.observing(agents))
+    }
+
+    it('live_launch_has_time', async () => {
+      const worktree = planlessWithAgent()
+      const clock = { current: new Date('2026-11-01T10:00:00.000Z') }
+      const poll = polling(clock)
+      const agents = timelineAgents(
+        [agentWithId('a1', worktree)],
+        [launch('agentic-team:dev-mid', 'Dev lane T1 #1391')],
+      )
+      const workspaces = sourceOf({ w1: at(worktree) })
+      const first = await poll({ workspaceId: 'w1' }, workspaces, agents)
+      expect(first).toMatchObject({ snapshot: { steps: [{ timeSpent: { milliseconds: 0, label: '< 1 min' } }] } })
+      clock.current = new Date('2026-11-01T10:03:00.000Z')
+      const reply = await poll({ workspaceId: 'w1' }, workspaces, agents)
+      if (reply.kind !== 'snapshot') throw new Error('expected a snapshot')
+      expect(reply.snapshot.steps[0]?.timeSpent).toEqual({ milliseconds: 180_000, label: '3 min' })
+    })
+
+    it('live_completion_ends_time', async () => {
+      const worktree = planlessWithAgent()
+      const clock = { current: new Date('2026-11-01T10:00:00.000Z') }
+      const poll = polling(clock)
+      const workspaces = sourceOf({ w1: at(worktree) })
+      const live = timelineAgents(
+        [agentWithId('a1', worktree)],
+        [launch('agentic-team:dev-mid', 'Dev lane T1 #1391')],
+      )
+      await poll({ workspaceId: 'w1' }, workspaces, live)
+      clock.current = new Date('2026-11-01T10:02:00.000Z')
+      const done = timelineAgents(
+        [agentWithId('a1', worktree)],
+        [launch('agentic-team:dev-mid', 'Dev lane T1 #1391', 'completed')],
+      )
+      const completed = await poll({ workspaceId: 'w1' }, workspaces, done)
+      if (completed.kind !== 'snapshot') throw new Error('expected a snapshot')
+      expect(completed.snapshot.steps[0]?.timeSpent).toEqual({ milliseconds: 120_000, label: '2 min' })
+      clock.current = new Date('2026-11-01T10:07:00.000Z')
+      const again = await poll({ workspaceId: 'w1' }, workspaces, done)
+      if (again.kind !== 'snapshot') throw new Error('expected a snapshot')
+      expect(again.snapshot.steps[0]?.timeSpent).toEqual({ milliseconds: 120_000, label: '2 min' })
+    })
+
+    it('first_read_has_no_time', async () => {
+      const worktree = planlessWithAgent()
+      const clock = { current: new Date('2026-11-01T10:00:00.000Z') }
+      const poll = polling(clock)
+      const workspaces = sourceOf({ w1: at(worktree) })
+      const history = timelineAgents(
+        [agentWithId('a1', worktree)],
+        [launch('agentic-team:dev-mid', 'Older lane', 'completed')],
+      )
+      const reply = await poll({ workspaceId: 'w1' }, workspaces, history)
+      if (reply.kind !== 'snapshot') throw new Error('expected a snapshot')
+      expect(reply.snapshot.steps[0]?.role).toBe('agentic-team:dev-mid')
+      expect(reply.snapshot.steps[0]?.timeSpent).toBeNull()
+    })
+
+    it('gap_read_has_no_time', async () => {
+      const worktree = planlessWithAgent()
+      const clock = { current: new Date('2026-11-01T10:00:00.000Z') }
+      const poll = polling(clock)
+      const workspaces = sourceOf({ w1: at(worktree) })
+      const live = timelineAgents(
+        [agentWithId('a1', worktree)],
+        [launch('agentic-team:dev-mid', 'Dev lane T1 #1391')],
+      )
+      await poll({ workspaceId: 'w1' }, workspaces, live)
+      clock.current = new Date('2026-11-01T10:01:00.000Z')
+      await poll({ workspaceId: 'w1' }, workspaces, timelineAgents([agentWithId('a1', worktree)], new Error('boom')))
+      clock.current = new Date('2026-11-01T10:02:00.000Z')
+      const done = timelineAgents(
+        [agentWithId('a1', worktree)],
+        [launch('agentic-team:dev-mid', 'Dev lane T1 #1391', 'completed')],
+      )
+      const reply = await poll({ workspaceId: 'w1' }, workspaces, done)
+      if (reply.kind !== 'snapshot') throw new Error('expected a snapshot')
+      expect(reply.snapshot.steps[0]?.timeSpent).toBeNull()
+    })
+
+    it('evicted_agent_is_history', async () => {
+      const worktree = planlessWithAgent()
+      const clock = { current: new Date('2026-11-01T10:00:00.000Z') }
+      const poll = polling(clock)
+      const workspaces = sourceOf({ w1: at(worktree) })
+      const running = [launch('agentic-team:dev-mid', 'Dev lane T1 #1391')]
+      const done = [launch('agentic-team:dev-mid', 'Dev lane T1 #1391', 'completed')]
+      const pollOf = (id: string, entries: readonly TimelineEntry[]) =>
+        poll({ workspaceId: 'w1' }, workspaces, timelineAgents([agentWithId(id, worktree)], entries))
+      await pollOf('a1', running)
+      for (let n = 2; n <= 50; n += 1) await pollOf(`a${n}`, running)
+      clock.current = new Date('2026-11-01T10:01:00.000Z')
+      const kept = await pollOf('a1', running)
+      if (kept.kind !== 'snapshot') throw new Error('expected a snapshot')
+      expect(kept.snapshot.steps[0]?.timeSpent).toEqual({ milliseconds: 60_000, label: '1 min' })
+      await pollOf('a51', running)
+      clock.current = new Date('2026-11-01T10:02:00.000Z')
+      const evicted = await pollOf('a2', done)
+      if (evicted.kind !== 'snapshot') throw new Error('expected a snapshot')
+      expect(evicted.snapshot.steps[0]?.timeSpent).toBeNull()
+    })
 
     it('launches_become_steps', async () => {
       const worktree = planlessWithAgent()

@@ -1,7 +1,14 @@
 import type { SnapshotStep } from './snapshot'
+import { instantOf, waitingTimeFrom } from './time-spent'
+import type { TimeSpent } from './time-spent'
+
+export type ObservedTiming =
+  | { readonly receivedAt: string; readonly observedAt: string }
+  | { readonly receivedAt: string; readonly endedAt: string }
 
 export type ObservedEntry = {
   readonly item?: unknown
+  readonly timing?: ObservedTiming
 }
 
 export type ObservedSteps = {
@@ -16,6 +23,7 @@ type Launch = {
   readonly title: string
   readonly role: string
   readonly running: boolean
+  readonly timing: ObservedTiming | undefined
 }
 
 const recordOf = (value: unknown): Record<string, unknown> | null =>
@@ -24,8 +32,8 @@ const recordOf = (value: unknown): Record<string, unknown> | null =>
 const textOf = (value: unknown): string =>
   typeof value === 'string' ? Array.from(value).slice(0, MAX_OBSERVED_TEXT_LENGTH).join('') : ''
 
-const launchOf = (item: unknown): Launch | null => {
-  const fields = recordOf(item)
+const launchOf = (entry: ObservedEntry): Launch | null => {
+  const fields = recordOf(entry.item)
   if (fields === null || fields.type !== 'tool_call') return null
   const detail = recordOf(fields.detail)
   if (detail === null || detail.type !== 'sub_agent') return null
@@ -33,8 +41,17 @@ const launchOf = (item: unknown): Launch | null => {
     title: textOf(detail.description),
     role: textOf(detail.subAgentType),
     running: fields.status === 'running',
+    timing: entry.timing,
   }
 }
+
+const spanEndOf = (timing: ObservedTiming): string =>
+  'endedAt' in timing ? timing.endedAt : timing.observedAt
+
+const timeSpentOfLaunch = (timing: ObservedTiming | undefined): TimeSpent | null =>
+  timing === undefined
+    ? null
+    : waitingTimeFrom(instantOf(timing.receivedAt), new Date(spanEndOf(timing)))
 
 const toStep = (launch: Launch, index: number): SnapshotStep => ({
   id: `observed-${index + 1}`,
@@ -42,7 +59,7 @@ const toStep = (launch: Launch, index: number): SnapshotStep => ({
   role: launch.role,
   status: launch.running ? 'in_progress' : 'done',
   origin: 'observed',
-  timeSpent: null,
+  timeSpent: timeSpentOfLaunch(launch.timing),
   decisions: [],
   omittedDecisions: 0,
   facts: [],
@@ -52,7 +69,7 @@ const toStep = (launch: Launch, index: number): SnapshotStep => ({
 
 export const observedStepsOf = (entries: readonly ObservedEntry[]): ObservedSteps => {
   const launches = entries.flatMap((entry) => {
-    const launch = launchOf(recordOf(entry)?.item)
+    const launch = launchOf(entry)
     return launch === null ? [] : [launch]
   })
   const kept = launches.slice(Math.max(0, launches.length - MAX_OBSERVED_STEPS))
