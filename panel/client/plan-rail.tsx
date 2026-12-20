@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { toDisplayText } from './display-text.ts'
 import { snapshotErrorLines } from './snapshot-error-line'
-import { StepDetail } from './step-detail.tsx'
+import { FactDetail, StepDetail } from './step-detail'
 import type { SnapshotReply } from './use-snapshot-polling.ts'
 
 type Snapshot = Extract<SnapshotReply, { kind: 'snapshot' }>['snapshot']
@@ -55,6 +55,11 @@ export const PlanRail = ({ snapshot, textColor, errorColor, accentColor }: PlanR
           ) : null}
         </View>
       ))}
+      {snapshot.stepSource === 'observed'
+        ? snapshot.unattachedFacts.map((fact) => (
+            <FactDetail key={`${fact.origin}-${fact.source}-${fact.label}`} fact={fact} textColor={textColor} />
+          ))
+        : null}
       {snapshot.errors.length === 0 ? null : <Text style={{ color: errorColor }}>Snapshot errors</Text>}
       {snapshotErrorLines(snapshot.errors).map((row) => (
         <Text key={row.key} style={{ color: errorColor }}>

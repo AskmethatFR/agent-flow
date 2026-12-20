@@ -211,7 +211,7 @@ export type SnapshotDecision = {
 }
 
 export type SnapshotFact = {
-  readonly origin: 'verified' | 'declared'
+  readonly origin: 'verified' | 'declared' | 'observed'
   readonly source: string
   readonly label: string
 }
@@ -603,7 +603,7 @@ const planlessSnapshotOf = (files: SnapshotFiles, parts: PlanlessParts): Snapsho
     currentStepId: observed === null ? null : observed.currentStepId,
     currentAgent: null,
     ci: parts.ci,
-    unattachedFacts: parts.unattached.facts,
+    unattachedFacts: [...parts.unattached.facts, ...(observed === null ? [] : observed.unattachedFacts)],
     omittedUnattachedFacts: parts.unattached.omitted,
     queue: parts.queue,
     omittedRequests: parts.omittedRequests,

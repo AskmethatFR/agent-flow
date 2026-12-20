@@ -90,6 +90,30 @@ describe('PlanRail', () => {
     await act(async () => renderer.unmount())
   })
 
+  it('rail_lists_unattached_choices', async () => {
+    const renderer = await renderRail({
+      ...snapshotOf([]),
+      issue: null,
+      title: null,
+      stepSource: 'observed',
+      unattachedFacts: [
+        {
+          origin: 'observed',
+          source: 'AskUserQuestion',
+          label: 'Question: Which table? - Answer: orders - 10:02 UTC',
+        },
+      ],
+    })
+
+    expect(textsOf(renderer.toJSON())).toEqual([
+      'No steps observed',
+      'Observed',
+      'Question: Which table? - Answer: orders - 10:02 UTC',
+      'Source: AskUserQuestion',
+    ])
+    await act(async () => renderer.unmount())
+  })
+
   it('rail_shows_step_role', async () => {
     const renderer = await renderRail({
       ...snapshotOf([]),

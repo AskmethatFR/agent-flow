@@ -1033,6 +1033,17 @@ describe('getSnapshot', () => {
       },
     })
 
+    const question = (text: string, status = 'running'): TimelineEntry => ({
+      item: {
+        type: 'tool_call',
+        callId: 'question-1',
+        name: 'AskUserQuestion',
+        status,
+        error: null,
+        detail: { type: 'plain_text', label: 'Question', text },
+      },
+    })
+
     const planlessWithAgent = (name = 'plain'): string => {
       const worktree = join(root, name)
       mkdirSync(worktree)
@@ -1144,6 +1155,140 @@ describe('getSnapshot', () => {
       const evicted = await pollOf('a2', done)
       if (evicted.kind !== 'snapshot') throw new Error('expected a snapshot')
       expect(evicted.snapshot.steps[0]?.timeSpent).toBeNull()
+    })
+
+    it('answered_question_on_step', async () => {
+      const worktree = planlessWithAgent()
+      const clock = { current: new Date('2026-11-01T10:00:00.000Z') }
+      const poll = polling(clock)
+      const workspaces = sourceOf({ w1: at(worktree) })
+      await poll(
+        { workspaceId: 'w1' },
+        workspaces,
+        timelineAgents(
+          [agentWithId('a1', worktree)],
+          [launch('agentic-team:dev-mid', 'Dev lane'), question('Which table?\norders')],
+        ),
+      )
+      clock.current = new Date('2026-11-01T10:02:00.000Z')
+      const reply = await poll(
+        { workspaceId: 'w1' },
+        workspaces,
+        timelineAgents(
+          [agentWithId('a1', worktree)],
+          [launch('agentic-team:dev-mid', 'Dev lane'), question('Which table?\norders', 'completed')],
+        ),
+      )
+      expect(reply).toMatchObject({
+        kind: 'snapshot',
+        snapshot: {
+          steps: [
+            {
+              facts: [
+                {
+                  origin: 'observed',
+                  source: 'AskUserQuestion',
+                  label: 'Question: Which table? - Answer: orders - 10:02 UTC',
+                },
+              ],
+            },
+          ],
+          unattachedFacts: [],
+        },
+      })
+
+      const other = planlessWithAgent('plain-unattached')
+      const otherPoll = polling(clock)
+      const otherWorkspaces = sourceOf({ w2: at(other) })
+      clock.current = new Date('2026-11-01T11:00:00.000Z')
+      await otherPoll(
+        { workspaceId: 'w2' },
+        otherWorkspaces,
+        timelineAgents(
+          [agentWithId('a2', other)],
+          [launch('agentic-team:dev-mid', 'Other lane'), question('Which table?\ninvoices')],
+        ),
+      )
+      clock.current = new Date('2026-11-01T11:01:00.000Z')
+      await otherPoll(
+        { workspaceId: 'w2' },
+        otherWorkspaces,
+        timelineAgents(
+          [agentWithId('a2', other)],
+          [launch('agentic-team:dev-mid', 'Other lane', 'completed'), question('Which table?\ninvoices')],
+        ),
+      )
+      clock.current = new Date('2026-11-01T11:02:00.000Z')
+      const unattached = await otherPoll(
+        { workspaceId: 'w2' },
+        otherWorkspaces,
+        timelineAgents(
+          [agentWithId('a2', other)],
+          [launch('agentic-team:dev-mid', 'Other lane', 'completed'), question('Which table?\ninvoices', 'completed')],
+        ),
+      )
+      expect(unattached).toMatchObject({
+        kind: 'snapshot',
+        snapshot: {
+          steps: [{ facts: [] }],
+          unattachedFacts: [
+            {
+              origin: 'observed',
+              source: 'AskUserQuestion',
+              label: 'Question: Which table? - Answer: invoices - 11:02 UTC',
+            },
+          ],
+        },
+      })
+    })
+
+    it('names_source_and_time', async () => {
+      const worktree = planlessWithAgent()
+      const clock = { current: new Date('2026-11-01T09:03:00.000Z') }
+      const poll = polling(clock)
+      const workspaces = sourceOf({ w1: at(worktree) })
+      await poll(
+        { workspaceId: 'w1' },
+        workspaces,
+        timelineAgents(
+          [agentWithId('a1', worktree)],
+          [launch('agentic-team:dev-mid', 'Dev lane'), question('Which table?\norders')],
+        ),
+      )
+      clock.current = new Date('2026-11-01T09:05:00.000Z')
+      const reply = await poll(
+        { workspaceId: 'w1' },
+        workspaces,
+        timelineAgents(
+          [agentWithId('a1', worktree)],
+          [launch('agentic-team:dev-mid', 'Dev lane'), question('Which table?\norders', 'completed')],
+        ),
+      )
+      if (reply.kind !== 'snapshot') throw new Error('expected a snapshot')
+      expect(reply.snapshot.steps[0]?.facts).toEqual([
+        {
+          origin: 'observed',
+          source: 'AskUserQuestion',
+          label: 'Question: Which table? - Answer: orders - 09:05 UTC',
+        },
+      ])
+    })
+
+    it('running_question_not_listed', async () => {
+      const worktree = planlessWithAgent()
+      const clock = { current: new Date('2026-11-01T10:00:00.000Z') }
+      const poll = polling(clock)
+      const reply = await poll(
+        { workspaceId: 'w1' },
+        sourceOf({ w1: at(worktree) }),
+        timelineAgents(
+          [agentWithId('a1', worktree)],
+          [launch('agentic-team:dev-mid', 'Dev lane'), question('Which table?\norders')],
+        ),
+      )
+      if (reply.kind !== 'snapshot') throw new Error('expected a snapshot')
+      expect(reply.snapshot.steps[0]?.facts).toEqual([])
+      expect(reply.snapshot.unattachedFacts).toEqual([])
     })
 
     it('launches_become_steps', async () => {

@@ -17,7 +17,7 @@ const SnapshotDecisionSchema = z.object({
 }).readonly()
 
 const SnapshotFactSchema = z.object({
-  origin: z.enum(['verified', 'declared']),
+  origin: z.enum(['verified', 'declared', 'observed']),
   source: z.string(),
   label: z.string(),
 }).readonly()
