@@ -109,9 +109,16 @@ const answerDaemon = (world: PanelWorld): Handler => async (input) => {
 
 const hostInvoke = (world: PanelWorld) => {
   const handlers = new Map<string, Handler>()
+  const listeners = new Map<string, (event: unknown) => void>()
   const server = {
     handle: (contract: { name: string }, registered: Handler) => {
       handlers.set(contract.name, registered)
+    },
+    on: (name: string, listener: (event: unknown) => void) => {
+      listeners.set(name, listener)
+      return () => {
+        listeners.delete(name)
+      }
     },
   } as unknown as PluginServerContext
   contribute(server)

@@ -84,6 +84,45 @@ describe('ActiveIssueStrip', () => {
     await act(async () => renderer.unmount())
   })
 
+  it('strip_shows_plain_label', async () => {
+    const plain = entry('w7', '', '', 'progressing')
+    const renderer = await renderStrip({
+      kind: 'reply',
+      reply: {
+        kind: 'active-issues',
+        scope: 'current-project',
+        attentionRefresh: 'poll',
+        entries: [
+          {
+            ...plain,
+            label: 'Running agent · w7',
+            snapshot: { ...plain.snapshot, issue: null, title: null },
+          },
+        ],
+        omittedActiveIssues: 0,
+      },
+    })
+
+    expect(textsOf(renderer.toJSON())).toEqual(['Running agent · w7', 'Progressing'])
+    await act(async () => renderer.unmount())
+  })
+
+  it('strip_plan_entry_as_before', async () => {
+    const renderer = await renderStrip({
+      kind: 'reply',
+      reply: {
+        kind: 'active-issues',
+        scope: 'current-project',
+        attentionRefresh: 'poll',
+        entries: [entry('w1', '#42', 'Add login', 'waiting_on_you')],
+        omittedActiveIssues: 0,
+      },
+    })
+
+    expect(textsOf(renderer.toJSON())).toEqual(['#42', 'Add login', 'Waiting on you'])
+    await act(async () => renderer.unmount())
+  })
+
   it('shows_current_workspace_only_above_the_one_fallback_issue', async () => {
     const renderer = await renderStrip({
       kind: 'reply',

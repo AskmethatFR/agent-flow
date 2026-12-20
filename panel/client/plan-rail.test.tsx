@@ -77,4 +77,72 @@ describe('PlanRail', () => {
     expect(texts.join(' ')).not.toContain(String.fromCodePoint(0x07))
     await act(async () => renderer.unmount())
   })
+
+  it('rail_no_steps_observed', async () => {
+    const renderer = await renderRail({
+      ...snapshotOf([]),
+      issue: null,
+      title: null,
+      stepSource: 'observed',
+    })
+
+    expect(textsOf(renderer.toJSON())).toEqual(['No steps observed'])
+    await act(async () => renderer.unmount())
+  })
+
+  it('rail_lists_unattached_choices', async () => {
+    const renderer = await renderRail({
+      ...snapshotOf([]),
+      issue: null,
+      title: null,
+      stepSource: 'observed',
+      unattachedFacts: [
+        {
+          origin: 'observed',
+          source: 'AskUserQuestion',
+          label: 'Question: Which table? - Answer: orders - 10:02 UTC',
+        },
+      ],
+    })
+
+    expect(textsOf(renderer.toJSON())).toEqual([
+      'No steps observed',
+      'Observed',
+      'Question: Which table? - Answer: orders - 10:02 UTC',
+      'Source: AskUserQuestion',
+    ])
+    await act(async () => renderer.unmount())
+  })
+
+  it('rail_shows_step_role', async () => {
+    const renderer = await renderRail({
+      ...snapshotOf([]),
+      issue: null,
+      title: null,
+      stepSource: 'observed',
+      steps: [
+        {
+          id: 'observed-1',
+          title: 'Dev lane T1 #1391',
+          role: 'agentic-team:dev-mid',
+          status: 'in_progress',
+          origin: 'observed',
+          timeSpent: null,
+          decisions: [],
+          omittedDecisions: 0,
+          facts: [],
+          omittedFacts: 0,
+          ranTool: false,
+        },
+      ],
+      currentStepId: 'observed-1',
+    })
+
+    expect(textsOf(renderer.toJSON())).toEqual([
+      'agentic-team:dev-mid',
+      'Dev lane T1 #1391 (in_progress)',
+      'Current',
+    ])
+    await act(async () => renderer.unmount())
+  })
 })

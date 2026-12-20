@@ -25,6 +25,7 @@ const registered = (): { contract: unknown; handler: Handler }[] => {
   const handlers: { contract: unknown; handler: Handler }[] = []
   const server = {
     handle: (contract: unknown, handler: Handler) => handlers.push({ contract, handler }),
+    on: () => () => {},
   } as unknown as PluginServerContext
   contribute(server)
   return handlers
@@ -61,6 +62,46 @@ describe('active issues registration', () => {
     }
     const reply = await activeIssuesHandler()({ workspaceId: 'w1' }, { paseo: { workspaces, agents: noAgents } })
     expect(reply).toEqual({ kind: 'refused', reason: 'unknown-worktree' })
+  })
+
+  it('serves a plain running agent as active work', async () => {
+    const current = join(root, 'current')
+    const plain = join(root, 'plain')
+    mkdirSync(current, { recursive: true })
+    mkdirSync(plain, { recursive: true })
+    const workspaces = {
+      ref: () => ({ refresh: async () => descriptorOf('w-current', 'project-current', 'running', current) }),
+      list: async () => ({
+        entries: [descriptorOf('w-plain', 'project-current', 'running', plain)],
+      }),
+    }
+    const agents = {
+      list: async () => ({
+        entries: [
+          {
+            agent: { id: 'a-plain', status: 'running' },
+            project: { checkout: { worktreeRoot: plain } },
+          },
+        ],
+      }),
+    }
+
+    const reply = await activeIssuesHandler()(
+      { workspaceId: 'w-current' },
+      { paseo: { workspaces, agents } },
+    )
+
+    expect(reply).toMatchObject({
+      kind: 'active-issues',
+      scope: 'current-project',
+      entries: [
+        {
+          workspaceId: 'w-plain',
+          label: 'Running agent · w-plain',
+          snapshot: { issue: null, title: null },
+        },
+      ],
+    })
   })
 
   it('serves the active issue snapshot of the worktree the host lists', async () => {

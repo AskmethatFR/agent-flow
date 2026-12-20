@@ -2,12 +2,19 @@ import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { toDisplayText } from './display-text.ts'
 import { snapshotErrorLines } from './snapshot-error-line'
-import { StepDetail } from './step-detail.tsx'
+import { FactDetail, StepDetail } from './step-detail'
 import type { SnapshotReply } from './use-snapshot-polling.ts'
 
 type Snapshot = Extract<SnapshotReply, { kind: 'snapshot' }>['snapshot']
 
 type PlanRailProps = { snapshot: Snapshot; textColor: string; errorColor: string; accentColor: string }
+type RailStep = Snapshot['steps'][number]
+
+const emptyStepsCopyOf = (stepSource: Snapshot['stepSource']): string =>
+  stepSource === 'observed' ? 'No steps observed' : 'No steps yet.'
+
+const ObservedRole = ({ step, textColor }: { step: RailStep; textColor: string }) =>
+  step.origin === 'observed' ? <Text style={{ color: textColor }}>{toDisplayText(step.role)}</Text> : null
 
 export const PlanRail = ({ snapshot, textColor, errorColor, accentColor }: PlanRailProps) => {
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null)
@@ -15,10 +22,13 @@ export const PlanRail = ({ snapshot, textColor, errorColor, accentColor }: PlanR
     <View>
       {snapshot.issue === null ? null : <Text style={{ color: textColor }}>{toDisplayText(snapshot.issue)}</Text>}
       {snapshot.title === null ? null : <Text style={{ color: textColor }}>{toDisplayText(snapshot.title)}</Text>}
-      {snapshot.steps.length === 0 ? <Text style={{ color: textColor }}>No steps yet.</Text> : null}
+      {snapshot.steps.length === 0 ? (
+        <Text style={{ color: textColor }}>{emptyStepsCopyOf(snapshot.stepSource)}</Text>
+      ) : null}
       {snapshot.steps.map((step) => (
         <View key={step.id}>
           <Pressable onPress={() => setSelectedStepId(step.id)}>
+            <ObservedRole step={step} textColor={textColor} />
             <Text style={{ color: textColor }}>{`${toDisplayText(step.title)} (${toDisplayText(step.status)})`}</Text>
             {step.timeSpent === null ? null : (
               <Text style={{ color: textColor }}>{toDisplayText(step.timeSpent.label)}</Text>
@@ -45,6 +55,11 @@ export const PlanRail = ({ snapshot, textColor, errorColor, accentColor }: PlanR
           ) : null}
         </View>
       ))}
+      {snapshot.stepSource === 'observed'
+        ? snapshot.unattachedFacts.map((fact) => (
+            <FactDetail key={`${fact.origin}-${fact.source}-${fact.label}`} fact={fact} textColor={textColor} />
+          ))
+        : null}
       {snapshot.errors.length === 0 ? null : <Text style={{ color: errorColor }}>Snapshot errors</Text>}
       {snapshotErrorLines(snapshot.errors).map((row) => (
         <Text key={row.key} style={{ color: errorColor }}>

@@ -1,9 +1,11 @@
 import type { AgentFlowFile } from '../snapshot/agent-flow-file'
 import { readPlanFile } from '../snapshot/agent-flow-file'
+import { isEligibleRunningAgent } from './running-agent'
 
 export type WorktreeCandidate = {
   readonly projectId: string
   readonly hostStatus?: string | null
+  readonly agentStatus?: string | null
   readonly plan: AgentFlowFile
 }
 
@@ -45,7 +47,17 @@ export const activeWorktreesOf = <T extends WorktreeCandidate>(
   currentProjectId: string,
 ): ActiveWorktreeSelection<T> => {
   const active = candidates.filter(
-    (candidate) => belongsToActiveProjectOf(candidate, currentProjectId) && hasUnfinishedPlan(candidate.plan),
+    (candidate) =>
+      belongsToActiveProjectOf(candidate, currentProjectId) &&
+      (hasUnfinishedPlan(candidate.plan) ||
+        isEligibleRunningAgent(
+          {
+            projectId: candidate.projectId,
+            agentStatus: candidate.agentStatus ?? '',
+            plan: candidate.plan,
+          },
+          currentProjectId,
+        )),
   )
   const kept = active.slice(0, MAX_ACTIVE_ISSUES)
   return { kept, omitted: active.length - kept.length }

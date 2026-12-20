@@ -24,6 +24,9 @@ export const ActiveIssueStrip = ({ state, textColor, errorColor }: ActiveIssueSt
       ) : null}
       {state.reply.entries.map((entry) => (
         <View key={entry.workspaceId}>
+          {entry.snapshot.issue === null && entry.label !== undefined ? (
+            <Text style={{ color: textColor }}>{toDisplayText(entry.label)}</Text>
+          ) : null}
           {entry.snapshot.issue === null ? null : (
             <Text style={{ color: textColor }}>{toDisplayText(entry.snapshot.issue)}</Text>
           )}

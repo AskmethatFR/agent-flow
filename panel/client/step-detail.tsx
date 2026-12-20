@@ -7,7 +7,15 @@ type Decision = Snapshot['steps'][number]['decisions'][number]
 
 type Fact = Snapshot['steps'][number]['facts'][number]
 
-const BADGE: Record<Fact['origin'], string> = { verified: 'Verified', declared: 'Declared' }
+const BADGE: Record<Fact['origin'], string> = { verified: 'Verified', declared: 'Declared', observed: 'Observed' }
+
+export const FactDetail = ({ fact: { origin, source, label }, textColor }: { fact: Fact; textColor: string }) => (
+  <View>
+    <Text style={{ color: textColor }}>{BADGE[origin]}</Text>
+    <Text style={{ color: textColor }}>{toDisplayText(label)}</Text>
+    <Text style={{ color: textColor }}>{`Source: ${toDisplayText(source)}`}</Text>
+  </View>
+)
 
 type StepDetailProps = {
   status: Snapshot['steps'][number]['status']
@@ -21,8 +29,8 @@ type StepDetailProps = {
 export const StepDetail = ({ status, ranTool, decisions, omittedDecisions, facts, textColor }: StepDetailProps) => (
   <View>
     {decisions.length === 0 ? <Text style={{ color: textColor }}>No decision logged for this step.</Text> : null}
-    {decisions.map(({ title, why, rejected, role, confidence }, index) => (
-      <View key={index}>
+    {decisions.map(({ title, why, rejected, role, confidence }) => (
+      <View key={`${role}-${title}-${why}`}>
         <Text style={{ color: textColor }}>{toDisplayText(title)}</Text>
         <Text style={{ color: textColor }}>{`Why: ${toDisplayText(why)}`}</Text>
         {rejected.length === 0 ? null : (
@@ -32,12 +40,8 @@ export const StepDetail = ({ status, ranTool, decisions, omittedDecisions, facts
       </View>
     ))}
     {omittedDecisions === 0 ? null : <Text style={{ color: textColor }}>{`Decisions not shown: ${omittedDecisions}`}</Text>}
-    {facts.map(({ origin, source, label }, index) => (
-      <View key={index}>
-        <Text style={{ color: textColor }}>{BADGE[origin]}</Text>
-        <Text style={{ color: textColor }}>{toDisplayText(label)}</Text>
-        <Text style={{ color: textColor }}>{`Source: ${toDisplayText(source)}`}</Text>
-      </View>
+    {facts.map((fact) => (
+      <FactDetail key={`${fact.origin}-${fact.source}-${fact.label}`} fact={fact} textColor={textColor} />
     ))}
     {status === 'done' && ranTool === false ? (
       <Text style={{ color: textColor }}>

@@ -23,6 +23,8 @@ import { readFactLine } from './fact-line'
 import type { QueuedRequest } from './queued-request'
 import { mutationLabelOf, readMutationReport } from './mutation-report'
 import type { ParsedMutationReport } from './mutation-report'
+import { observedStepsOf } from './observed'
+import type { ObservedEntry } from './observed'
 import { readTestReport } from './test-report'
 import type { ParsedTestReport } from './test-report'
 import { instantOf, timeSpentOf, waitingTimeFrom } from './time-spent'
@@ -72,6 +74,8 @@ export type SnapshotFiles = {
   readonly untrackedChanges?: string
   // The .feature diff git gave from the same merge-base, whole files as context; its changed scenarios are listed.
   readonly featureDiff?: string
+  // The Paseo timeline entries read for a plan-less workspace, passed untouched: only sub-agent launches become steps.
+  readonly observed?: readonly ObservedEntry[]
 }
 
 export type FactEntries = {
@@ -207,7 +211,7 @@ export type SnapshotDecision = {
 }
 
 export type SnapshotFact = {
-  readonly origin: 'verified' | 'declared'
+  readonly origin: 'verified' | 'declared' | 'observed'
   readonly source: string
   readonly label: string
 }
@@ -224,7 +228,7 @@ export type SnapshotStep = {
   readonly title: string
   readonly role: string
   readonly status: 'todo' | 'in_progress' | 'done'
-  readonly origin: 'planned' | 'proposed'
+  readonly origin: 'planned' | 'proposed' | 'observed'
   readonly timeSpent: TimeSpent | null
   readonly decisions: readonly SnapshotDecision[]
   readonly omittedDecisions: number
@@ -245,6 +249,7 @@ export type Snapshot = {
   readonly issue: string | null
   readonly title: string | null
   readonly steps: readonly SnapshotStep[]
+  readonly stepSource?: 'observed'
   readonly currentStepId: string | null
   readonly currentAgent: CurrentAgent | null
   readonly ci: CiFact | null
@@ -579,6 +584,34 @@ const readCi = (text: string | undefined): ReadCi => {
     : { ci: null, errors: [{ file: ciStatusFile, location: null, field: null, message: result.message }] }
 }
 
+type PlanlessParts = {
+  readonly errors: readonly ContractError[]
+  readonly ci: CiFact | null
+  readonly unattached: ReadUnattached
+  readonly queue: readonly QueuedRequest[]
+  readonly omittedRequests: number
+  readonly requestsUnreadable: boolean
+}
+
+const planlessSnapshotOf = (files: SnapshotFiles, parts: PlanlessParts): Snapshot => {
+  const observed = files.observed === undefined ? null : observedStepsOf(files.observed)
+  return {
+    issue: null,
+    title: null,
+    steps: observed === null ? [] : observed.steps,
+    ...(observed === null ? {} : { stepSource: 'observed' as const }),
+    currentStepId: observed === null ? null : observed.currentStepId,
+    currentAgent: null,
+    ci: parts.ci,
+    unattachedFacts: [...parts.unattached.facts, ...(observed === null ? [] : observed.unattachedFacts)],
+    omittedUnattachedFacts: parts.unattached.omitted,
+    queue: parts.queue,
+    omittedRequests: parts.omittedRequests,
+    requestsUnreadable: parts.requestsUnreadable,
+    errors: parts.errors,
+  }
+}
+
 export const buildSnapshot = (
   files: SnapshotFiles,
   now: Date,
@@ -596,20 +629,14 @@ export const buildSnapshot = (
     now,
   )
   if (!result.accepted) {
-    return {
-      issue: null,
-      title: null,
-      steps: [],
-      currentStepId: null,
-      currentAgent: null,
+    return planlessSnapshotOf(files, {
+      errors: [...result.errors, ...unattached.errors, ...queueErrors, ...ciErrors, ...agentErrors],
       ci,
-      unattachedFacts: unattached.facts,
-      omittedUnattachedFacts: unattached.omitted,
+      unattached,
       queue,
       omittedRequests,
       requestsUnreadable,
-      errors: [...result.errors, ...unattached.errors, ...queueErrors, ...ciErrors, ...agentErrors],
-    }
+    })
   }
   const { plan } = result
   const { perStep, errors } = groupDecisions(plan.steps, files.decisions)
