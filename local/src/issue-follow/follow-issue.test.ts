@@ -1,0 +1,152 @@
+import * as fs from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createLocalWorktreeSource } from '../active-issues/source'
+import type { LocalWorktreeDescriptor } from '../active-issues/worktrees'
+import { createFollowIssue } from './follow-issue'
+
+const now = new Date('2026-12-01T10:00:00.000Z')
+const projectId = 'project-current'
+
+let root: string
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'local-issue-follow-')))
+})
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true })
+})
+
+const descriptorOf = (id: string, worktreeRoot: string): LocalWorktreeDescriptor => ({
+  id,
+  projectId,
+  status: 'running',
+  worktreeRoot,
+})
+
+const worktreeOf = (name: string, plan?: unknown): string => {
+  const worktree = join(root, name)
+  const agentFlow = join(worktree, '.agent-flow')
+  mkdirSync(agentFlow, { recursive: true })
+  if (plan !== undefined) writeFileSync(join(agentFlow, 'plan.json'), JSON.stringify(plan))
+  return worktree
+}
+
+describe('standalone issue follow', () => {
+  it('standalone_follow_shows_issue_title_ordered_steps_current_step_and_time_spent', async () => {
+    const current = worktreeOf('current')
+    const active = worktreeOf('active', {
+      issue: '#312',
+      title: 'Add login',
+      steps: [
+        {
+          id: 's1',
+          title: 'Write tests',
+          role: 'dev-a',
+          status: 'done',
+          origin: 'planned',
+          startedAt: '2026-12-01T08:30:00.000Z',
+          endedAt: '2026-12-01T09:00:00.000Z',
+        },
+        {
+          id: 's2',
+          title: 'Implement',
+          role: 'dev-a',
+          status: 'in_progress',
+          origin: 'planned',
+          startedAt: '2026-12-01T09:00:00.000Z',
+          endedAt: null,
+        },
+        {
+          id: 's3',
+          title: 'Open PR',
+          role: 'dev-a',
+          status: 'todo',
+          origin: 'planned',
+          startedAt: null,
+          endedAt: null,
+        },
+      ],
+    })
+    const source = createLocalWorktreeSource(descriptorOf('w-current', current), [
+      descriptorOf('w-active', active),
+    ])
+    const followIssue = createFollowIssue({ io: fs, now: () => now, home: join(root, 'home') })
+
+    const reply = await followIssue({ workspaceId: 'w-active' }, source)
+
+    expect(reply).toEqual({
+      kind: 'issue-follow',
+      detail: {
+        title: 'Add login',
+        steps: [
+          {
+            id: 's1',
+            title: 'Write tests',
+            status: 'done',
+            timeSpent: { label: '30 min', milliseconds: 1_800_000 },
+          },
+          {
+            id: 's2',
+            title: 'Implement',
+            status: 'in_progress',
+            timeSpent: { label: '1 h', milliseconds: 3_600_000 },
+          },
+          { id: 's3', title: 'Open PR', status: 'todo', timeSpent: null },
+        ],
+        currentStepId: 's2',
+      },
+    })
+  })
+
+  it.each([null, undefined])('refuses_when_current_workspace_is_%s', async (current) => {
+    const source = {
+      current: async () => current,
+      list: async () => ({ entries: [] }),
+    }
+    const followIssue = createFollowIssue({ io: fs, now: () => now, home: join(root, 'home') })
+
+    await expect(followIssue({ workspaceId: 'w-active' }, source)).resolves.toEqual({
+      kind: 'refused',
+      reason: 'unknown-worktree',
+    })
+  })
+
+  it('refuses_an_unknown_workspace_id', async () => {
+    const current = worktreeOf('current-unknown')
+    const source = createLocalWorktreeSource(descriptorOf('w-current', current), [])
+    const followIssue = createFollowIssue({ io: fs, now: () => now, home: join(root, 'home') })
+
+    await expect(followIssue({ workspaceId: 'w-missing' }, source)).resolves.toEqual({
+      kind: 'refused',
+      reason: 'unknown-worktree',
+    })
+  })
+
+  it('refuses_a_selected_descriptor_with_an_invalid_root', async () => {
+    const current = worktreeOf('current-invalid')
+    const selected = { ...descriptorOf('w-active', current), worktreeRoot: 'relative' }
+    const source = createLocalWorktreeSource(descriptorOf('w-current', current), [selected])
+    const followIssue = createFollowIssue({ io: fs, now: () => now, home: join(root, 'home') })
+
+    await expect(followIssue({ workspaceId: 'w-active' }, source)).resolves.toEqual({
+      kind: 'refused',
+      reason: 'unknown-worktree',
+    })
+  })
+
+  it('refuses_a_selected_worktree_whose_root_does_not_exist', async () => {
+    const current = worktreeOf('current-missing-root')
+    const missing = descriptorOf('w-active', join(root, 'missing'))
+    const source = createLocalWorktreeSource(descriptorOf('w-current', current), [missing])
+    const followIssue = createFollowIssue({ io: fs, now: () => now, home: join(root, 'home') })
+
+    await expect(followIssue({ workspaceId: 'w-active' }, source)).resolves.toEqual({
+      kind: 'refused',
+      reason: 'unknown-worktree',
+    })
+  })
+})

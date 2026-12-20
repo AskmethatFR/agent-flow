@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict'
+import * as fs from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { After, Given, Then, When } from '@cucumber/cucumber'
+import { createGetActiveIssues, createLocalWorktreeSource } from '@agent-flow/local/active-issues'
+import type { LocalWorktreeDescriptor } from '@agent-flow/local/active-issues'
+import { createFollowIssue } from '../../local/src/issue-follow/follow-issue'
+import type { FollowIssueReply } from '../../local/src/issue-follow/follow-issue'
+
+type StandaloneIssueFollowWorld = {
+  root: string
+  source: ReturnType<typeof createLocalWorktreeSource>
+  reply: FollowIssueReply
+}
+
+const now = () => new Date('2026-12-01T10:00:00.000Z')
+const projectId = 'project-current'
+
+const descriptorOf = (id: string, worktreeRoot: string): LocalWorktreeDescriptor => ({
+  id,
+  projectId,
+  status: 'running',
+  worktreeRoot,
+})
+
+const worktreeOf = (root: string, name: string, plan?: unknown): string => {
+  const worktree = join(root, name)
+  const agentFlow = join(worktree, '.agent-flow')
+  mkdirSync(agentFlow, { recursive: true })
+  if (plan !== undefined) writeFileSync(join(agentFlow, 'plan.json'), JSON.stringify(plan))
+  return worktree
+}
+
+const readablePlan = {
+  issue: '#312',
+  title: 'Add login',
+  steps: [
+    {
+      id: 's1',
+      title: 'Write tests',
+      role: 'dev-a',
+      status: 'done',
+      origin: 'planned',
+      startedAt: '2026-12-01T08:30:00.000Z',
+      endedAt: '2026-12-01T09:00:00.000Z',
+    },
+    {
+      id: 's2',
+      title: 'Implement',
+      role: 'dev-a',
+      status: 'in_progress',
+      origin: 'planned',
+      startedAt: '2026-12-01T09:00:00.000Z',
+      endedAt: null,
+    },
+    {
+      id: 's3',
+      title: 'Open PR',
+      role: 'dev-a',
+      status: 'todo',
+      origin: 'planned',
+      startedAt: null,
+      endedAt: null,
+    },
+  ],
+}
+
+Given('standalone Agent Flow lists an active issue with a readable plan', async function (
+  this: StandaloneIssueFollowWorld,
+): Promise<void> {
+  this.root = realpathSync(mkdtempSync(join(tmpdir(), 'standalone-issue-follow-')))
+  const current = worktreeOf(this.root, 'current')
+  const active = worktreeOf(this.root, 'active', readablePlan)
+  this.source = createLocalWorktreeSource(descriptorOf('w-current', current), [
+    descriptorOf('w-active', active),
+  ])
+  const getActiveIssues = createGetActiveIssues({ io: fs, now, home: join(this.root, 'home') })
+
+  const listed = await getActiveIssues(this.source)
+
+  assert.equal(listed.kind, 'active-issues')
+  if (listed.kind !== 'active-issues') return
+  assert.deepEqual(listed.entries, [{ workspaceId: 'w-active', title: 'Add login', attention: 'progressing' }])
+})
+
+When('the operator selects that issue', async function (this: StandaloneIssueFollowWorld): Promise<void> {
+  const followIssue = createFollowIssue({ io: fs, now, home: join(this.root, 'home') })
+  this.reply = await followIssue({ workspaceId: 'w-active' }, this.source)
+})
+
+Then('its title, ordered steps, current step and time spent are shown', function (
+  this: StandaloneIssueFollowWorld,
+): void {
+  assert.deepEqual(this.reply, {
+    kind: 'issue-follow',
+    detail: {
+      title: 'Add login',
+      steps: [
+        {
+          id: 's1',
+          title: 'Write tests',
+          status: 'done',
+          timeSpent: { label: '30 min', milliseconds: 1_800_000 },
+        },
+        {
+          id: 's2',
+          title: 'Implement',
+          status: 'in_progress',
+          timeSpent: { label: '1 h', milliseconds: 3_600_000 },
+        },
+        { id: 's3', title: 'Open PR', status: 'todo', timeSpent: null },
+      ],
+      currentStepId: 's2',
+    },
+  })
+})
+
+After(function (this: StandaloneIssueFollowWorld): void {
+  if (this.root !== undefined) rmSync(this.root, { recursive: true, force: true })
+})
