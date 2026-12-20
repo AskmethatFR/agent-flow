@@ -24,3 +24,27 @@ rules:
   pattern: "`$AGENT.respondToPermission(...)`"
   paths:
     include: ["daemon/src/**"]
+# R4 constrains "daemon/src/snapshot/**"
+- id: "R4"
+  message: "no worktree or launch-configuration writes"
+  severity: "ERROR"
+  languages: ["typescript"]
+  pattern: "`$FS.writeFileSync(...)`"
+  paths:
+    include: ["daemon/src/snapshot/**"]
+# R5 constrains "daemon/src/snapshot/**"
+- id: "R5"
+  message: "no agent instruction from the plain-agent follow path"
+  severity: "ERROR"
+  languages: ["typescript"]
+  pattern: "`$AGENT.send(...)`"
+  paths:
+    include: ["daemon/src/snapshot/**"]
+# R6 constrains "daemon/src/snapshot/**"
+- id: "R6"
+  message: "no agent run instruction from the plain-agent follow path"
+  severity: "ERROR"
+  languages: ["typescript"]
+  pattern: "`$AGENT.run(...)`"
+  paths:
+    include: ["daemon/src/snapshot/**"]
