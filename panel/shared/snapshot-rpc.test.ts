@@ -2,7 +2,8 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import type { z } from 'zod'
 import type { Snapshot } from '@agent-flow/core/snapshot'
 import type { SnapshotReply } from '@agent-flow/daemon/snapshot'
-import { getSnapshotRpc, SnapshotSchema } from './snapshot-rpc.ts'
+import { getSnapshotRpc } from './snapshot-rpc.ts'
+import type { SnapshotSchema } from './snapshot-rpc.ts'
 
 type SchemaSnapshot = z.output<typeof SnapshotSchema>
 type RpcReply = z.input<typeof getSnapshotRpc.output>
@@ -323,6 +324,40 @@ describe('getSnapshotRpc, the loop mark of a step (S22)', () => {
     ['null', null],
   ])('rejects %s as the loop mark', (_, looping) => {
     const bad = withLooping(looping)
+    expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: bad }).success).toBe(false)
+  })
+})
+
+describe('getSnapshotRpc, observed steps', () => {
+  const observed = {
+    ...snapshot,
+    issue: null,
+    title: null,
+    stepSource: 'observed' as const,
+    steps: [
+      {
+        ...snapshot.steps[0],
+        origin: 'observed' as const,
+        role: 'agentic-team:dev-mid',
+        title: 'Dev lane T1 #1391',
+      },
+    ],
+  }
+
+  it('accepts an observed step and keeps stepSource', () => {
+    expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: observed }).success).toBe(true)
+    expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot: observed })).toEqual({
+      kind: 'snapshot',
+      snapshot: observed,
+    })
+  })
+
+  it.each([
+    ['plan', 'plan'],
+    ['null', null],
+    ['true', true],
+  ])('rejects %s as stepSource', (_, stepSource) => {
+    const bad = { ...observed, stepSource }
     expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: bad }).success).toBe(false)
   })
 })

@@ -7,6 +7,7 @@ export {
 } from './active-issues'
 export { attentionOf } from './attention'
 export {
+  isPlanLess,
   MAX_RUNNING_AGENTS,
   runningAgentChoiceOf,
   runningAgentChoicesOf,

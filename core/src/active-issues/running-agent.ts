@@ -19,7 +19,7 @@ export const MAX_RUNNING_AGENTS = 20
 
 export const runningAgentLabelOf = (workspaceId: string): string => `Running agent · ${workspaceId}`
 
-const isPlanLess = (plan: AgentFlowFile): boolean => !readPlanFile(plan).accepted
+export const isPlanLess = (plan: AgentFlowFile): boolean => !readPlanFile(plan).accepted
 
 export const isEligibleRunningAgent = (
   candidate: Pick<RunningAgentCandidate, 'projectId' | 'agentStatus' | 'plan'>,

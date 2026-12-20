@@ -49,7 +49,7 @@ const SnapshotStepSchema = z.object({
   title: z.string(),
   role: z.string(),
   status: z.enum(['todo', 'in_progress', 'done']),
-  origin: z.enum(['planned', 'proposed']),
+  origin: z.enum(['planned', 'proposed', 'observed']),
   timeSpent: TimeSpentSchema,
   decisions: z.array(SnapshotDecisionSchema).readonly(),
   omittedDecisions: z.number().int().nonnegative(),
@@ -64,6 +64,7 @@ export const SnapshotSchema = z.object({
   issue: z.string().nullable(),
   title: z.string().nullable(),
   steps: z.array(SnapshotStepSchema).readonly(),
+  stepSource: z.literal('observed').optional(),
   currentStepId: z.string().nullable(),
   currentAgent: z
     .object({ role: z.string(), state: z.enum(['running', 'stopped', 'unknown']) })

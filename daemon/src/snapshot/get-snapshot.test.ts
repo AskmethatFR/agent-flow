@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { digestOf } from '@agent-flow/core/drift'
 import { createGetSnapshot } from './get-snapshot'
 import type { AgentEntry, AgentListOptions, AgentSource } from './agent-status'
-import type { WorkspaceReading, WorkspaceSource } from './get-snapshot'
+import type { SnapshotAgentSource, WorkspaceReading, WorkspaceSource } from './get-snapshot'
 import { createGhRunner } from './ci-status'
 import type { CiStatusRead, CiStatusSource } from './ci-status'
 import type { GitChangesRead, GitChangesSource } from './git-changes'
@@ -19,6 +19,7 @@ let root: string
 let opened: string[]
 let resolved: string[]
 let listed: AgentListOptions[]
+let refetched: { readonly agentId: string; readonly options: unknown }[]
 let ciAsked: string[]
 let ciRead: () => Promise<CiStatusRead>
 
@@ -76,14 +77,41 @@ const agentsOf = (entries: readonly AgentEntry[]): AgentSource => ({
 
 const noAgents = agentsOf([])
 
-const getSnapshot = (request: unknown, workspaces: WorkspaceSource, agents: AgentSource = noAgents) =>
-  handler(request, workspaces, agents)
+type TimelineEntry = { readonly item?: unknown }
+
+const timelineAgents = (entries: readonly AgentEntry[], timeline: readonly TimelineEntry[] | Error) => ({
+  list: async (options: AgentListOptions) => {
+    listed.push(options)
+    return { entries }
+  },
+  ref: (agentId: string) => ({
+    timeline: {
+      refetch: async (options?: unknown) => {
+        refetched.push({ agentId, options })
+        if (timeline instanceof Error) throw timeline
+        return { entries: timeline }
+      },
+    },
+  }),
+})
+
+const agentWithId = (id: string, worktreeRoot: string, status = 'running'): AgentEntry => ({
+  agent: { id, status },
+  project: { checkout: { worktreeRoot } },
+})
+
+const getSnapshot = (
+  request: unknown,
+  workspaces: WorkspaceSource,
+  agents: SnapshotAgentSource = noAgents,
+) => handler(request, workspaces, agents)
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'get-snapshot-')))
   opened = []
   resolved = []
   listed = []
+  refetched = []
   ciAsked = []
   ciRead = async () => ({ status: passingRollup })
   handler = createGetSnapshot({ io, now: () => now, ciStatus, home: homeOf() })
@@ -985,6 +1013,272 @@ describe('getSnapshot', () => {
       }
       await getSnapshot({ workspaceId: 'w-42' }, source)
       expect(seen).toEqual(['w-42'])
+    })
+  })
+
+  describe('observed sub-agent launches', () => {
+    const launch = (
+      subAgentType: string,
+      description: string,
+      status = 'running',
+    ): TimelineEntry => ({
+      item: {
+        type: 'tool_call',
+        callId: `call-${description}`,
+        name: 'Agent',
+        status,
+        error: null,
+        detail: { type: 'sub_agent', subAgentType, description, log: '', actions: [] },
+      },
+    })
+
+    const planlessWithAgent = (name = 'plain'): string => {
+      const worktree = join(root, name)
+      mkdirSync(worktree)
+      return worktree
+    }
+
+    it('launches_become_steps', async () => {
+      const worktree = planlessWithAgent()
+      const agents = timelineAgents(
+        [agentWithId('a1', worktree)],
+        [launch('agentic-team:dev-mid', 'Dev lane T1 #1391')],
+      )
+      const reply = await getSnapshot({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }), agents)
+      expect(reply).toEqual({
+        kind: 'snapshot',
+        snapshot: {
+          issue: null,
+          title: null,
+          steps: [
+            {
+              id: 'observed-1',
+              title: 'Dev lane T1 #1391',
+              role: 'agentic-team:dev-mid',
+              status: 'in_progress',
+              origin: 'observed',
+              timeSpent: null,
+              decisions: [],
+              omittedDecisions: 0,
+              facts: [],
+              omittedFacts: 0,
+              ranTool: false,
+            },
+          ],
+          currentStepId: 'observed-1',
+          currentAgent: null,
+          ci: passingCi,
+          unattachedFacts: [],
+          omittedUnattachedFacts: 0,
+          queue: [],
+          omittedRequests: 0,
+          requestsUnreadable: false,
+          errors: [],
+          stepSource: 'observed',
+        },
+      })
+      expect(refetched).toEqual([
+        { agentId: 'a1', options: { direction: 'tail', limit: 200 } },
+      ])
+    })
+
+    it('latest_running_is_current', async () => {
+      const worktree = planlessWithAgent()
+      const agents = timelineAgents(
+        [agentWithId('a1', worktree)],
+        [
+          launch('agentic-team:dev-mid', 'First', 'running'),
+          launch('agentic-team:qa', 'Second', 'completed'),
+          launch('agentic-team:dev-senior', 'Third', 'running'),
+          launch('agentic-team:pm', 'Fourth', 'failed'),
+        ],
+      )
+      const reply = await getSnapshot({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }), agents)
+      if (reply.kind !== 'snapshot') throw new Error('expected a snapshot')
+      const { steps, currentStepId } = reply.snapshot
+      expect(steps.map(({ id, role, title, status, origin }) => ({ id, role, title, status, origin }))).toEqual([
+        { id: 'observed-1', role: 'agentic-team:dev-mid', title: 'First', status: 'in_progress', origin: 'observed' },
+        { id: 'observed-2', role: 'agentic-team:qa', title: 'Second', status: 'done', origin: 'observed' },
+        { id: 'observed-3', role: 'agentic-team:dev-senior', title: 'Third', status: 'in_progress', origin: 'observed' },
+        { id: 'observed-4', role: 'agentic-team:pm', title: 'Fourth', status: 'done', origin: 'observed' },
+      ])
+      expect(currentStepId).toBe('observed-3')
+    })
+
+    it('other_text_never_in_reply', async () => {
+      const worktree = planlessWithAgent()
+      const entries: TimelineEntry[] = [
+        { item: { type: 'assistant_message', text: 'sentinel-assistant' } },
+        { item: { type: 'user_message', text: 'sentinel-user' } },
+        { item: { type: 'reasoning', text: 'sentinel-reasoning' } },
+        {
+          item: {
+            type: 'tool_call',
+            callId: 'sentinel-call',
+            name: 'Bash',
+            status: 'completed',
+            detail: { type: 'shell', command: 'sentinel-shell', output: 'sentinel-output' },
+          },
+        },
+        {
+          item: {
+            type: 'tool_call',
+            callId: 'sentinel-question',
+            name: 'AskUserQuestion',
+            status: 'completed',
+            detail: { type: 'plain_text', label: 'sentinel-question', text: 'sentinel-answer' },
+          },
+        },
+        {
+          item: {
+            type: 'tool_call',
+            callId: 'sentinel-agent',
+            name: 'Agent',
+            status: 'completed',
+            metadata: { note: 'sentinel-meta' },
+            detail: {
+              type: 'sub_agent',
+              subAgentType: 'agentic-team:dev-mid',
+              description: 'Keep this title',
+              log: 'sentinel-log',
+              actions: [{ index: 1, toolName: 'sentinel-tool' }],
+            },
+          },
+        },
+      ]
+      const reply = await getSnapshot(
+        { workspaceId: 'w1' },
+        sourceOf({ w1: at(worktree) }),
+        timelineAgents([agentWithId('a1', worktree)], entries),
+      )
+      expect(JSON.stringify(reply)).not.toContain('sentinel')
+      expect(reply).toMatchObject({
+        kind: 'snapshot',
+        snapshot: {
+          steps: [{ id: 'observed-1', role: 'agentic-team:dev-mid', title: 'Keep this title' }],
+        },
+      })
+    })
+
+    it('failed_refetch_planless', async () => {
+      const worktree = planlessWithAgent()
+      const agents = timelineAgents([agentWithId('a1', worktree)], new Error('boom /secret/path'))
+      const reply = await getSnapshot({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }), agents)
+      expect(reply).toEqual({
+        kind: 'snapshot',
+        snapshot: {
+          issue: null,
+          title: null,
+          steps: [],
+          currentStepId: null,
+          currentAgent: null,
+          ci: passingCi,
+          unattachedFacts: [],
+          omittedUnattachedFacts: 0,
+          queue: [],
+          omittedRequests: 0,
+          requestsUnreadable: false,
+          errors: [],
+        },
+      })
+      expect(JSON.stringify(reply)).not.toContain('secret')
+    })
+
+    it('no_launch_observed_source', async () => {
+      const worktree = planlessWithAgent()
+      const agents = timelineAgents(
+        [agentWithId('a1', worktree)],
+        [
+          { item: { type: 'assistant_message', text: 'Working on it' } },
+          {
+            item: {
+              type: 'tool_call',
+              callId: 'c1',
+              name: 'Bash',
+              status: 'completed',
+              detail: { type: 'shell', command: 'ls' },
+            },
+          },
+        ],
+      )
+      const reply = await getSnapshot({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }), agents)
+      expect(reply).toMatchObject({
+        kind: 'snapshot',
+        snapshot: {
+          issue: null,
+          title: null,
+          steps: [],
+          currentStepId: null,
+          stepSource: 'observed',
+          errors: [],
+        },
+      })
+    })
+
+    it('observed_texts_capped_200_code_points', async () => {
+      const worktree = planlessWithAgent()
+      const longRole = `${'😀'.repeat(250)}`
+      const longTitle = 't'.repeat(250)
+      const reply = await getSnapshot(
+        { workspaceId: 'w1' },
+        sourceOf({ w1: at(worktree) }),
+        timelineAgents([agentWithId('a1', worktree)], [launch(longRole, longTitle)]),
+      )
+      if (reply.kind !== 'snapshot') throw new Error('expected a snapshot')
+      const [step] = reply.snapshot.steps
+      expect(Array.from(step?.role ?? '')).toHaveLength(200)
+      expect(Array.from(step?.title ?? '')).toHaveLength(200)
+      expect(step?.role).toBe('😀'.repeat(200))
+      expect(step?.title).toBe('t'.repeat(200))
+    })
+
+    it('observed_steps_capped_50', async () => {
+      const worktree = planlessWithAgent()
+      const entries = Array.from({ length: 51 }, (_, index) =>
+        launch('agentic-team:dev-mid', `Launch ${index + 1}`, 'completed'),
+      )
+      const reply = await getSnapshot(
+        { workspaceId: 'w1' },
+        sourceOf({ w1: at(worktree) }),
+        timelineAgents([agentWithId('a1', worktree)], entries),
+      )
+      if (reply.kind !== 'snapshot') throw new Error('expected a snapshot')
+      const { steps, currentStepId } = reply.snapshot
+      expect(steps).toHaveLength(50)
+      expect(steps[0]?.id).toBe('observed-2')
+      expect(steps[0]?.title).toBe('Launch 2')
+      expect(steps.at(-1)?.id).toBe('observed-51')
+      expect(steps.at(-1)?.title).toBe('Launch 51')
+      expect(currentStepId).toBeNull()
+    })
+
+    it('accepted_plan_skips_refetch', async () => {
+      const worktree = worktreeWith('planned', planWith('#1', 'todo'))
+      const agents = timelineAgents(
+        [agentWithId('a1', worktree)],
+        [launch('agentic-team:dev-mid', 'Dev lane T1 #1391')],
+      )
+      const reply = await getSnapshot({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }), agents)
+      expect(refetched).toEqual([])
+      expect(reply).toMatchObject({
+        kind: 'snapshot',
+        snapshot: { issue: '#1', steps: [{ id: 's1', origin: 'planned' }] },
+      })
+      expect(JSON.stringify(reply)).not.toContain('stepSource')
+    })
+
+    it('malformed_entries_no_steps', async () => {
+      const worktree = planlessWithAgent()
+      const junk = [{}, { item: null }, { item: 'text' }, { item: { type: 'tool_call', detail: null } }] as unknown as TimelineEntry[]
+      const reply = await getSnapshot(
+        { workspaceId: 'w1' },
+        sourceOf({ w1: at(worktree) }),
+        timelineAgents([agentWithId('a1', worktree)], junk),
+      )
+      expect(reply).toMatchObject({
+        kind: 'snapshot',
+        snapshot: { steps: [], currentStepId: null, stepSource: 'observed', errors: [] },
+      })
     })
   })
 })

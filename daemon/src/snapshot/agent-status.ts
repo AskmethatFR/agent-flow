@@ -53,15 +53,33 @@ export const agentOnWorktree = async (
   return firstAgentOnWorktree(entries, io, realWorktree)
 }
 
-export const agentStatusOf = async (
+export type AgentReading =
+  | { readonly agent: AgentEntry['agent'] | undefined }
+  | AgentStatusUnavailable
+
+export const agentReadingOf = async (
   agents: AgentSource,
   io: ReadIo,
   realWorktree: string,
-): Promise<string | AgentStatusUnavailable | undefined> => {
+): Promise<AgentReading> => {
   try {
-    const status = (await agentOnWorktree(agents, io, realWorktree))?.status
-    return typeof status === 'string' ? status : undefined
+    return { agent: await agentOnWorktree(agents, io, realWorktree) }
   } catch {
     return hostError
   }
 }
+
+export const statusOfReading = (
+  reading: AgentReading,
+): string | AgentStatusUnavailable | undefined => {
+  if ('unavailable' in reading) return reading
+  const status = reading.agent?.status
+  return typeof status === 'string' ? status : undefined
+}
+
+export const agentStatusOf = async (
+  agents: AgentSource,
+  io: ReadIo,
+  realWorktree: string,
+): Promise<string | AgentStatusUnavailable | undefined> =>
+  statusOfReading(await agentReadingOf(agents, io, realWorktree))

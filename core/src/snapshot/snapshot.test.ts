@@ -427,6 +427,7 @@ describe('buildSnapshot', () => {
       | 'issue'
       | 'title'
       | 'steps'
+      | 'stepSource'
       | 'currentStepId'
       | 'currentAgent'
       | 'ci'
