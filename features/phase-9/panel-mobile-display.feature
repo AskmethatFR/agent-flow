@@ -53,6 +53,13 @@ Feature: Read the plan on a phone
       | agent choice    |
       | clear selection |
 
+  @scenario:S9
+  Scenario: Requests show in the snapshot order with the omitted count
+    Given a queue of 3 rows in snapshot order, the oldest last in the file, and 1 request omitted
+    When the operator opens the Agent Flow panel
+    Then the To decide rows are in the snapshot order, with no re-sorting
+    And "Requests not shown: 1" ends the section
+
   @scenario:S10
   Scenario: Steps and section titles are announced by role and state
     Given a plan with two steps, one open

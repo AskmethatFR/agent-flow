@@ -54,9 +54,9 @@ const runScenarios = (name: string, scenario: string, selectors: readonly string
 
 describe('panel-mobile-display step definitions', () => {
   it('registers the scenario Given, When and Then steps', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(7)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(8)
     expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(1)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(8)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(10)
   })
 })
 
@@ -108,5 +108,11 @@ describe('panel-mobile-display T1 plan', () => {
 
   it('to_decide_and_snapshot_errors_are_headers', () => {
     runScenarios('s10-headers', 'S10', ['--tags', '@feature:panel-mobile-display and @scenario:S10'])
+  }, 30_000)
+})
+
+describe('panel-mobile-display T2 plan', () => {
+  it('requests_in_snapshot_order_and_not_shown_count_ends_section', () => {
+    runScenarios('s9', 'S9', ['--tags', '@feature:panel-mobile-display and @scenario:S9'])
   }, 30_000)
 })

@@ -253,6 +253,65 @@ Then('{string} and {string} are headers', function (this: PanelMobileWorld, firs
   )
 })
 
+// The queue's texts in the snapshot's order: not alphabetical, so a re-sort by the panel would show.
+const queueTexts = ['Pick the cache', 'Which table?', 'Name the index'] as const
+
+Given(
+  'a queue of {int} rows in snapshot order, the oldest last in the file, and {int} request omitted',
+  function (this: PanelMobileWorld, count: number, omitted: number): void {
+    const texts = queueTexts.slice(0, count)
+    this.requestTexts = texts
+    this.daemon = {
+      [getSnapshotRpc.name]: async () => ({
+        kind: 'snapshot',
+        snapshot: {
+          issue: '#300',
+          title: 'Read the plan on a phone',
+          steps: [],
+          currentStepId: null,
+          currentAgent: null,
+          ci: null,
+          unattachedFacts: [],
+          omittedUnattachedFacts: 0,
+          queue: texts.map((text, at) => ({
+            id: `r-${at + 1}`,
+            step: null,
+            role: 'dev-a',
+            type: 'question',
+            text,
+            options: [],
+            blocking: false,
+            waitingTime: null,
+            origin: 'request',
+          })),
+          omittedRequests: omitted,
+          requestsUnreadable: false,
+          errors: [],
+        },
+      }),
+    }
+  },
+)
+
+Then('the To decide rows are in the snapshot order, with no re-sorting', function (this: PanelMobileWorld): void {
+  const rows = (this.requestTexts ?? []).map((text) => `Request: ${text}`)
+  const at = rows.map((row) => this.texts.indexOf(row))
+  assert.ok(rows.length > 0 && !at.includes(-1), JSON.stringify(this.texts))
+  assert.deepEqual(at, [...at].sort((a, b) => a - b), JSON.stringify(this.texts))
+})
+
+Then('{string} ends the section', function (this: PanelMobileWorld, text: string): void {
+  const texts = this.requestTexts ?? []
+  const lastRowAt = this.texts.indexOf(`Request: ${texts[texts.length - 1]}`)
+  const endAt = this.texts.indexOf(text)
+  assert.ok(lastRowAt >= 0 && endAt > lastRowAt, JSON.stringify(this.texts))
+  assert.equal(
+    this.texts.slice(endAt + 1).some((line) => line.startsWith('Request: ')),
+    false,
+    JSON.stringify(this.texts),
+  )
+})
+
 const rowContent: Record<string, string> = {
   'step row': rowOf('Pick the store'),
   'agent choice': agentChoice.label,
