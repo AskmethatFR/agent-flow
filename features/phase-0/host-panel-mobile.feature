@@ -7,5 +7,5 @@ Feature: Paseo host spike
   @scenario:S1
   Scenario: An empty panel renders on mobile
     Given the agent-flow plugin is installed
-    When I open the "Agent Flow" workspace tab from the Paseo mobile app
+    When I open the "Agent Flow" panel from the Paseo mobile app
     Then an empty panel is displayed

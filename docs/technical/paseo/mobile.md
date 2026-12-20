@@ -2,8 +2,8 @@
 id: "paseo-mobile"
 type: "technical"
 owner: "architect"
-status: "current"
-updated: "2026-10-26"
+status: "superseded"
+updated: "2026-12-20"
 links:
   - "paseo-api-version"
   - "paseo-agent-state"
@@ -17,6 +17,12 @@ decided_in:
 ---
 
 # Paseo mobile rendering
+
+> **Superseded (2026-12-20)**: the desktop-only ruling below was made against Paseo `0.13.0` and is kept
+> as history. Whether the panel opens on a newer Paseo mobile app (issue #299 names Paseo `0.21.5`) is
+> tracked in issue #299, which is open; this record states no verdict from it. The mobile display
+> contract is `features/phase-9/panel-mobile-display.feature` (#300). No minimum `requirements.paseo`
+> version is established here.
 
 > **One-liner**: whether the #10 spike panel renders on the Paseo mobile app, every desktop/mobile
 > difference found, and the kill-criterion verdict that gates epic #1's "desktop or mobile" leg.
