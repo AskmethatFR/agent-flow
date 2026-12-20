@@ -29,6 +29,14 @@ const exampleOf = (cell: string): string => {
   return `${featurePath}:${at + 1}`
 }
 
+// The feature line of a multi-column Examples row, found by its first cell.
+const exampleStartingWith = (cell: string): string => {
+  const lines = readFileSync(join(repoRoot, featurePath), 'utf8').split('\n')
+  const at = lines.findIndex((line) => line.replace(/\s+/g, ' ').trim().startsWith(`| ${cell} |`))
+  expect(at, cell).toBeGreaterThanOrEqual(0)
+  return `${featurePath}:${at + 1}`
+}
+
 // Runs the selected scenarios through cucumber and checks the scenario ran and passed.
 const runScenarios = (name: string, scenario: string, selectors: readonly string[]): void => {
   const reportPath = join(repoRoot, 'reports', 'cucumber', `panel-mobile-display-${name}.json`)
@@ -46,9 +54,9 @@ const runScenarios = (name: string, scenario: string, selectors: readonly string
 
 describe('panel-mobile-display step definitions', () => {
   it('registers the scenario Given, When and Then steps', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(4)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(7)
     expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(1)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(7)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(8)
   })
 })
 
@@ -63,6 +71,22 @@ describe('panel-mobile-display T1 plan', () => {
 
   it('tapped_step_detail_shows_under_it_before_next_step', () => {
     runScenarios('s2', 'S2', ['--tags', '@feature:panel-mobile-display and @scenario:S2'])
+  }, 30_000)
+
+  it('same_snapshot_same_copy_order_markers_and_poll_phone_and_desktop', () => {
+    runScenarios('s3', 'S3', ['--tags', '@feature:panel-mobile-display and @scenario:S3'])
+  }, 30_000)
+
+  it('denied_enumeration_one_row_labelled_current_workspace_only', () => {
+    runScenarios('s4-denied', 'S4', [
+      '--tags',
+      '@feature:panel-mobile-display',
+      exampleStartingWith('denied enumeration, one readable'),
+    ])
+  }, 30_000)
+
+  it('twenty_rows_and_active_issues_not_shown_1', () => {
+    runScenarios('s4-twenty', 'S4', ['--tags', '@feature:panel-mobile-display', exampleStartingWith('20 issues and 1 omitted')])
   }, 30_000)
 
   it('step_row_hit_area_at_least_44', () => {

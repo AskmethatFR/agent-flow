@@ -21,6 +21,27 @@ Feature: Read the plan on a phone
     Then its decision shows directly under that step
     And the next step is below the detail
 
+  @scenario:S3
+  Scenario Outline: The same snapshot reads the same on a phone and on desktop
+    Given one snapshot with a Blocking request, a Detected item and a current step
+    And the layout is <layout>
+    When the operator opens the Agent Flow panel
+    Then the copy, the order, the Blocking, Detected and Current markers and the 2 s poll are the desktop ones
+    Examples:
+      | layout  |
+      | compact |
+      | wide    |
+
+  @scenario:S4
+  Scenario Outline: Active issues are one full-width row each, with the scope label
+    Given <discovery>
+    When the operator opens the Agent Flow panel
+    Then the strip shows <rows> and <label>
+    Examples:
+      | discovery                        | rows        | label                        |
+      | denied enumeration, one readable | one row     | "Current workspace only"     |
+      | 20 issues and 1 omitted          | twenty rows | "Active issues not shown: 1" |
+
   @scenario:S7
   Scenario Outline: Tappable rows are at least 44 px tall
     Given a plan with a step and a running agent to choose

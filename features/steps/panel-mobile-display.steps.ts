@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
+import { mock } from 'node:test'
 import { Given, Then, When } from '@cucumber/cucumber'
+import { act } from 'react-test-renderer'
 import { getRunningAgentsRpc, selectAgentRpc } from '../../panel/shared/agent-selection-rpc'
+import { getActiveIssuesRpc } from '../../panel/shared/active-issues-rpc'
+import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc'
 import { decisionOf, openPanel, selectStep, stepOf, writeDecisions, writePlan } from '../support/panel-host.ts'
 import type { PanelWorld } from '../support/panel-host.ts'
 
-type PanelMobileWorld = PanelWorld & { width?: number; stepRows?: readonly string[] }
+type PanelMobileWorld = PanelWorld & { width?: number; stepRows?: readonly string[]; polls?: number }
 
 const rowOf = (title: string): string => `${title} (todo)`
 
@@ -62,6 +66,116 @@ Given('a plan with two steps, one open', function (this: PanelMobileWorld): void
   writeDecisions(this, [decisionOf('s9', decisionTitle)])
   this.compact = true
 })
+
+Given(
+  'one snapshot with a Blocking request, a Detected item and a current step',
+  function (this: PanelMobileWorld): void {
+    const queued = (id: string, text: string, blocking: boolean, origin: string) => ({
+      id,
+      step: 's1',
+      role: 'dev-a',
+      type: 'question',
+      text,
+      options: [],
+      blocking,
+      waitingTime: null,
+      origin,
+    })
+    const snapshot = {
+      issue: '#300',
+      title: 'Read the plan on a phone',
+      steps: [
+        {
+          id: 's1',
+          title: 'Pick the store',
+          role: 'dev-a',
+          status: 'in_progress',
+          origin: 'planned',
+          timeSpent: { milliseconds: 0, label: '0 min' },
+          decisions: [],
+          omittedDecisions: 0,
+          facts: [],
+          omittedFacts: 0,
+          ranTool: false,
+        },
+      ],
+      currentStepId: 's1',
+      currentAgent: null,
+      ci: null,
+      unattachedFacts: [],
+      omittedUnattachedFacts: 0,
+      queue: [queued('r-1', 'Which table?', true, 'request'), queued('d-1', 'Refactor the logger', false, 'detected')],
+      omittedRequests: 0,
+      requestsUnreadable: false,
+      errors: [],
+    }
+    this.polls = 0
+    this.daemon = {
+      [getSnapshotRpc.name]: async () => {
+        this.polls = (this.polls ?? 0) + 1
+        return { kind: 'snapshot', snapshot }
+      },
+    }
+  },
+)
+
+// The strip lists active issues from the discovery reply; the open workspace has no plan of its own here.
+Given(
+  /^(denied enumeration, one readable|20 issues and 1 omitted)$/,
+  function (this: PanelMobileWorld, discovery: string): void {
+    const snapshotOf = (issue: string | null) => ({
+      issue,
+      title: null,
+      steps: [],
+      currentStepId: null,
+      currentAgent: null,
+      ci: null,
+      unattachedFacts: [],
+      omittedUnattachedFacts: 0,
+      queue: [],
+      omittedRequests: 0,
+      requestsUnreadable: false,
+      errors: [],
+    })
+    const entryOf = (index: number) => ({
+      workspaceId: `w${index}`,
+      snapshot: snapshotOf(`#${index}`),
+      attention: 'progressing',
+    })
+    const denied = discovery === 'denied enumeration, one readable'
+    const reply = {
+      kind: 'active-issues',
+      scope: denied ? 'current-workspace-only' : 'current-project',
+      entries: denied ? [entryOf(42)] : Array.from({ length: 20 }, (_, at) => entryOf(at + 1)),
+      omittedActiveIssues: denied ? 0 : 1,
+      attentionRefresh: 'poll',
+    }
+    this.daemon = {
+      [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot: snapshotOf(null) }),
+      [getActiveIssuesRpc.name]: async () => reply,
+    }
+    this.compact = true
+  },
+)
+
+Given('the layout is {word}', function (this: PanelMobileWorld, layout: string): void {
+  this.compact = layout === 'compact'
+})
+
+Then(
+  'the copy, the order, the Blocking, Detected and Current markers and the 2 s poll are the desktop ones',
+  async function (this: PanelMobileWorld): Promise<void> {
+    const desktop = ['To decide', 'Request: Which table?', 'Blocking', 'Detected: Refactor the logger', 'Current']
+    const at = desktop.map((text) => this.texts.indexOf(text))
+    assert.deepEqual(at, [...at].sort((a, b) => a - b), JSON.stringify(this.texts))
+    assert.ok(!at.includes(-1), JSON.stringify(this.texts))
+    assert.equal(this.polls, 1)
+    await act(async () => {
+      mock.timers.tick(2_000)
+    })
+    assert.equal(this.polls, 2)
+  },
+)
 
 When('the operator taps the step', async function (this: PanelMobileWorld): Promise<void> {
   await openPanel(this)
