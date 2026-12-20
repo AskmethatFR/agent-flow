@@ -100,6 +100,7 @@ describe('standalone issue follow', () => {
           { id: 's3', title: 'Open PR', status: 'todo', timeSpent: null, decisions: [] },
         ],
         currentStepId: 's2',
+        errors: [],
       },
     })
   })
@@ -173,8 +174,89 @@ describe('standalone issue follow', () => {
           { id: 's2', title: 'Implement', status: 'todo', timeSpent: null, decisions: [] },
         ],
         currentStepId: null,
+        errors: [],
       },
     })
+  })
+
+  it('standalone_follow_reports_file_and_line_error_and_keeps_readable_data', async () => {
+    const current = worktreeOf('current-contract-error')
+    const active = worktreeOf('active-contract-error', {
+      issue: '#314',
+      title: 'Add login',
+      steps: [
+        {
+          id: 's1',
+          title: 'Design',
+          role: 'architect',
+          status: 'done',
+          origin: 'planned',
+          startedAt: null,
+          endedAt: null,
+        },
+        {
+          id: 's2',
+          title: 'Implement',
+          role: 'dev-a',
+          status: 'todo',
+          origin: 'planned',
+          startedAt: null,
+          endedAt: null,
+        },
+      ],
+    })
+    const decision = (title: string) => ({
+      title,
+      why: 'Lookups stay direct',
+      rejected: ['Use a list'],
+      role: 'architect',
+      confidence: 'high',
+    })
+    const lineOf = (title: string) =>
+      JSON.stringify({
+        at: '2026-12-01T09:30:00.000Z',
+        step: 's1',
+        kind: 'decision',
+        ...decision(title),
+      })
+    const firstLine = lineOf('Use a Map')
+    const replacedLine = lineOf('Replace this line')
+    const lastLine = lineOf('Keep valid data')
+    const badLine = '{not json'
+    const decisionsPath = join(active, '.agent-flow', 'decisions.jsonl')
+    writeFileSync(decisionsPath, `${firstLine}\n${replacedLine}\n${lastLine}\n`)
+    const source = createLocalWorktreeSource(descriptorOf('w-current', current), [
+      descriptorOf('w-active', active),
+    ])
+    const followIssue = createFollowIssue({ io: fs, now: () => now, home: join(root, 'home') })
+
+    const initialReply = await followIssue({ workspaceId: 'w-active' }, source)
+
+    expect(initialReply.kind).toBe('issue-follow')
+    writeFileSync(decisionsPath, `${firstLine}\n${badLine}\n${lastLine}\n`)
+    const reply = await followIssue({ workspaceId: 'w-active' }, source)
+
+    expect(reply).toEqual({
+      kind: 'issue-follow',
+      detail: {
+        title: 'Add login',
+        steps: [
+          {
+            id: 's1',
+            title: 'Design',
+            status: 'done',
+            timeSpent: null,
+            decisions: [decision('Use a Map'), decision('Keep valid data')],
+          },
+          { id: 's2', title: 'Implement', status: 'todo', timeSpent: null, decisions: [] },
+        ],
+        currentStepId: null,
+        errors: [{ file: 'decisions.jsonl', location: 2, field: null, message: 'is not valid JSON' }],
+      },
+    })
+    const serialized = JSON.stringify(reply)
+    expect(serialized).not.toContain(badLine)
+    expect(serialized).not.toContain(root)
   })
 
   it.each([null, undefined])('refuses_when_current_workspace_is_%s', async (current) => {

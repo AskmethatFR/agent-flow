@@ -11,6 +11,7 @@ export type IssueFollowDetail = {
   readonly title: Snapshot['title']
   readonly steps: readonly IssueFollowStep[]
   readonly currentStepId: Snapshot['currentStepId']
+  readonly errors: Snapshot['errors']
 }
 
 export type FollowIssueReply =
@@ -55,6 +56,7 @@ export const createFollowIssue =
           decisions,
         })),
         currentStepId: snapshot.currentStepId,
+        errors: snapshot.errors,
       },
     }
   }

@@ -13,6 +13,9 @@ type StandaloneIssueFollowWorld = {
   root: string
   source: ReturnType<typeof createLocalWorktreeSource>
   reply: FollowIssueReply
+  refreshFollowIssue: () => Promise<FollowIssueReply>
+  decisionsPath: string
+  badLine: string
 }
 
 const now = () => new Date('2026-12-01T10:00:00.000Z')
@@ -75,6 +78,19 @@ const loggedDecision = {
   confidence: 'high',
 }
 
+const decisionLineOf = (title: string): string =>
+  JSON.stringify({
+    at: '2026-12-01T09:30:00.000Z',
+    step: 's1',
+    kind: 'decision',
+    ...loggedDecision,
+    title,
+  })
+
+const firstDecisionLine = decisionLineOf('Use a Map')
+const replacedDecisionLine = decisionLineOf('Replace this line')
+const lastDecisionLine = decisionLineOf('Keep valid data')
+
 Given('standalone Agent Flow lists an active issue with a readable plan', async function (
   this: StandaloneIssueFollowWorld,
 ): Promise<void> {
@@ -113,9 +129,41 @@ Given('the issue has decisions on one step and none on another', function (
   ])
 })
 
+Given('the operator follows an issue with readable run data', async function (
+  this: StandaloneIssueFollowWorld,
+): Promise<void> {
+  this.root = realpathSync(mkdtempSync(join(tmpdir(), 'standalone-issue-follow-')))
+  const current = worktreeOf(this.root, 'current')
+  const active = worktreeOf(this.root, 'active', readablePlan)
+  this.decisionsPath = join(active, '.agent-flow', 'decisions.jsonl')
+  this.badLine = '{not json'
+  writeFileSync(
+    this.decisionsPath,
+    `${firstDecisionLine}\n${replacedDecisionLine}\n${lastDecisionLine}\n`,
+  )
+  this.source = createLocalWorktreeSource(descriptorOf('w-current', current), [
+    descriptorOf('w-active', active),
+  ])
+  const followIssue = createFollowIssue({ io: fs, now, home: join(this.root, 'home') })
+  this.refreshFollowIssue = () => followIssue({ workspaceId: 'w-active' }, this.source)
+
+  this.reply = await this.refreshFollowIssue()
+
+  assert.equal(this.reply.kind, 'issue-follow')
+  if (this.reply.kind !== 'issue-follow') return
+  assert.equal(this.reply.detail.steps[0]?.decisions.length, 3)
+})
+
 When('the operator selects that issue', async function (this: StandaloneIssueFollowWorld): Promise<void> {
   const followIssue = createFollowIssue({ io: fs, now, home: join(this.root, 'home') })
   this.reply = await followIssue({ workspaceId: 'w-active' }, this.source)
+})
+
+When('a decisions.jsonl line becomes malformed', async function (
+  this: StandaloneIssueFollowWorld,
+): Promise<void> {
+  writeFileSync(this.decisionsPath, `${firstDecisionLine}\n${this.badLine}\n${lastDecisionLine}\n`)
+  this.reply = await this.refreshFollowIssue()
 })
 
 Then('its title, ordered steps, current step and time spent are shown', function (
@@ -143,6 +191,7 @@ Then('its title, ordered steps, current step and time spent are shown', function
         { id: 's3', title: 'Open PR', status: 'todo', timeSpent: null, decisions: [] },
       ],
       currentStepId: 's2',
+      errors: [],
     },
   })
 })
@@ -172,8 +221,42 @@ Then(
           { id: 's3', title: 'Open PR', status: 'todo', timeSpent: null, decisions: [] },
         ],
         currentStepId: 's2',
+        errors: [],
       },
     })
+  },
+)
+
+Then(
+  'the next refresh shows the file-and-line error, keeps valid steps and decisions, and echoes neither the bad line nor a path',
+  function (this: StandaloneIssueFollowWorld): void {
+    assert.equal(this.reply.kind, 'issue-follow')
+    if (this.reply.kind !== 'issue-follow') return
+    assert.equal(this.reply.detail.title, 'Add login')
+    assert.equal(this.reply.detail.currentStepId, 's2')
+    assert.deepEqual(this.reply.detail.steps, [
+      {
+        id: 's1',
+        title: 'Write tests',
+        status: 'done',
+        timeSpent: { label: '30 min', milliseconds: 1_800_000 },
+        decisions: [loggedDecision, { ...loggedDecision, title: 'Keep valid data' }],
+      },
+      {
+        id: 's2',
+        title: 'Implement',
+        status: 'in_progress',
+        timeSpent: { label: '1 h', milliseconds: 3_600_000 },
+        decisions: [],
+      },
+      { id: 's3', title: 'Open PR', status: 'todo', timeSpent: null, decisions: [] },
+    ])
+    assert.deepEqual(Reflect.get(this.reply.detail, 'errors'), [
+      { file: 'decisions.jsonl', location: 2, field: null, message: 'is not valid JSON' },
+    ])
+    const serialized = JSON.stringify(this.reply)
+    assert.equal(serialized.includes(this.badLine), false, 'the reply echoes the malformed line')
+    assert.equal(serialized.includes(this.root), false, 'the reply discloses a host path')
   },
 )
 

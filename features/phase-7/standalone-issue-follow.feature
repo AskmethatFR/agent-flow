@@ -12,3 +12,9 @@ Feature: Follow a selected active issue standalone
     Given the issue has decisions on one step and none on another
     When the operator selects that issue
     Then each decision shows its title, why, rejected options, role and confidence under its step; the other step says no decision was logged
+
+  @scenario:S3
+  Scenario: Contract errors appear without hiding readable run data
+    Given the operator follows an issue with readable run data
+    When a decisions.jsonl line becomes malformed
+    Then the next refresh shows the file-and-line error, keeps valid steps and decisions, and echoes neither the bad line nor a path
