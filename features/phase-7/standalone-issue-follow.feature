@@ -24,3 +24,9 @@ Feature: Follow a selected active issue standalone
     Given the operator follows an issue with a current step and a logged decision
     When its run data changes
     Then without reselection its current step, time spent and decisions are updated
+
+  @scenario:S5
+  Scenario: Unadmitted issue selection is refused without disclosure
+    Given the operator follows one issue and an unadmitted descriptor carries sentinel path and repository URL
+    When the operator selects that descriptor's workspace id
+    Then "unknown-worktree" is returned, the current detail is unchanged and neither sentinel is disclosed

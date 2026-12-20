@@ -373,6 +373,78 @@ describe('standalone issue follow', () => {
     })
   })
 
+  it('standalone_follow_refuses_unadmitted_workspace_without_disclosure', async () => {
+    const current = worktreeOf('current-unadmitted')
+    const followed = worktreeOf('followed', {
+      issue: '#316',
+      title: 'Add login',
+      steps: [
+        {
+          id: 's1',
+          title: 'Design',
+          role: 'architect',
+          status: 'in_progress',
+          origin: 'planned',
+          startedAt: '2026-12-01T09:00:00.000Z',
+          endedAt: null,
+        },
+      ],
+    })
+    const unadmitted = worktreeOf('unadmitted', {
+      issue: '#317',
+      title: 'Other project issue',
+      steps: [
+        {
+          id: 's1',
+          title: 'Design',
+          role: 'architect',
+          status: 'in_progress',
+          origin: 'planned',
+          startedAt: '2026-12-01T09:00:00.000Z',
+          endedAt: null,
+        },
+      ],
+    })
+    const sentinelPath = join(root, 'sentinel-path-7f3a')
+    const sentinelUrl = 'https://git.example.test/sentinel-repository-5e8f.git'
+    const source = createLocalWorktreeSource(descriptorOf('w-current', current), [
+      descriptorOf('w-followed', followed),
+      {
+        ...descriptorOf('w-unadmitted', unadmitted),
+        projectId: 'project-other',
+        path: sentinelPath,
+        repositoryUrl: sentinelUrl,
+      },
+    ])
+    const followIssue = createFollowIssue({ io: fs, now: () => now, home: join(root, 'home') })
+
+    const currentReply = await followIssue({ workspaceId: 'w-followed' }, source)
+    const reply = await followIssue({ workspaceId: 'w-unadmitted' }, source)
+
+    expect(reply).toEqual({ kind: 'refused', reason: 'unknown-worktree' })
+    expect(currentReply).toEqual({
+      kind: 'issue-follow',
+      detail: {
+        title: 'Add login',
+        steps: [
+          {
+            id: 's1',
+            title: 'Design',
+            status: 'in_progress',
+            timeSpent: { label: '1 h', milliseconds: 3_600_000 },
+            decisions: [],
+          },
+        ],
+        currentStepId: 's1',
+        errors: [],
+      },
+    })
+    const serialized = JSON.stringify(reply)
+    expect(serialized).not.toContain(sentinelPath)
+    expect(serialized).not.toContain(sentinelUrl)
+    expect(serialized).not.toContain('Other project issue')
+  })
+
   it.each([null, undefined])('refuses_when_current_workspace_is_%s', async (current) => {
     const source = {
       current: async () => current,

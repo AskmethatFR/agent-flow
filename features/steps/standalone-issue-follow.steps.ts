@@ -13,10 +13,14 @@ type StandaloneIssueFollowWorld = {
   root: string
   source: ReturnType<typeof createLocalWorktreeSource>
   reply: FollowIssueReply
+  currentReply: FollowIssueReply
+  followById: (workspaceId: string) => Promise<FollowIssueReply>
   refreshFollowIssue: () => Promise<FollowIssueReply>
   planPath: string
   decisionsPath: string
   badLine: string
+  sentinelPath: string
+  sentinelUrl: string
 }
 
 const now = () => new Date('2026-12-01T10:00:00.000Z')
@@ -186,9 +190,45 @@ Given('the operator follows an issue with a current step and a logged decision',
   assert.deepEqual(this.reply.detail.steps[0]?.decisions, [loggedDecision])
 })
 
+Given(
+  'the operator follows one issue and an unadmitted descriptor carries sentinel path and repository URL',
+  async function (this: StandaloneIssueFollowWorld): Promise<void> {
+    this.root = realpathSync(mkdtempSync(join(tmpdir(), 'standalone-issue-follow-')))
+    const current = worktreeOf(this.root, 'current')
+    const active = worktreeOf(this.root, 'active', readablePlan)
+    const unadmitted = worktreeOf(this.root, 'unadmitted', {
+      ...readablePlan,
+      issue: '#316',
+      title: 'Unadmitted issue',
+    })
+    this.sentinelPath = join(this.root, 'sentinel-path-7f3a')
+    this.sentinelUrl = 'https://git.example.test/sentinel-repository-5e8f.git'
+    this.source = createLocalWorktreeSource(descriptorOf('w-current', current), [
+      descriptorOf('w-active', active),
+      {
+        ...descriptorOf('w-unadmitted', unadmitted),
+        projectId: 'project-other',
+        path: this.sentinelPath,
+        repositoryUrl: this.sentinelUrl,
+      },
+    ])
+    const followIssue = createFollowIssue({ io: fs, now, home: join(this.root, 'home') })
+    this.followById = (workspaceId) => followIssue({ workspaceId }, this.source)
+    this.reply = await this.followById('w-active')
+    assert.equal(this.reply.kind, 'issue-follow')
+    this.currentReply = this.reply
+  },
+)
+
 When('the operator selects that issue', async function (this: StandaloneIssueFollowWorld): Promise<void> {
   const followIssue = createFollowIssue({ io: fs, now, home: join(this.root, 'home') })
   this.reply = await followIssue({ workspaceId: 'w-active' }, this.source)
+})
+
+When("the operator selects that descriptor's workspace id", async function (
+  this: StandaloneIssueFollowWorld,
+): Promise<void> {
+  this.reply = await this.followById('w-unadmitted')
 })
 
 When('a decisions.jsonl line becomes malformed', async function (
@@ -368,6 +408,21 @@ Then('without reselection its current step, time spent and decisions are updated
     },
   })
 })
+
+Then(
+  '"unknown-worktree" is returned, the current detail is unchanged and neither sentinel is disclosed',
+  function (this: StandaloneIssueFollowWorld): void {
+    assert.deepEqual(this.reply, { kind: 'refused', reason: 'unknown-worktree' })
+    assert.equal(this.currentReply.kind, 'issue-follow')
+    if (this.currentReply.kind !== 'issue-follow') return
+    assert.equal(this.currentReply.detail.title, 'Add login')
+    assert.equal(this.currentReply.detail.currentStepId, 's2')
+    assert.equal(this.currentReply.detail.steps.length, 3)
+    const serialized = JSON.stringify(this.reply)
+    assert.equal(serialized.includes(this.sentinelPath), false, 'the reply discloses a host path')
+    assert.equal(serialized.includes(this.sentinelUrl), false, 'the reply discloses a repository URL')
+  },
+)
 
 After(function (this: StandaloneIssueFollowWorld): void {
   if (this.root !== undefined) rmSync(this.root, { recursive: true, force: true })

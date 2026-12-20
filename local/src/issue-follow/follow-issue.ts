@@ -1,3 +1,4 @@
+import { belongsToActiveProjectOf } from '@agent-flow/core/active-issues'
 import { buildSnapshot } from '@agent-flow/core/snapshot'
 import type { Snapshot, SnapshotStep } from '@agent-flow/core/snapshot'
 import { readSnapshotFiles, realPathOf } from '@agent-flow/daemon/snapshot'
@@ -41,6 +42,10 @@ export const createFollowIssue =
     if (selected === undefined) return refused
     const worktree = localWorktreeOf(selected)
     if (worktree === null) return refused
+    if (
+      !belongsToActiveProjectOf({ projectId: worktree.projectId, hostStatus: worktree.status }, current.projectId)
+    )
+      return refused
     const realWorktree = realPathOf(io, worktree.worktreeRoot)
     if (realWorktree === null) return refused
     const snapshot = buildSnapshot(readSnapshotFiles({ io, home, env }, realWorktree), now())
