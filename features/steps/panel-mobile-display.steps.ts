@@ -6,7 +6,7 @@ import { getRunningAgentsRpc, selectAgentRpc } from '../../panel/shared/agent-se
 import { getActiveIssuesRpc } from '../../panel/shared/active-issues-rpc'
 import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc'
 import { decisionOf, openPanel, selectStep, stepOf, writeDecisions, writePlan } from '../support/panel-host.ts'
-import type { PanelWorld } from '../support/panel-host.ts'
+import type { Handler, PanelWorld } from '../support/panel-host.ts'
 
 type PanelMobileWorld = PanelWorld & { width?: number; stepRows?: readonly string[]; polls?: number }
 
@@ -309,6 +309,129 @@ Then('{string} ends the section', function (this: PanelMobileWorld, text: string
     this.texts.slice(endAt + 1).some((line) => line.startsWith('Request: ')),
     false,
     JSON.stringify(this.texts),
+  )
+})
+
+// Each poll state as the daemon gives it: no reply yet, a refusal, or a failed call.
+const pollReplies: Record<string, Handler> = {
+  loading: () => new Promise(() => {}),
+  refused: async () => ({ kind: 'refused', reason: 'unknown-worktree' }),
+  unreachable: async () => Promise.reject(new Error('the server did not answer')),
+}
+
+Given('the poll is {word}', function (this: PanelMobileWorld, state: string): void {
+  const reply = pollReplies[state]
+  assert.ok(reply, `unknown poll state: ${state}`)
+  this.daemon = { [getSnapshotRpc.name]: reply }
+  this.compact = true
+})
+
+Then('the panel shows {string}', function (this: PanelMobileWorld, copy: string): void {
+  assert.ok(this.texts.includes(copy), JSON.stringify(this.texts))
+})
+
+const unreachableNotice = 'The Agent Flow server did not answer. Retrying.'
+
+Given(
+  'the last poll failed and the panel shows the unreachable notice',
+  async function (this: PanelMobileWorld): Promise<void> {
+    this.expectedStep = 'Pick the store'
+    writePlan(this, { issue: '#300', title: 'Read the plan on a phone', steps: [stepOf('s1', this.expectedStep)] })
+    this.snapshotUnreachable = true
+    this.compact = true
+    await openPanel(this)
+    assert.ok(this.texts.includes(unreachableNotice), JSON.stringify(this.texts))
+  },
+)
+
+When('the next poll succeeds', async function (this: PanelMobileWorld): Promise<void> {
+  this.snapshotUnreachable = false
+  await act(async () => {
+    mock.timers.tick(2_000)
+  })
+  this.texts = this.panel.texts()
+})
+
+Then('the panel shows the plan again', function (this: PanelMobileWorld): void {
+  assert.ok(this.texts.includes(rowOf(this.expectedStep)), JSON.stringify(this.texts))
+  assert.equal(this.texts.includes(unreachableNotice), false, JSON.stringify(this.texts))
+})
+
+const controls = [String.fromCodePoint(0x202e), String.fromCodePoint(0x07)]
+const hostileOf = (letter: string, over: number): string => `${letter.repeat(over + 100)}${controls.join('')}`
+const codePoints = (text: string | undefined): number => Array.from(text ?? '').length
+
+// The three texts as the panel shows them: the issue title, the step title (before its status) and the error line.
+const hostileTexts = (texts: readonly string[]): (string | undefined)[] => [
+  texts.find((text) => text.startsWith('x')),
+  texts.find((text) => text.startsWith('y'))?.replace(/ \(todo\)$/, ''),
+  texts.find((text) => text.startsWith('plan.json')),
+]
+
+Given(
+  'an issue title, a step title and an error text with control characters and over {int} code points',
+  function (this: PanelMobileWorld, over: number): void {
+    const snapshot = {
+      issue: '#300',
+      title: hostileOf('x', over),
+      steps: [
+        {
+          id: 's1',
+          title: hostileOf('y', over),
+          role: 'dev-a',
+          status: 'todo',
+          origin: 'planned',
+          timeSpent: { milliseconds: 0, label: '0 min' },
+          decisions: [],
+          omittedDecisions: 0,
+          facts: [],
+          omittedFacts: 0,
+          ranTool: false,
+        },
+      ],
+      currentStepId: null,
+      currentAgent: null,
+      ci: null,
+      unattachedFacts: [],
+      omittedUnattachedFacts: 0,
+      queue: [],
+      omittedRequests: 0,
+      requestsUnreadable: false,
+      errors: [{ file: 'plan.json', location: null, field: null, message: hostileOf('z', over) }],
+    }
+    this.daemon = { [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot }) }
+    this.width = 360
+    this.compact = true
+  },
+)
+
+Then(
+  'the control characters are gone and each text is cut to {int} code points',
+  function (this: PanelMobileWorld, bound: number): void {
+    assert.deepEqual(hostileTexts(this.texts).map(codePoints), [bound, bound, bound], JSON.stringify(this.texts))
+    assert.equal(
+      this.texts.some((text) => controls.some((control) => text.includes(control))),
+      false,
+      JSON.stringify(this.texts),
+    )
+  },
+)
+
+Then('the texts wrap inside the screen width', function (this: PanelMobileWorld): void {
+  const width = this.width ?? 0
+  const shown = this.texts.filter((text) => /^(x|y|plan\.json)/.test(text))
+  assert.equal(shown.length, 3, JSON.stringify(this.texts))
+  // A Text wraps unless it is held to a line count or a width wider than the screen.
+  const held = shown
+    .map((text) => this.panel.textPropsOf(text))
+    .filter(({ numberOfLines, style }) => {
+      const { width: fixed } = (style ?? {}) as { width?: unknown }
+      return numberOfLines !== undefined || (typeof fixed === 'number' && fixed > width)
+    })
+  assert.deepEqual(held, [])
+  assert.deepEqual(
+    this.panel.hostStyles().filter(({ horizontal }) => horizontal === true),
+    [],
   )
 })
 

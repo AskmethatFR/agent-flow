@@ -42,6 +42,23 @@ Feature: Read the plan on a phone
       | denied enumeration, one readable | one row     | "Current workspace only"     |
       | 20 issues and 1 omitted          | twenty rows | "Active issues not shown: 1" |
 
+  @scenario:S5
+  Scenario Outline: Each state shows its fixed copy
+    Given the poll is <state>
+    When the operator opens the Agent Flow panel
+    Then the panel shows "<copy>"
+    Examples:
+      | state       | copy                                          |
+      | loading     | Loading the plan…                             |
+      | refused     | Agent Flow cannot read this workspace.        |
+      | unreachable | The Agent Flow server did not answer. Retrying. |
+
+  @scenario:S6
+  Scenario: Polling continues after a failed poll
+    Given the last poll failed and the panel shows the unreachable notice
+    When the next poll succeeds
+    Then the panel shows the plan again
+
   @scenario:S7
   Scenario Outline: Tappable rows are at least 44 px tall
     Given a plan with a step and a running agent to choose
@@ -52,6 +69,13 @@ Feature: Read the plan on a phone
       | step row        |
       | agent choice    |
       | clear selection |
+
+  @scenario:S8
+  Scenario: Hostile text is stripped, bounded and wrapped
+    Given an issue title, a step title and an error text with control characters and over 200 code points
+    When the operator opens the Agent Flow panel
+    Then the control characters are gone and each text is cut to 200 code points
+    And the texts wrap inside the screen width
 
   @scenario:S9
   Scenario: Requests show in the snapshot order with the omitted count

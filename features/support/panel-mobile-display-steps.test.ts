@@ -54,9 +54,9 @@ const runScenarios = (name: string, scenario: string, selectors: readonly string
 
 describe('panel-mobile-display step definitions', () => {
   it('registers the scenario Given, When and Then steps', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(8)
-    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(1)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(10)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(11)
+    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(2)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(14)
   })
 })
 
@@ -114,5 +114,19 @@ describe('panel-mobile-display T1 plan', () => {
 describe('panel-mobile-display T2 plan', () => {
   it('requests_in_snapshot_order_and_not_shown_count_ends_section', () => {
     runScenarios('s9', 'S9', ['--tags', '@feature:panel-mobile-display and @scenario:S9'])
+  }, 30_000)
+})
+
+describe('panel-mobile-display T3 plan', () => {
+  it('loading_refused_unreachable_show_fixed_copy', () => {
+    runScenarios('s5', 'S5', ['--tags', '@feature:panel-mobile-display and @scenario:S5'])
+  }, 30_000)
+
+  it('next_successful_poll_shows_plan_again_after_failure', () => {
+    runScenarios('s6', 'S6', ['--tags', '@feature:panel-mobile-display and @scenario:S6'])
+  }, 30_000)
+
+  it('hostile_issue_step_and_error_text_stripped_bounded_and_wrapping', () => {
+    runScenarios('s8', 'S8', ['--tags', '@feature:panel-mobile-display and @scenario:S8'])
   }, 30_000)
 })
