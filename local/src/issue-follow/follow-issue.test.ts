@@ -259,6 +259,120 @@ describe('standalone issue follow', () => {
     expect(serialized).not.toContain(root)
   })
 
+  it('standalone_follow_refreshes_current_step_time_spent_and_decisions_without_reselection', async () => {
+    const current = worktreeOf('current-refresh')
+    const active = worktreeOf('active-refresh', {
+      issue: '#315',
+      title: 'Add login',
+      steps: [
+        {
+          id: 's1',
+          title: 'Design',
+          role: 'architect',
+          status: 'in_progress',
+          origin: 'planned',
+          startedAt: '2026-12-01T09:00:00.000Z',
+          endedAt: null,
+        },
+        {
+          id: 's2',
+          title: 'Implement',
+          role: 'dev-a',
+          status: 'todo',
+          origin: 'planned',
+          startedAt: null,
+          endedAt: null,
+        },
+      ],
+    })
+    const decision = (title: string) => ({
+      title,
+      why: 'Lookups stay direct',
+      rejected: ['Use a list'],
+      role: 'architect',
+      confidence: 'high',
+    })
+    const lineOf = (step: string, title: string) =>
+      JSON.stringify({
+        at: '2026-12-01T09:30:00.000Z',
+        step,
+        kind: 'decision',
+        ...decision(title),
+      })
+    const decisionsPath = join(active, '.agent-flow', 'decisions.jsonl')
+    writeFileSync(decisionsPath, `${lineOf('s1', 'Use a Map')}\n`)
+    const source = createLocalWorktreeSource(descriptorOf('w-current', current), [
+      descriptorOf('w-active', active),
+    ])
+    const followIssue = createFollowIssue({ io: fs, now: () => now, home: join(root, 'home') })
+
+    const initialReply = await followIssue({ workspaceId: 'w-active' }, source)
+
+    expect(initialReply.kind).toBe('issue-follow')
+    if (initialReply.kind !== 'issue-follow') return
+    expect(initialReply.detail.currentStepId).toBe('s1')
+    expect(initialReply.detail.steps[0]?.timeSpent).toEqual({ label: '1 h', milliseconds: 3_600_000 })
+    expect(initialReply.detail.steps[0]?.decisions).toEqual([decision('Use a Map')])
+    writeFileSync(
+      join(active, '.agent-flow', 'plan.json'),
+      JSON.stringify({
+        issue: '#315',
+        title: 'Add login',
+        steps: [
+          {
+            id: 's1',
+            title: 'Design',
+            role: 'architect',
+            status: 'done',
+            origin: 'planned',
+            startedAt: '2026-12-01T09:00:00.000Z',
+            endedAt: '2026-12-01T09:30:00.000Z',
+          },
+          {
+            id: 's2',
+            title: 'Implement',
+            role: 'dev-a',
+            status: 'in_progress',
+            origin: 'planned',
+            startedAt: '2026-12-01T09:30:00.000Z',
+            endedAt: null,
+          },
+        ],
+      }),
+    )
+    writeFileSync(
+      decisionsPath,
+      `${lineOf('s1', 'Use a Map')}\n${lineOf('s2', 'Use a Queue')}\n`,
+    )
+
+    const reply = await followIssue({ workspaceId: 'w-active' }, source)
+
+    expect(reply).toEqual({
+      kind: 'issue-follow',
+      detail: {
+        title: 'Add login',
+        steps: [
+          {
+            id: 's1',
+            title: 'Design',
+            status: 'done',
+            timeSpent: { label: '30 min', milliseconds: 1_800_000 },
+            decisions: [decision('Use a Map')],
+          },
+          {
+            id: 's2',
+            title: 'Implement',
+            status: 'in_progress',
+            timeSpent: { label: '30 min', milliseconds: 1_800_000 },
+            decisions: [decision('Use a Queue')],
+          },
+        ],
+        currentStepId: 's2',
+        errors: [],
+      },
+    })
+  })
+
   it.each([null, undefined])('refuses_when_current_workspace_is_%s', async (current) => {
     const source = {
       current: async () => current,

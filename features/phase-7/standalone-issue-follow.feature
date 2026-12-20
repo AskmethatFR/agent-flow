@@ -18,3 +18,9 @@ Feature: Follow a selected active issue standalone
     Given the operator follows an issue with readable run data
     When a decisions.jsonl line becomes malformed
     Then the next refresh shows the file-and-line error, keeps valid steps and decisions, and echoes neither the bad line nor a path
+
+  @scenario:S4
+  Scenario: Followed issue refreshes as run data changes
+    Given the operator follows an issue with a current step and a logged decision
+    When its run data changes
+    Then without reselection its current step, time spent and decisions are updated

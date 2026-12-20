@@ -14,6 +14,7 @@ type StandaloneIssueFollowWorld = {
   source: ReturnType<typeof createLocalWorktreeSource>
   reply: FollowIssueReply
   refreshFollowIssue: () => Promise<FollowIssueReply>
+  planPath: string
   decisionsPath: string
   badLine: string
 }
@@ -90,6 +91,13 @@ const decisionLineOf = (title: string): string =>
 const firstDecisionLine = decisionLineOf('Use a Map')
 const replacedDecisionLine = decisionLineOf('Replace this line')
 const lastDecisionLine = decisionLineOf('Keep valid data')
+const refreshedDecisionLine = JSON.stringify({
+  at: '2026-12-01T09:30:00.000Z',
+  step: 's2',
+  kind: 'decision',
+  ...loggedDecision,
+  title: 'Use a Queue',
+})
 
 Given('standalone Agent Flow lists an active issue with a readable plan', async function (
   this: StandaloneIssueFollowWorld,
@@ -154,6 +162,30 @@ Given('the operator follows an issue with readable run data', async function (
   assert.equal(this.reply.detail.steps[0]?.decisions.length, 3)
 })
 
+Given('the operator follows an issue with a current step and a logged decision', async function (
+  this: StandaloneIssueFollowWorld,
+): Promise<void> {
+  this.root = realpathSync(mkdtempSync(join(tmpdir(), 'standalone-issue-follow-')))
+  const current = worktreeOf(this.root, 'current')
+  const active = worktreeOf(this.root, 'active', readablePlan)
+  this.planPath = join(active, '.agent-flow', 'plan.json')
+  this.decisionsPath = join(active, '.agent-flow', 'decisions.jsonl')
+  writeFileSync(this.decisionsPath, `${firstDecisionLine}\n`)
+  this.source = createLocalWorktreeSource(descriptorOf('w-current', current), [
+    descriptorOf('w-active', active),
+  ])
+  const followIssue = createFollowIssue({ io: fs, now, home: join(this.root, 'home') })
+  this.refreshFollowIssue = () => followIssue({ workspaceId: 'w-active' }, this.source)
+
+  this.reply = await this.refreshFollowIssue()
+
+  assert.equal(this.reply.kind, 'issue-follow')
+  if (this.reply.kind !== 'issue-follow') return
+  assert.equal(this.reply.detail.currentStepId, 's2')
+  assert.deepEqual(this.reply.detail.steps[1]?.timeSpent, { label: '1 h', milliseconds: 3_600_000 })
+  assert.deepEqual(this.reply.detail.steps[0]?.decisions, [loggedDecision])
+})
+
 When('the operator selects that issue', async function (this: StandaloneIssueFollowWorld): Promise<void> {
   const followIssue = createFollowIssue({ io: fs, now, home: join(this.root, 'home') })
   this.reply = await followIssue({ workspaceId: 'w-active' }, this.source)
@@ -163,6 +195,47 @@ When('a decisions.jsonl line becomes malformed', async function (
   this: StandaloneIssueFollowWorld,
 ): Promise<void> {
   writeFileSync(this.decisionsPath, `${firstDecisionLine}\n${this.badLine}\n${lastDecisionLine}\n`)
+  this.reply = await this.refreshFollowIssue()
+})
+
+When('its run data changes', async function (this: StandaloneIssueFollowWorld): Promise<void> {
+  writeFileSync(
+    this.planPath,
+    JSON.stringify({
+      issue: '#312',
+      title: 'Add login',
+      steps: [
+        {
+          id: 's1',
+          title: 'Write tests',
+          role: 'dev-a',
+          status: 'done',
+          origin: 'planned',
+          startedAt: '2026-12-01T08:30:00.000Z',
+          endedAt: '2026-12-01T09:00:00.000Z',
+        },
+        {
+          id: 's2',
+          title: 'Implement',
+          role: 'dev-a',
+          status: 'done',
+          origin: 'planned',
+          startedAt: '2026-12-01T09:00:00.000Z',
+          endedAt: '2026-12-01T09:30:00.000Z',
+        },
+        {
+          id: 's3',
+          title: 'Open PR',
+          role: 'dev-a',
+          status: 'in_progress',
+          origin: 'planned',
+          startedAt: '2026-12-01T09:30:00.000Z',
+          endedAt: null,
+        },
+      ],
+    }),
+  )
+  writeFileSync(this.decisionsPath, `${firstDecisionLine}\n${refreshedDecisionLine}\n`)
   this.reply = await this.refreshFollowIssue()
 })
 
@@ -259,6 +332,42 @@ Then(
     assert.equal(serialized.includes(this.root), false, 'the reply discloses a host path')
   },
 )
+
+Then('without reselection its current step, time spent and decisions are updated', function (
+  this: StandaloneIssueFollowWorld,
+): void {
+  assert.deepEqual(this.reply, {
+    kind: 'issue-follow',
+    detail: {
+      title: 'Add login',
+      steps: [
+        {
+          id: 's1',
+          title: 'Write tests',
+          status: 'done',
+          timeSpent: { label: '30 min', milliseconds: 1_800_000 },
+          decisions: [loggedDecision],
+        },
+        {
+          id: 's2',
+          title: 'Implement',
+          status: 'done',
+          timeSpent: { label: '30 min', milliseconds: 1_800_000 },
+          decisions: [{ ...loggedDecision, title: 'Use a Queue' }],
+        },
+        {
+          id: 's3',
+          title: 'Open PR',
+          status: 'in_progress',
+          timeSpent: { label: '30 min', milliseconds: 1_800_000 },
+          decisions: [],
+        },
+      ],
+      currentStepId: 's3',
+      errors: [],
+    },
+  })
+})
 
 After(function (this: StandaloneIssueFollowWorld): void {
   if (this.root !== undefined) rmSync(this.root, { recursive: true, force: true })
