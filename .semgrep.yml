@@ -1,2 +1,26 @@
 # Created empty by team-config write (#1081): this repository's own Semgrep rules go here.
-rules: []
+rules:
+# R1 constrains "panel/server/**"
+- id: "R1"
+  message: "no lifecycle before handler"
+  severity: "ERROR"
+  languages: ["typescript"]
+  pattern: "`$SERVER.before(...)`"
+  paths:
+    include: ["panel/server/**"]
+# R2 constrains "daemon/src/**"
+- id: "R2"
+  message: "no timeline append"
+  severity: "ERROR"
+  languages: ["typescript"]
+  pattern: "`$AGENT.timeline.append(...)`"
+  paths:
+    include: ["daemon/src/**"]
+# R3 constrains "daemon/src/**"
+- id: "R3"
+  message: "no permission answers"
+  severity: "ERROR"
+  languages: ["typescript"]
+  pattern: "`$AGENT.respondToPermission(...)`"
+  paths:
+    include: ["daemon/src/**"]
