@@ -7,7 +7,7 @@ import { After, Given, Then, When } from '@cucumber/cucumber'
 import { validateResponses } from '@agent-flow/core/contracts'
 import { buildSnapshot } from '@agent-flow/core/snapshot'
 import { readSnapshotFiles } from '@agent-flow/daemon/snapshot'
-import { createAnswerRequest } from '../../local/src/answer-request/index'
+import { createAnswerRequest, createLocalOperatorGate } from '../../local/src/answer-request/index'
 import type { AnswerReply } from '../../local/src/answer-request/index'
 import { createLocalWorktreeSource } from '@agent-flow/local/active-issues'
 import type { LocalWorktreeDescriptor } from '@agent-flow/local/active-issues'
@@ -105,11 +105,55 @@ When('the operator sends that answer', async function (this: StandaloneAnswerWor
   this.reply = await this.answerRequest(
     { workspaceId: 'w-active', requestId: 'r-1', answer: this.answer },
     this.source,
+    createLocalOperatorGate(true),
   )
 })
 
 Then('"invalid-answer" is returned and no file changes', function (this: StandaloneAnswerWorld): void {
   assert.deepEqual(this.reply, { kind: 'refused', reason: 'invalid-answer' })
+  assert.equal(readFileSync(this.requestsPath, 'utf8'), this.pending)
+  assert.equal(readFileSync(this.responsesPath, 'utf8'), this.earlier)
+})
+
+Given('a pending request', function (this: StandaloneAnswerWorld): void {
+  this.root = realpathSync(mkdtempSync(join(tmpdir(), 'standalone-answer-request-')))
+  const current = worktreeOf(this.root, 'current')
+  const active = worktreeOf(this.root, 'active')
+  const requestLine = JSON.stringify({
+    id: 'r-1',
+    at: '2026-12-01T09:45:00.000Z',
+    step: 's1',
+    role: 'dev-a',
+    type: 'question',
+    text: 'Which database?',
+    blocking: true,
+  })
+  this.pending = `${requestLine}\n`
+  this.requestsPath = join(active, '.agent-flow', 'requests.jsonl')
+  writeFileSync(this.requestsPath, this.pending)
+  this.responsesPath = join(active, '.agent-flow', 'responses.jsonl')
+  this.earlier = earlier
+  writeFileSync(this.responsesPath, this.earlier)
+  this.source = createLocalWorktreeSource(descriptorOf('w-current', current), [
+    descriptorOf('w-active', active),
+  ])
+  this.answerRequest = createAnswerRequest({ io: fs, now })
+})
+
+When('an unauthenticated caller answers it', async function (
+  this: StandaloneAnswerWorld,
+): Promise<void> {
+  this.reply = await this.answerRequest(
+    { workspaceId: 'w-active', requestId: 'r-1', answer: 'Use Postgres' },
+    this.source,
+    createLocalOperatorGate(false),
+  )
+})
+
+Then('the answer is refused as unauthenticated and no file changes', function (
+  this: StandaloneAnswerWorld,
+): void {
+  assert.deepEqual(this.reply, { kind: 'refused', reason: 'unauthenticated' })
   assert.equal(readFileSync(this.requestsPath, 'utf8'), this.pending)
   assert.equal(readFileSync(this.responsesPath, 'utf8'), this.earlier)
 })
@@ -138,6 +182,7 @@ Given('the standalone host saved an answer for a blocked agent', async function 
   this.reply = await this.answerRequest(
     { workspaceId: 'w-active', requestId: 'r-1', answer: 'Use Postgres' },
     this.source,
+    createLocalOperatorGate(true),
   )
   assert.deepEqual(this.reply, { kind: 'answered', delivered: false })
 })
@@ -146,6 +191,7 @@ When('the operator answers the request', async function (this: StandaloneAnswerW
   this.reply = await this.answerRequest(
     { workspaceId: 'w-active', requestId: 'r-1', answer: 'Use Postgres' },
     this.source,
+    createLocalOperatorGate(true),
   )
   this.confirmation =
     this.reply.kind === 'answered' && !this.reply.delivered

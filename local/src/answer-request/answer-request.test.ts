@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createLocalWorktreeSource } from '../active-issues/source'
 import type { LocalWorktreeDescriptor } from '../active-issues/worktrees'
 import { createAnswerRequest } from './answer-request'
+import { createLocalOperatorGate } from './operator-gate'
+import type { LocalOperatorGate } from './operator-gate'
 
 const answeredAt = new Date('2026-12-01T10:00:00.000Z')
 const projectId = 'project-current'
@@ -65,7 +67,7 @@ describe('standalone answer request', () => {
     writeFileSync(responses, earlier)
     const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
 
-    const reply = await answerRequest(valid, source)
+    const reply = await answerRequest(valid, source, createLocalOperatorGate(true))
 
     expect(reply).toEqual({ kind: 'answered', delivered: false })
     const contents = readFileSync(responses, 'utf8')
@@ -78,7 +80,7 @@ describe('standalone answer request', () => {
   it('saved_answer_is_read_on_next_poll_and_leaves_the_pending_queue', async () => {
     const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
 
-    expect(await answerRequest(valid, source)).toEqual({ kind: 'answered', delivered: false })
+    expect(await answerRequest(valid, source, createLocalOperatorGate(true))).toEqual({ kind: 'answered', delivered: false })
 
     const snapshot = buildSnapshot(
       readSnapshotFiles({ io: fs, home: join(root, 'home') }, active),
@@ -99,7 +101,7 @@ describe('standalone answer request', () => {
     writeFileSync(responses, earlier)
     const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
 
-    const reply = await answerRequest(request, source)
+    const reply = await answerRequest(request, source, createLocalOperatorGate(true))
 
     expect(reply).toEqual({ kind: 'refused', reason: 'invalid-answer' })
     expect(readFileSync(responses, 'utf8')).toBe(earlier)
@@ -109,7 +111,11 @@ describe('standalone answer request', () => {
     writeFileSync(responses, earlier)
     const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
 
-    const reply = await answerRequest({ ...valid, answer: 'Use Postgres\nUse SQLite' }, source)
+    const reply = await answerRequest(
+      { ...valid, answer: 'Use Postgres\nUse SQLite' },
+      source,
+      createLocalOperatorGate(true),
+    )
 
     expect(reply).toEqual({ kind: 'refused', reason: 'invalid-answer' })
     expect(readFileSync(responses, 'utf8')).toBe(earlier)
@@ -127,7 +133,7 @@ describe('standalone answer request', () => {
       writeFileSync(responses, earlier)
       const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
 
-      const reply = await answerRequest({ ...valid, answer }, source)
+      const reply = await answerRequest({ ...valid, answer }, source, createLocalOperatorGate(true))
 
       expect(reply).toEqual({ kind: 'refused', reason: 'invalid-answer' })
       expect(readFileSync(responses, 'utf8')).toBe(earlier)
@@ -139,7 +145,7 @@ describe('standalone answer request', () => {
     writeFileSync(responses, earlier)
     const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
 
-    const reply = await answerRequest({ ...valid, answer }, source)
+    const reply = await answerRequest({ ...valid, answer }, source, createLocalOperatorGate(true))
 
     expect(reply).toEqual({ kind: 'answered', delivered: false })
     expect(readFileSync(responses, 'utf8')).toBe(
@@ -152,7 +158,7 @@ describe('standalone answer request', () => {
     const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
 
     await expect(
-      answerRequest({ ...valid, workspaceId: 'w-missing' }, source),
+      answerRequest({ ...valid, workspaceId: 'w-missing' }, source, createLocalOperatorGate(true)),
     ).resolves.toEqual({ kind: 'refused', reason: 'unknown-worktree' })
     expect(readFileSync(responses, 'utf8')).toBe(earlier)
   })
@@ -168,7 +174,7 @@ describe('standalone answer request', () => {
     const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
 
     await expect(
-      answerRequest({ ...valid, workspaceId: 'w-other' }, source),
+      answerRequest({ ...valid, workspaceId: 'w-other' }, source, createLocalOperatorGate(true)),
     ).resolves.toEqual({ kind: 'refused', reason: 'unknown-worktree' })
     expect(readFileSync(otherResponses, 'utf8')).toBe(earlier)
   })
@@ -180,7 +186,7 @@ describe('standalone answer request', () => {
       source = { current: async () => current, list: async () => ({ entries: [] }) }
       const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
 
-      await expect(answerRequest(valid, source)).resolves.toEqual({
+      await expect(answerRequest(valid, source, createLocalOperatorGate(true))).resolves.toEqual({
         kind: 'refused',
         reason: 'unknown-worktree',
       })
@@ -194,7 +200,7 @@ describe('standalone answer request', () => {
     source = createLocalWorktreeSource(descriptorOf('w-current', join(root, 'current')), [selected])
     const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
 
-    await expect(answerRequest(valid, source)).resolves.toEqual({
+    await expect(answerRequest(valid, source, createLocalOperatorGate(true))).resolves.toEqual({
       kind: 'refused',
       reason: 'unknown-worktree',
     })
@@ -207,7 +213,7 @@ describe('standalone answer request', () => {
     source = createLocalWorktreeSource(descriptorOf('w-current', join(root, 'current')), [selected])
     const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
 
-    await expect(answerRequest(valid, source)).resolves.toEqual({
+    await expect(answerRequest(valid, source, createLocalOperatorGate(true))).resolves.toEqual({
       kind: 'refused',
       reason: 'unknown-worktree',
     })
@@ -223,7 +229,7 @@ describe('standalone answer request', () => {
     writeFileSync(responses, answered)
     const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
 
-    const reply = await answerRequest(valid, source)
+    const reply = await answerRequest(valid, source, createLocalOperatorGate(true))
 
     expect(reply).toEqual({ kind: 'refused', reason: 'already-answered' })
     expect(readFileSync(responses, 'utf8')).toBe(answered)
@@ -244,7 +250,7 @@ describe('standalone answer request', () => {
     }
     const answerRequest = createAnswerRequest({ io: unreadable, now: () => answeredAt })
 
-    const reply = await answerRequest(valid, source)
+    const reply = await answerRequest(valid, source, createLocalOperatorGate(true))
 
     expect(reply).toEqual({ kind: 'refused', reason: 'cannot-write' })
     expect(readFileSync(responses, 'utf8')).toBe(earlier)
@@ -267,9 +273,75 @@ describe('standalone answer request', () => {
     }
     const answerRequest = createAnswerRequest({ io: unwritable, now: () => answeredAt })
 
-    const reply = await answerRequest(valid, source)
+    const reply = await answerRequest(valid, source, createLocalOperatorGate(true))
 
     expect(reply).toEqual({ kind: 'refused', reason: 'cannot-write' })
+    expect(readFileSync(responses, 'utf8')).toBe(earlier)
+  })
+
+  it('unauthenticated_answer_is_refused_without_a_write', async () => {
+    writeFileSync(responses, earlier)
+    let clockReads = 0
+    let sourceReads = 0
+    const watchedSource = {
+      current: async () => {
+        sourceReads += 1
+        return source.current()
+      },
+      list: async (projectId: string) => {
+        sourceReads += 1
+        return source.list(projectId)
+      },
+    }
+    const answerRequest = createAnswerRequest({
+      io: fs,
+      now: () => {
+        clockReads += 1
+        return answeredAt
+      },
+    })
+
+    const reply = await answerRequest(valid, watchedSource, createLocalOperatorGate(false))
+
+    expect(reply).toEqual({ kind: 'refused', reason: 'unauthenticated' })
+    expect(readFileSync(responses, 'utf8')).toBe(earlier)
+    expect(clockReads).toBe(0)
+    expect(sourceReads).toBe(0)
+  })
+
+  it.each([
+    ['an undefined verdict', () => undefined],
+    ['a null verdict', () => null],
+    ['a truthy string verdict', () => 'yes'],
+    ['a truthy number verdict', () => 1],
+    [
+      'a thrown error',
+      () => {
+        throw new Error('gate failed')
+      },
+    ],
+    ['a rejected promise', () => Promise.reject(new Error('gate failed'))],
+  ])('gate_that_throws_or_returns_non_true_refuses_the_answer for %s', async (_name, gate) => {
+    writeFileSync(responses, earlier)
+    const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
+
+    const reply = await answerRequest(valid, source, gate as unknown as LocalOperatorGate)
+
+    expect(reply).toEqual({ kind: 'refused', reason: 'unauthenticated' })
+    expect(readFileSync(responses, 'utf8')).toBe(earlier)
+  })
+
+  it('unauthenticated_multiline_answer_is_refused_as_unauthenticated', async () => {
+    writeFileSync(responses, earlier)
+    const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
+
+    const reply = await answerRequest(
+      { ...valid, answer: 'Use Postgres\nUse SQLite' },
+      source,
+      createLocalOperatorGate(false),
+    )
+
+    expect(reply).toEqual({ kind: 'refused', reason: 'unauthenticated' })
     expect(readFileSync(responses, 'utf8')).toBe(earlier)
   })
 })

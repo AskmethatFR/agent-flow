@@ -19,3 +19,9 @@ Feature: Answer a pending request standalone
     Given an authenticated operator, a pending request and a multiline answer
     When the operator sends that answer
     Then "invalid-answer" is returned and no file changes
+
+  @scenario:S4
+  Scenario: Unauthenticated answer is refused without a write
+    Given a pending request
+    When an unauthenticated caller answers it
+    Then the answer is refused as unauthenticated and no file changes
