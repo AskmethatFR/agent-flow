@@ -31,3 +31,10 @@ Feature: Read the plan on a phone
       | step row        |
       | agent choice    |
       | clear selection |
+
+  @scenario:S10
+  Scenario: Steps and section titles are announced by role and state
+    Given a plan with two steps, one open
+    When the operator opens the Agent Flow panel
+    Then each step row is a button, expanded for the open one and collapsed for the other
+    And "To decide" and "Snapshot errors" are headers

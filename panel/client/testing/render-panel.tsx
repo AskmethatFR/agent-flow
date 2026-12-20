@@ -108,6 +108,10 @@ export type RenderedPanel = {
   press(content: string): Promise<void>
   // The style of the Pressable that holds the content: its hit area.
   pressableStyleOf(content: string): Record<string, unknown>
+  // The props of the Pressable that holds the content: what it announces.
+  pressablePropsOf(content: string): Record<string, unknown>
+  // The props of the Text that shows the content.
+  textPropsOf(content: string): Record<string, unknown>
   // Every host element, in render order, with what decides its layout direction and scroll axis.
   hostStyles(): { type: string; horizontal: unknown; style: Record<string, unknown> }[]
   changeText(testID: string, text: string): Promise<void>
@@ -167,6 +171,9 @@ export const renderPanel = async (
       })
     },
     pressableStyleOf: (content) => (pressableHolding(content).props.style ?? {}) as Record<string, unknown>,
+    pressablePropsOf: (content) => pressableHolding(content).props as Record<string, unknown>,
+    textPropsOf: (content) =>
+      findText(renderer.toJSON() as ReactTestRendererJSON | ReactTestRendererJSON[] | null, content)?.props ?? {},
     hostStyles: () =>
       renderer.root
         .findAll((node) => typeof node.type === 'string')

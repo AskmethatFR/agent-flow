@@ -51,6 +51,18 @@ Given('a plan with a step and a running agent to choose', function (this: PanelM
   this.compact = true
 })
 
+Given('a plan with two steps, one open', function (this: PanelMobileWorld): void {
+  this.expectedStep = 'Pick the store'
+  writePlan(this, {
+    issue: '#300',
+    title: 'Read the plan on a phone',
+    steps: [stepOf('s1', this.expectedStep), stepOf('s2', nextStep)],
+  })
+  // A decision naming no step of the plan puts an error in the snapshot, so its section title shows.
+  writeDecisions(this, [decisionOf('s9', decisionTitle)])
+  this.compact = true
+})
+
 When('the operator taps the step', async function (this: PanelMobileWorld): Promise<void> {
   await openPanel(this)
   await selectStep(this, rowOf(this.expectedStep))
@@ -102,6 +114,29 @@ Then('the next step is below the detail', function (this: PanelMobileWorld): voi
   const nextAt = this.texts.indexOf(rowOf(nextStep))
   assert.ok(detailEndAt > this.texts.indexOf(decisionTitle), JSON.stringify(this.texts))
   assert.ok(nextAt > detailEndAt, JSON.stringify(this.texts))
+})
+
+Then(
+  'each step row is a button, expanded for the open one and collapsed for the other',
+  async function (this: PanelMobileWorld): Promise<void> {
+    // The open step is the one the operator tapped.
+    await selectStep(this, rowOf(this.expectedStep))
+    const announced = [this.expectedStep, nextStep].map((title) => {
+      const { accessibilityRole, accessibilityState } = this.panel.pressablePropsOf(rowOf(title))
+      return { accessibilityRole, accessibilityState }
+    })
+    assert.deepEqual(announced, [
+      { accessibilityRole: 'button', accessibilityState: { expanded: true } },
+      { accessibilityRole: 'button', accessibilityState: { expanded: false } },
+    ])
+  },
+)
+
+Then('{string} and {string} are headers', function (this: PanelMobileWorld, first: string, second: string): void {
+  assert.deepEqual(
+    [first, second].map((title) => this.panel.textPropsOf(title).accessibilityRole),
+    ['header', 'header'],
+  )
 })
 
 const rowContent: Record<string, string> = {

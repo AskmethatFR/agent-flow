@@ -46,9 +46,9 @@ const runScenarios = (name: string, scenario: string, selectors: readonly string
 
 describe('panel-mobile-display step definitions', () => {
   it('registers the scenario Given, When and Then steps', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(3)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(4)
     expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(1)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(5)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(7)
   })
 })
 
@@ -76,5 +76,13 @@ describe('panel-mobile-display T1 plan', () => {
       exampleOf('agent choice'),
       exampleOf('clear selection'),
     ])
+  }, 30_000)
+
+  it('step_rows_are_buttons_expanded_for_open_collapsed_for_other', () => {
+    runScenarios('s10-rows', 'S10', ['--tags', '@feature:panel-mobile-display and @scenario:S10'])
+  }, 30_000)
+
+  it('to_decide_and_snapshot_errors_are_headers', () => {
+    runScenarios('s10-headers', 'S10', ['--tags', '@feature:panel-mobile-display and @scenario:S10'])
   }, 30_000)
 })

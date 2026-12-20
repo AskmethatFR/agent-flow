@@ -27,7 +27,12 @@ export const PlanRail = ({ snapshot, textColor, errorColor, accentColor }: PlanR
       ) : null}
       {snapshot.steps.map((step) => (
         <View key={step.id}>
-          <Pressable onPress={() => setSelectedStepId(step.id)} style={{ minHeight: 44 }}>
+          <Pressable
+            onPress={() => setSelectedStepId(step.id)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: step.id === selectedStepId }}
+            style={{ minHeight: 44 }}
+          >
             <ObservedRole step={step} textColor={textColor} />
             <Text style={{ color: textColor }}>{`${toDisplayText(step.title)} (${toDisplayText(step.status)})`}</Text>
             {step.timeSpent === null ? null : (
@@ -60,7 +65,11 @@ export const PlanRail = ({ snapshot, textColor, errorColor, accentColor }: PlanR
             <FactDetail key={`${fact.origin}-${fact.source}-${fact.label}`} fact={fact} textColor={textColor} />
           ))
         : null}
-      {snapshot.errors.length === 0 ? null : <Text style={{ color: errorColor }}>Snapshot errors</Text>}
+      {snapshot.errors.length === 0 ? null : (
+        <Text accessibilityRole="header" style={{ color: errorColor }}>
+          Snapshot errors
+        </Text>
+      )}
       {snapshotErrorLines(snapshot.errors).map((row) => (
         <Text key={row.key} style={{ color: errorColor }}>
           {row.line}
