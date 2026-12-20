@@ -13,9 +13,9 @@ import '../steps/standalone-issue-follow.steps'
 
 describe('standalone-issue-follow step definitions', () => {
   it('registers the scenario Given, When, Then steps and cleanup', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(1)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(2)
     expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(1)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(1)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(2)
     expect(registered.filter((entry) => entry.startsWith('After '))).toHaveLength(1)
   })
 })

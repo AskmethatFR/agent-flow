@@ -88,16 +88,91 @@ describe('standalone issue follow', () => {
             title: 'Write tests',
             status: 'done',
             timeSpent: { label: '30 min', milliseconds: 1_800_000 },
+            decisions: [],
           },
           {
             id: 's2',
             title: 'Implement',
             status: 'in_progress',
             timeSpent: { label: '1 h', milliseconds: 3_600_000 },
+            decisions: [],
           },
-          { id: 's3', title: 'Open PR', status: 'todo', timeSpent: null },
+          { id: 's3', title: 'Open PR', status: 'todo', timeSpent: null, decisions: [] },
         ],
         currentStepId: 's2',
+      },
+    })
+  })
+
+  it('standalone_follow_shows_step_decisions_and_empty_decisions_for_other_step', async () => {
+    const current = worktreeOf('current-decisions')
+    const active = worktreeOf('active-decisions', {
+      issue: '#313',
+      title: 'Add login',
+      steps: [
+        {
+          id: 's1',
+          title: 'Design',
+          role: 'architect',
+          status: 'done',
+          origin: 'planned',
+          startedAt: null,
+          endedAt: null,
+        },
+        {
+          id: 's2',
+          title: 'Implement',
+          role: 'dev-a',
+          status: 'todo',
+          origin: 'planned',
+          startedAt: null,
+          endedAt: null,
+        },
+      ],
+    })
+    writeFileSync(
+      join(active, '.agent-flow', 'decisions.jsonl'),
+      `${JSON.stringify({
+        at: '2026-12-01T09:30:00.000Z',
+        step: 's1',
+        role: 'architect',
+        kind: 'decision',
+        title: 'Use a Map',
+        why: 'Lookups stay direct',
+        rejected: ['Use a list'],
+        confidence: 'high',
+      })}\n`,
+    )
+    const source = createLocalWorktreeSource(descriptorOf('w-current', current), [
+      descriptorOf('w-active', active),
+    ])
+    const followIssue = createFollowIssue({ io: fs, now: () => now, home: join(root, 'home') })
+
+    const reply = await followIssue({ workspaceId: 'w-active' }, source)
+
+    expect(reply).toEqual({
+      kind: 'issue-follow',
+      detail: {
+        title: 'Add login',
+        steps: [
+          {
+            id: 's1',
+            title: 'Design',
+            status: 'done',
+            timeSpent: null,
+            decisions: [
+              {
+                title: 'Use a Map',
+                why: 'Lookups stay direct',
+                rejected: ['Use a list'],
+                role: 'architect',
+                confidence: 'high',
+              },
+            ],
+          },
+          { id: 's2', title: 'Implement', status: 'todo', timeSpent: null, decisions: [] },
+        ],
+        currentStepId: null,
       },
     })
   })

@@ -5,7 +5,7 @@ import type { ReadIo } from '@agent-flow/daemon/snapshot'
 import type { LocalWorktreeSource } from '../active-issues/source'
 import { localWorktreeOf } from '../active-issues/worktrees'
 
-export type IssueFollowStep = Pick<SnapshotStep, 'id' | 'title' | 'status' | 'timeSpent'>
+export type IssueFollowStep = Pick<SnapshotStep, 'id' | 'title' | 'status' | 'timeSpent' | 'decisions'>
 
 export type IssueFollowDetail = {
   readonly title: Snapshot['title']
@@ -47,7 +47,13 @@ export const createFollowIssue =
       kind: 'issue-follow',
       detail: {
         title: snapshot.title,
-        steps: snapshot.steps.map(({ id, title, status, timeSpent }) => ({ id, title, status, timeSpent })),
+        steps: snapshot.steps.map(({ id, title, status, timeSpent, decisions }) => ({
+          id,
+          title,
+          status,
+          timeSpent,
+          decisions,
+        })),
         currentStepId: snapshot.currentStepId,
       },
     }

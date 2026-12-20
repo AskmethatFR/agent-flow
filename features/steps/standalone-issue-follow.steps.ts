@@ -67,6 +67,14 @@ const readablePlan = {
   ],
 }
 
+const loggedDecision = {
+  title: 'Use a Map',
+  why: 'Lookups stay direct',
+  rejected: ['Use a list'],
+  role: 'architect',
+  confidence: 'high',
+}
+
 Given('standalone Agent Flow lists an active issue with a readable plan', async function (
   this: StandaloneIssueFollowWorld,
 ): Promise<void> {
@@ -83,6 +91,26 @@ Given('standalone Agent Flow lists an active issue with a readable plan', async 
   assert.equal(listed.kind, 'active-issues')
   if (listed.kind !== 'active-issues') return
   assert.deepEqual(listed.entries, [{ workspaceId: 'w-active', title: 'Add login', attention: 'progressing' }])
+})
+
+Given('the issue has decisions on one step and none on another', function (
+  this: StandaloneIssueFollowWorld,
+): void {
+  this.root = realpathSync(mkdtempSync(join(tmpdir(), 'standalone-issue-follow-')))
+  const current = worktreeOf(this.root, 'current')
+  const active = worktreeOf(this.root, 'active', readablePlan)
+  writeFileSync(
+    join(active, '.agent-flow', 'decisions.jsonl'),
+    `${JSON.stringify({
+      at: '2026-12-01T09:30:00.000Z',
+      step: 's1',
+      kind: 'decision',
+      ...loggedDecision,
+    })}\n`,
+  )
+  this.source = createLocalWorktreeSource(descriptorOf('w-current', current), [
+    descriptorOf('w-active', active),
+  ])
 })
 
 When('the operator selects that issue', async function (this: StandaloneIssueFollowWorld): Promise<void> {
@@ -103,19 +131,51 @@ Then('its title, ordered steps, current step and time spent are shown', function
           title: 'Write tests',
           status: 'done',
           timeSpent: { label: '30 min', milliseconds: 1_800_000 },
+          decisions: [],
         },
         {
           id: 's2',
           title: 'Implement',
           status: 'in_progress',
           timeSpent: { label: '1 h', milliseconds: 3_600_000 },
+          decisions: [],
         },
-        { id: 's3', title: 'Open PR', status: 'todo', timeSpent: null },
+        { id: 's3', title: 'Open PR', status: 'todo', timeSpent: null, decisions: [] },
       ],
       currentStepId: 's2',
     },
   })
 })
+
+Then(
+  'each decision shows its title, why, rejected options, role and confidence under its step; the other step says no decision was logged',
+  function (this: StandaloneIssueFollowWorld): void {
+    assert.deepEqual(this.reply, {
+      kind: 'issue-follow',
+      detail: {
+        title: 'Add login',
+        steps: [
+          {
+            id: 's1',
+            title: 'Write tests',
+            status: 'done',
+            timeSpent: { label: '30 min', milliseconds: 1_800_000 },
+            decisions: [loggedDecision],
+          },
+          {
+            id: 's2',
+            title: 'Implement',
+            status: 'in_progress',
+            timeSpent: { label: '1 h', milliseconds: 3_600_000 },
+            decisions: [],
+          },
+          { id: 's3', title: 'Open PR', status: 'todo', timeSpent: null, decisions: [] },
+        ],
+        currentStepId: 's2',
+      },
+    })
+  },
+)
 
 After(function (this: StandaloneIssueFollowWorld): void {
   if (this.root !== undefined) rmSync(this.root, { recursive: true, force: true })
