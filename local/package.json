@@ -1,0 +1,19 @@
+{
+  "name": "@agent-flow/local",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*/index.ts"
+  },
+  "dependencies": {
+    "@agent-flow/core": "file:../core",
+    "@agent-flow/daemon": "file:../daemon"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "5.0.5"
+  }
+}

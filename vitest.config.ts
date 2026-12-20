@@ -19,6 +19,7 @@ export default defineConfig({
       project('features', 'features', ['support/**/*.test.ts']),
       project('core', 'core', ['src/**/*.test.ts', 'test/**/*.test.ts']),
       project('daemon', 'daemon', ['src/**/*.test.ts']),
+      project('local', 'local', ['src/**/*.test.ts']),
       panelProject,
       project('capture-shared', 'capture/shared', ['src/**/*.test.ts']),
       project('capture-claude-code', 'capture/claude-code', ['src/**/*.test.ts']),

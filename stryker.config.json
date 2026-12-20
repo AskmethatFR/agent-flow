@@ -16,6 +16,9 @@
     "daemon/src/**/*.ts",
     "!daemon/src/**/*.test.ts",
     "!daemon/src/**/index.ts",
+    "local/src/**/*.ts",
+    "!local/src/**/*.test.ts",
+    "!local/src/**/index.ts",
     "panel/client/display-text.ts"
   ],
   "thresholds": { "high": 100, "low": 100, "break": 100 }
