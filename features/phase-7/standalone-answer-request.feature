@@ -13,3 +13,9 @@ Feature: Answer a pending request standalone
     Given the standalone host saved an answer for a blocked agent
     When the agent next polls responses.jsonl
     Then the saved answer is read and the request leaves the pending queue
+
+  @scenario:S3
+  Scenario: Invalid answer is refused without a write
+    Given an authenticated operator, a pending request and a multiline answer
+    When the operator sends that answer
+    Then "invalid-answer" is returned and no file changes

@@ -32,7 +32,11 @@ const hasRequestKeys = (request: unknown): request is Record<string, unknown> =>
 const isAnswerRequest = (request: unknown): request is AnswerRequest => {
   if (!hasRequestKeys(request)) return false
   const { workspaceId, requestId, answer } = request
-  return typeof workspaceId === 'string' && typeof requestId === 'string' && typeof answer === 'string'
+  if (typeof workspaceId !== 'string' || typeof requestId !== 'string') return false
+  if (typeof answer !== 'string') return false
+  if (answer.length > 64 * 1024) return false
+  if (/[\r\n]/.test(answer)) return false
+  return /\S/.test(answer)
 }
 
 const lineOf = (request: AnswerRequest, now: () => Date): string | null => {

@@ -18,6 +18,9 @@ type StandaloneAnswerWorld = {
   answerRequest: ReturnType<typeof createAnswerRequest>
   reply: AnswerReply
   confirmation: string
+  answer: string
+  requestsPath: string
+  pending: string
   responsesPath: string
   earlier: string
   active: string
@@ -68,6 +71,47 @@ Given('an authenticated operator, a pending request and two existing response li
     descriptorOf('w-active', active),
   ])
   this.answerRequest = createAnswerRequest({ io: fs, now })
+})
+
+Given('an authenticated operator, a pending request and a multiline answer', function (
+  this: StandaloneAnswerWorld,
+): void {
+  this.root = realpathSync(mkdtempSync(join(tmpdir(), 'standalone-answer-request-')))
+  const current = worktreeOf(this.root, 'current')
+  const active = worktreeOf(this.root, 'active')
+  const requestLine = JSON.stringify({
+    id: 'r-1',
+    at: '2026-12-01T09:45:00.000Z',
+    step: 's1',
+    role: 'dev-a',
+    type: 'question',
+    text: 'Which database?',
+    blocking: true,
+  })
+  this.pending = `${requestLine}\n`
+  this.requestsPath = join(active, '.agent-flow', 'requests.jsonl')
+  writeFileSync(this.requestsPath, this.pending)
+  this.responsesPath = join(active, '.agent-flow', 'responses.jsonl')
+  this.earlier = earlier
+  writeFileSync(this.responsesPath, this.earlier)
+  this.source = createLocalWorktreeSource(descriptorOf('w-current', current), [
+    descriptorOf('w-active', active),
+  ])
+  this.answerRequest = createAnswerRequest({ io: fs, now })
+  this.answer = 'Use Postgres\nUse SQLite'
+})
+
+When('the operator sends that answer', async function (this: StandaloneAnswerWorld): Promise<void> {
+  this.reply = await this.answerRequest(
+    { workspaceId: 'w-active', requestId: 'r-1', answer: this.answer },
+    this.source,
+  )
+})
+
+Then('"invalid-answer" is returned and no file changes', function (this: StandaloneAnswerWorld): void {
+  assert.deepEqual(this.reply, { kind: 'refused', reason: 'invalid-answer' })
+  assert.equal(readFileSync(this.requestsPath, 'utf8'), this.pending)
+  assert.equal(readFileSync(this.responsesPath, 'utf8'), this.earlier)
 })
 
 Given('the standalone host saved an answer for a blocked agent', async function (

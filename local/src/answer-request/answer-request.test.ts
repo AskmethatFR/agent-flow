@@ -105,6 +105,48 @@ describe('standalone answer request', () => {
     expect(readFileSync(responses, 'utf8')).toBe(earlier)
   })
 
+  it('multiline_answer_is_refused_without_a_write', async () => {
+    writeFileSync(responses, earlier)
+    const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
+
+    const reply = await answerRequest({ ...valid, answer: 'Use Postgres\nUse SQLite' }, source)
+
+    expect(reply).toEqual({ kind: 'refused', reason: 'invalid-answer' })
+    expect(readFileSync(responses, 'utf8')).toBe(earlier)
+  })
+
+  it.each([
+    ['an empty answer', ''],
+    ['a blank answer', '   '],
+    ['a carriage return', 'one\rtwo'],
+    ['an oversize answer', 'x'.repeat(64 * 1024 + 1)],
+    ['a non-string answer', 4],
+  ])(
+    'blank_carriage_return_oversize_and_non_string_answers_are_refused_without_a_write for %s',
+    async (_name, answer) => {
+      writeFileSync(responses, earlier)
+      const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
+
+      const reply = await answerRequest({ ...valid, answer }, source)
+
+      expect(reply).toEqual({ kind: 'refused', reason: 'invalid-answer' })
+      expect(readFileSync(responses, 'utf8')).toBe(earlier)
+    },
+  )
+
+  it('single_line_answer_at_the_64_kib_cap_is_saved', async () => {
+    const answer = 'x'.repeat(64 * 1024)
+    writeFileSync(responses, earlier)
+    const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
+
+    const reply = await answerRequest({ ...valid, answer }, source)
+
+    expect(reply).toEqual({ kind: 'answered', delivered: false })
+    expect(readFileSync(responses, 'utf8')).toBe(
+      `${earlier}${JSON.stringify({ id: 'r-1', at: answeredAt.toISOString(), answer })}\n`,
+    )
+  })
+
   it('unknown_or_unadmitted_workspace_is_refused_without_a_write for an unknown id', async () => {
     writeFileSync(responses, earlier)
     const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
