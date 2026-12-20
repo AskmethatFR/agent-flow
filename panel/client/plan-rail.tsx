@@ -27,7 +27,7 @@ export const PlanRail = ({ snapshot, textColor, errorColor, accentColor }: PlanR
       ) : null}
       {snapshot.steps.map((step) => (
         <View key={step.id}>
-          <Pressable onPress={() => setSelectedStepId(step.id)}>
+          <Pressable onPress={() => setSelectedStepId(step.id)} style={{ minHeight: 44 }}>
             <ObservedRole step={step} textColor={textColor} />
             <Text style={{ color: textColor }}>{`${toDisplayText(step.title)} (${toDisplayText(step.status)})`}</Text>
             {step.timeSpent === null ? null : (

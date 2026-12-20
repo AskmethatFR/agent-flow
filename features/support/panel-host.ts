@@ -20,6 +20,8 @@ export type PanelWorld = {
   expectedStep: string
   expectedField: string
   now?: Date
+  // The host lays the panel out compact, as on a phone screen.
+  compact?: boolean
   agentStatus?: string
   snapshotReply?: unknown
   // What the daemon received from the panel's answer calls, and what it replies (answered and delivered by default).
@@ -155,7 +157,7 @@ type Invoke = (method: string, input: unknown) => Promise<unknown>
 const openWith = async (world: PanelWorld, invoke: Invoke): Promise<void> => {
   if (world.now === undefined) mock.timers.enable({ apis: ['setTimeout'] })
   else mock.timers.enable({ apis: ['setTimeout', 'Date'], now: world.now })
-  world.panel = await renderPanel(invoke, { workspaceId })
+  world.panel = await renderPanel(invoke, { workspaceId, compact: world.compact })
   world.texts = world.panel.texts()
 }
 

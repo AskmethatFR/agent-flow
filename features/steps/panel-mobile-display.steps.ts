@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict'
+import { Given, Then, When } from '@cucumber/cucumber'
+import { getRunningAgentsRpc, selectAgentRpc } from '../../panel/shared/agent-selection-rpc'
+import { decisionOf, openPanel, selectStep, stepOf, writeDecisions, writePlan } from '../support/panel-host.ts'
+import type { PanelWorld } from '../support/panel-host.ts'
+
+type PanelMobileWorld = PanelWorld & { width?: number; stepRows?: readonly string[] }
+
+const rowOf = (title: string): string => `${title} (todo)`
+
+const agentChoice = { workspaceId: 'w7', label: 'Running agent · w7', state: 'running' as const }
+
+const decisionTitle = 'Use SQLite'
+const decisionRole = 'Role: dev-a · Confidence: high'
+const nextStep = 'Write the store'
+
+Given(
+  'a plan with {int} steps and a screen {int} px wide',
+  function (this: PanelMobileWorld, count: number, width: number): void {
+    const titles = Array.from({ length: count }, (_, at) => `Step ${at + 1}`)
+    writePlan(this, {
+      issue: '#300',
+      title: 'Read the plan on a phone',
+      steps: titles.map((title, at) => stepOf(`s${at + 1}`, title)),
+    })
+    this.stepRows = titles.map(rowOf)
+    this.width = width
+    // A phone-wide screen is the host's compact layout.
+    this.compact = true
+  },
+)
+
+Given('a step with one decision and a step after it', function (this: PanelMobileWorld): void {
+  this.expectedStep = 'Pick the store'
+  writePlan(this, {
+    issue: '#300',
+    title: 'Read the plan on a phone',
+    steps: [stepOf('s1', this.expectedStep), stepOf('s2', nextStep)],
+  })
+  writeDecisions(this, [decisionOf('s1', decisionTitle)])
+  this.compact = true
+})
+
+Given('a plan with a step and a running agent to choose', function (this: PanelMobileWorld): void {
+  this.expectedStep = 'Pick the store'
+  writePlan(this, { issue: '#300', title: 'Read the plan on a phone', steps: [stepOf('s1', this.expectedStep)] })
+  this.daemon = {
+    [getRunningAgentsRpc.name]: async () => ({ kind: 'running-agents', choices: [agentChoice] }),
+    [selectAgentRpc.name]: async () => ({ kind: 'selected', selection: agentChoice }),
+  }
+  this.compact = true
+})
+
+When('the operator taps the step', async function (this: PanelMobileWorld): Promise<void> {
+  await openPanel(this)
+  await selectStep(this, rowOf(this.expectedStep))
+})
+
+Then(
+  'the {int} steps appear one under the other in plan order',
+  function (this: PanelMobileWorld, count: number): void {
+    const expected = this.stepRows ?? []
+    assert.equal(expected.length, count)
+    assert.deepEqual(
+      this.texts.filter((text) => expected.includes(text)),
+      expected,
+      JSON.stringify(this.texts),
+    )
+    const sideBySide = this.panel
+      .hostStyles()
+      .filter(({ style }) => String(style.flexDirection ?? 'column').startsWith('row'))
+    assert.deepEqual(sideBySide, [])
+  },
+)
+
+Then('the panel has no horizontal scroll', function (this: PanelMobileWorld): void {
+  const width = this.width ?? 0
+  const nodes = this.panel.hostStyles()
+  assert.deepEqual(
+    nodes.filter(({ horizontal }) => horizontal === true),
+    [],
+  )
+  const wider = nodes.filter(({ style }) =>
+    [style.width, style.minWidth].some((size) => typeof size === 'number' && size > width),
+  )
+  assert.deepEqual(wider, [])
+})
+
+Then('its decision shows directly under that step', function (this: PanelMobileWorld): void {
+  const rowAt = this.texts.indexOf(rowOf(this.expectedStep))
+  const decisionAt = this.texts.indexOf(decisionTitle)
+  assert.ok(rowAt >= 0 && decisionAt > rowAt, JSON.stringify(this.texts))
+  assert.equal(
+    this.texts.slice(rowAt + 1, decisionAt).some((text) => text.endsWith('(todo)')),
+    false,
+    JSON.stringify(this.texts),
+  )
+})
+
+Then('the next step is below the detail', function (this: PanelMobileWorld): void {
+  const detailEndAt = this.texts.indexOf(decisionRole)
+  const nextAt = this.texts.indexOf(rowOf(nextStep))
+  assert.ok(detailEndAt > this.texts.indexOf(decisionTitle), JSON.stringify(this.texts))
+  assert.ok(nextAt > detailEndAt, JSON.stringify(this.texts))
+})
+
+const rowContent: Record<string, string> = {
+  'step row': rowOf('Pick the store'),
+  'agent choice': agentChoice.label,
+  'clear selection': 'Clear selection',
+}
+
+Then(
+  /^the (step row|agent choice|clear selection) has a hit area of at least (\d+) px$/,
+  async function (this: PanelMobileWorld, row: string, least: string): Promise<void> {
+    // Clear selection shows only once an agent is chosen.
+    if (row === 'clear selection') await this.panel.press(agentChoice.label)
+    const style = this.panel.pressableStyleOf(rowContent[row] ?? row)
+    assert.ok(typeof style.minHeight === 'number' && style.minHeight >= Number(least), JSON.stringify(style))
+  },
+)
