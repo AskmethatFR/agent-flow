@@ -13,9 +13,9 @@ import '../steps/standalone-answer-request.steps'
 
 describe('standalone-answer-request step definitions', () => {
   it('registers the scenario Given, When, Then steps and cleanup', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(1)
-    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(1)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(1)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(2)
+    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(2)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(2)
     expect(registered.filter((entry) => entry.startsWith('After '))).toHaveLength(1)
   })
 })

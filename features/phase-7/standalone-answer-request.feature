@@ -7,3 +7,9 @@ Feature: Answer a pending request standalone
     Given an authenticated operator, a pending request and two existing response lines
     When the operator answers the request
     Then one valid line is appended, earlier lines stay unchanged, and "Answer saved. The agent was not woken." is shown
+
+  @scenario:S2
+  Scenario: Saved answer is available on the next poll
+    Given the standalone host saved an answer for a blocked agent
+    When the agent next polls responses.jsonl
+    Then the saved answer is read and the request leaves the pending queue

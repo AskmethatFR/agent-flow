@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { validateResponses } from '@agent-flow/core/contracts'
+import { buildSnapshot } from '@agent-flow/core/snapshot'
+import { readSnapshotFiles } from '@agent-flow/daemon/snapshot'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createLocalWorktreeSource } from '../active-issues/source'
 import type { LocalWorktreeDescriptor } from '../active-issues/worktrees'
@@ -71,6 +73,22 @@ describe('standalone answer request', () => {
       `${earlier}${JSON.stringify({ id: 'r-1', at: answeredAt.toISOString(), answer: 'Use Postgres' })}\n`,
     )
     expect(validateResponses(contents)).toEqual({ accepted: true })
+  })
+
+  it('saved_answer_is_read_on_next_poll_and_leaves_the_pending_queue', async () => {
+    const answerRequest = createAnswerRequest({ io: fs, now: () => answeredAt })
+
+    expect(await answerRequest(valid, source)).toEqual({ kind: 'answered', delivered: false })
+
+    const snapshot = buildSnapshot(
+      readSnapshotFiles({ io: fs, home: join(root, 'home') }, active),
+      answeredAt,
+    )
+
+    expect(readFileSync(responses, 'utf8')).toBe(
+      `${JSON.stringify({ id: 'r-1', at: answeredAt.toISOString(), answer: 'Use Postgres' })}\n`,
+    )
+    expect(snapshot.queue).toEqual([])
   })
 
   it.each([

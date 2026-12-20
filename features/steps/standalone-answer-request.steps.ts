@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { After, Given, Then, When } from '@cucumber/cucumber'
 import { validateResponses } from '@agent-flow/core/contracts'
+import { buildSnapshot } from '@agent-flow/core/snapshot'
+import { readSnapshotFiles } from '@agent-flow/daemon/snapshot'
 import { createAnswerRequest } from '../../local/src/answer-request/index'
 import type { AnswerReply } from '../../local/src/answer-request/index'
 import { createLocalWorktreeSource } from '@agent-flow/local/active-issues'
@@ -18,6 +20,8 @@ type StandaloneAnswerWorld = {
   confirmation: string
   responsesPath: string
   earlier: string
+  active: string
+  snapshot: ReturnType<typeof buildSnapshot>
 }
 
 const answeredAt = new Date('2026-12-01T10:00:00.000Z')
@@ -66,6 +70,34 @@ Given('an authenticated operator, a pending request and two existing response li
   this.answerRequest = createAnswerRequest({ io: fs, now })
 })
 
+Given('the standalone host saved an answer for a blocked agent', async function (
+  this: StandaloneAnswerWorld,
+): Promise<void> {
+  this.root = realpathSync(mkdtempSync(join(tmpdir(), 'standalone-answer-request-')))
+  const current = worktreeOf(this.root, 'current')
+  this.active = worktreeOf(this.root, 'active')
+  const requestLine = JSON.stringify({
+    id: 'r-1',
+    at: '2026-12-01T09:45:00.000Z',
+    step: 's1',
+    role: 'dev-a',
+    type: 'question',
+    text: 'Which database?',
+    blocking: true,
+  })
+  writeFileSync(join(this.active, '.agent-flow', 'requests.jsonl'), `${requestLine}\n`)
+  this.responsesPath = join(this.active, '.agent-flow', 'responses.jsonl')
+  this.source = createLocalWorktreeSource(descriptorOf('w-current', current), [
+    { ...descriptorOf('w-active', this.active), status: 'needs_input' },
+  ])
+  this.answerRequest = createAnswerRequest({ io: fs, now })
+  this.reply = await this.answerRequest(
+    { workspaceId: 'w-active', requestId: 'r-1', answer: 'Use Postgres' },
+    this.source,
+  )
+  assert.deepEqual(this.reply, { kind: 'answered', delivered: false })
+})
+
 When('the operator answers the request', async function (this: StandaloneAnswerWorld): Promise<void> {
   this.reply = await this.answerRequest(
     { workspaceId: 'w-active', requestId: 'r-1', answer: 'Use Postgres' },
@@ -75,6 +107,13 @@ When('the operator answers the request', async function (this: StandaloneAnswerW
     this.reply.kind === 'answered' && !this.reply.delivered
       ? 'Answer saved. The agent was not woken.'
       : ''
+})
+
+When('the agent next polls responses.jsonl', function (this: StandaloneAnswerWorld): void {
+  this.snapshot = buildSnapshot(
+    readSnapshotFiles({ io: fs, home: join(this.root, 'home') }, this.active),
+    now(),
+  )
 })
 
 Then('one valid line is appended, earlier lines stay unchanged, and {string} is shown', function (
@@ -91,6 +130,15 @@ Then('one valid line is appended, earlier lines stay unchanged, and {string} is 
   assert.deepEqual(validateResponses(appended), { accepted: true })
   assert.deepEqual(this.reply, { kind: 'answered', delivered: false })
   assert.equal(this.confirmation, message)
+})
+
+Then('the saved answer is read and the request leaves the pending queue', function (
+  this: StandaloneAnswerWorld,
+): void {
+  const contents = readFileSync(this.responsesPath, 'utf8')
+  assert.deepEqual(validateResponses(contents), { accepted: true })
+  assert.ok(contents.includes('"answer":"Use Postgres"'))
+  assert.deepEqual(this.snapshot.queue, [])
 })
 
 After(function (this: StandaloneAnswerWorld): void {
