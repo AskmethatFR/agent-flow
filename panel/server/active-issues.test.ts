@@ -25,6 +25,7 @@ const registered = (): { contract: unknown; handler: Handler }[] => {
   const handlers: { contract: unknown; handler: Handler }[] = []
   const server = {
     handle: (contract: unknown, handler: Handler) => handlers.push({ contract, handler }),
+    on: () => () => {},
   } as unknown as PluginServerContext
   contribute(server)
   return handlers

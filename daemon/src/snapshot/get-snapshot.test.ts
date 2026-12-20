@@ -1057,6 +1057,14 @@ describe('getSnapshot', () => {
         inner(request, workspaces, observations.observing(agents))
     }
 
+    const pollingStore = (clock: { current: Date }) => {
+      const inner = createGetSnapshot({ io, now: () => clock.current, ciStatus, home: homeOf() })
+      const observations = createObservationStore({ now: () => clock.current })
+      const poll = (request: unknown, workspaces: WorkspaceSource, agents: SnapshotAgentSource) =>
+        inner(request, workspaces, observations.observing(agents))
+      return { poll, observations }
+    }
+
     it('live_launch_has_time', async () => {
       const worktree = planlessWithAgent()
       const clock = { current: new Date('2026-11-01T10:00:00.000Z') }
@@ -1240,6 +1248,272 @@ describe('getSnapshot', () => {
           ],
         },
       })
+    })
+
+    it('resolved_request_is_fact', async () => {
+      const worktree = planlessWithAgent()
+      const clock = { current: new Date('2026-11-01T10:00:00.000Z') }
+      const { poll, observations } = pollingStore(clock)
+      const workspaces = sourceOf({ w1: at(worktree) })
+      const agents = timelineAgents(
+        [agentWithId('a1', worktree)],
+        [launch('agentic-team:dev-mid', 'Dev lane')],
+      )
+      await poll({ workspaceId: 'w1' }, workspaces, agents)
+      observations.recordPermissionEvent({
+        type: 'requested',
+        agentId: 'a1',
+        workspaceId: 'w1',
+        request: { id: 'perm-allow', name: 'Bash', kind: 'tool' },
+      })
+      observations.recordPermissionEvent({
+        type: 'requested',
+        agentId: 'a1',
+        workspaceId: 'w1',
+        request: { id: 'perm-deny', name: 'Edit', kind: 'tool' },
+      })
+      clock.current = new Date('2026-11-01T10:02:00.000Z')
+      observations.recordPermissionEvent({
+        type: 'resolved',
+        agentId: 'a1',
+        workspaceId: 'w1',
+        requestId: 'perm-allow',
+        resolution: { behavior: 'allow' },
+      })
+      observations.recordPermissionEvent({
+        type: 'resolved',
+        agentId: 'a1',
+        workspaceId: 'w1',
+        requestId: 'perm-deny',
+        resolution: { behavior: 'deny' },
+      })
+      const reply = await poll({ workspaceId: 'w1' }, workspaces, agents)
+      expect(reply).toMatchObject({
+        kind: 'snapshot',
+        snapshot: {
+          steps: [
+            {
+              facts: [
+                {
+                  origin: 'observed',
+                  source: 'agent.permission_resolved',
+                  label: 'Permission Bash: allowed - 10:02 UTC',
+                },
+                {
+                  origin: 'observed',
+                  source: 'agent.permission_resolved',
+                  label: 'Permission Edit: denied - 10:02 UTC',
+                },
+              ],
+            },
+          ],
+          unattachedFacts: [],
+        },
+      })
+    })
+
+    it('input_never_kept', async () => {
+      const worktree = planlessWithAgent()
+      const clock = { current: new Date('2026-11-01T10:00:00.000Z') }
+      const { poll, observations } = pollingStore(clock)
+      const workspaces = sourceOf({ w1: at(worktree) })
+      const agents = timelineAgents(
+        [agentWithId('a1', worktree)],
+        [launch('agentic-team:dev-mid', 'Dev lane')],
+      )
+      await poll({ workspaceId: 'w1' }, workspaces, agents)
+      const request = {
+        id: 'perm-1',
+        name: 'Bash',
+        kind: 'tool',
+        input: { command: 'sentinel-input' },
+        title: 'sentinel-title',
+        description: 'sentinel-description',
+      }
+      observations.recordPermissionEvent({ type: 'requested', agentId: 'a1', workspaceId: 'w1', request })
+      clock.current = new Date('2026-11-01T10:02:00.000Z')
+      const resolution = {
+        behavior: 'allow',
+        message: 'sentinel-message',
+        updatedInput: { command: 'sentinel-updated' },
+      }
+      observations.recordPermissionEvent({
+        type: 'resolved',
+        agentId: 'a1',
+        workspaceId: 'w1',
+        requestId: 'perm-1',
+        resolution,
+      })
+      const reply = await poll({ workspaceId: 'w1' }, workspaces, agents)
+      expect(reply).toMatchObject({
+        kind: 'snapshot',
+        snapshot: {
+          steps: [
+            {
+              facts: [
+                {
+                  origin: 'observed',
+                  source: 'agent.permission_resolved',
+                  label: 'Permission Bash: allowed - 10:02 UTC',
+                },
+              ],
+            },
+          ],
+        },
+      })
+      expect(JSON.stringify(reply)).not.toContain('sentinel')
+    })
+
+    it('orphan_dropped', async () => {
+      const worktree = planlessWithAgent()
+      const clock = { current: new Date('2026-11-01T10:00:00.000Z') }
+      const { poll, observations } = pollingStore(clock)
+      const workspaces = sourceOf({ w1: at(worktree) })
+      const agents = timelineAgents(
+        [agentWithId('a1', worktree)],
+        [launch('agentic-team:dev-mid', 'Dev lane')],
+      )
+      await poll({ workspaceId: 'w1' }, workspaces, agents)
+      observations.recordPermissionEvent({
+        type: 'requested',
+        agentId: 'a1',
+        workspaceId: 'w1',
+        request: { id: 'perm-ok', name: 'Bash', kind: 'tool' },
+      })
+      clock.current = new Date('2026-11-01T10:02:00.000Z')
+      observations.recordPermissionEvent({
+        type: 'resolved',
+        agentId: 'a1',
+        workspaceId: 'w1',
+        requestId: 'perm-ok',
+        resolution: { behavior: 'allow' },
+      })
+      observations.recordPermissionEvent({
+        type: 'resolved',
+        agentId: 'a1',
+        workspaceId: 'w1',
+        requestId: 'perm-ok',
+        resolution: { behavior: 'deny' },
+      })
+      observations.recordPermissionEvent({
+        type: 'resolved',
+        agentId: 'a1',
+        workspaceId: 'w1',
+        requestId: 'perm-missing',
+        resolution: { behavior: 'allow' },
+      })
+      observations.recordPermissionEvent({
+        type: 'requested',
+        agentId: 'a1',
+        workspaceId: null,
+        request: { id: 'perm-noworkspace', name: 'Bash', kind: 'tool' },
+      })
+      observations.recordPermissionEvent({
+        type: 'resolved',
+        agentId: 'a1',
+        workspaceId: null,
+        requestId: 'perm-noworkspace',
+        resolution: { behavior: 'allow' },
+      })
+      observations.recordPermissionEvent({
+        type: 'requested',
+        agentId: 'a1',
+        workspaceId: 'w1',
+        request: { id: 'perm-question', name: 'AskUserQuestion', kind: 'question' },
+      })
+      observations.recordPermissionEvent({
+        type: 'resolved',
+        agentId: 'a1',
+        workspaceId: 'w1',
+        requestId: 'perm-question',
+        resolution: { behavior: 'allow' },
+      })
+      const reply = await poll({ workspaceId: 'w1' }, workspaces, agents)
+      expect(reply).toMatchObject({
+        kind: 'snapshot',
+        snapshot: {
+          steps: [
+            {
+              facts: [
+                {
+                  origin: 'observed',
+                  source: 'agent.permission_resolved',
+                  label: 'Permission Bash: allowed - 10:02 UTC',
+                },
+              ],
+            },
+          ],
+          unattachedFacts: [],
+        },
+      })
+    })
+
+    it('caps_evict_oldest', async () => {
+      const worktree = planlessWithAgent()
+      const clock = { current: new Date('2026-11-01T10:00:00.000Z') }
+      const { poll, observations } = pollingStore(clock)
+      const workspaces = sourceOf({ w1: at(worktree) })
+      const agents = timelineAgents(
+        [agentWithId('a1', worktree)],
+        [launch('agentic-team:dev-mid', 'Dev lane')],
+      )
+      const request = (id: string, name: string) =>
+        observations.recordPermissionEvent({
+          type: 'requested',
+          agentId: 'a1',
+          workspaceId: 'w1',
+          request: { id, name, kind: 'tool' },
+        })
+      const resolve = (requestId: string) =>
+        observations.recordPermissionEvent({
+          type: 'resolved',
+          agentId: 'a1',
+          workspaceId: 'w1',
+          requestId,
+          resolution: { behavior: 'allow' },
+        })
+      const pollLabels = async () => {
+        const reply = await poll({ workspaceId: 'w1' }, workspaces, agents)
+        if (reply.kind !== 'snapshot') throw new Error('expected a snapshot')
+        return reply.snapshot.steps[0]?.facts.map((fact) => fact.label) ?? []
+      }
+      await poll({ workspaceId: 'w1' }, workspaces, agents)
+      for (let n = 1; n <= 20; n += 1) request(`p-${n}`, `tool-p-${n}`)
+      clock.current = new Date('2026-11-01T10:01:00.000Z')
+      resolve('p-1')
+      resolve('p-20')
+      expect(await pollLabels()).toEqual([
+        'Permission tool-p-1: allowed - 10:01 UTC',
+        'Permission tool-p-20: allowed - 10:01 UTC',
+      ])
+      request('p-21', 'tool-p-21')
+      request('p-22', 'tool-p-22')
+      request('p-23', 'tool-p-23')
+      clock.current = new Date('2026-11-01T10:02:00.000Z')
+      resolve('p-2')
+      resolve('p-23')
+      expect(await pollLabels()).toEqual([
+        'Permission tool-p-1: allowed - 10:01 UTC',
+        'Permission tool-p-20: allowed - 10:01 UTC',
+        'Permission tool-p-23: allowed - 10:02 UTC',
+      ])
+      clock.current = new Date('2026-11-01T10:03:00.000Z')
+      for (let n = 1; n <= 47; n += 1) {
+        request(`q-${n}`, `tool-q-${n}`)
+        resolve(`q-${n}`)
+      }
+      const atCap = await pollLabels()
+      expect(atCap).toHaveLength(50)
+      expect(atCap[0]).toBe('Permission tool-p-1: allowed - 10:01 UTC')
+      expect(atCap[49]).toBe('Permission tool-q-47: allowed - 10:03 UTC')
+      clock.current = new Date('2026-11-01T10:04:00.000Z')
+      request('q-48', 'tool-q-48')
+      resolve('q-48')
+      const overCap = await pollLabels()
+      expect(overCap).toHaveLength(50)
+      expect(overCap).not.toContain('Permission tool-p-1: allowed - 10:01 UTC')
+      expect(overCap[0]).toBe('Permission tool-p-20: allowed - 10:01 UTC')
+      expect(overCap[49]).toBe('Permission tool-q-48: allowed - 10:04 UTC')
     })
 
     it('names_source_and_time', async () => {

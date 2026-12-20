@@ -6,6 +6,7 @@ import { createGetSnapshot } from './get-snapshot'
 import type { SnapshotAgentSource, SnapshotReply, WorkspaceSource } from './get-snapshot'
 import { createGitRunner } from './git-changes'
 import { createObservationStore } from './observation-store'
+import type { PermissionEvent } from './observation-store'
 
 export type { AgentSource } from './agent-status'
 export type { CiStatusRead, CiStatusSource, ExecFile } from './ci-status'
@@ -35,3 +36,7 @@ export const getSnapshot = (
   workspaces: WorkspaceSource,
   agents: SnapshotAgentSource,
 ): Promise<SnapshotReply> => snapshot(request, workspaces, observations.observing(agents))
+
+export const recordPermissionEvent = (event: PermissionEvent): void => {
+  observations.recordPermissionEvent(event)
+}

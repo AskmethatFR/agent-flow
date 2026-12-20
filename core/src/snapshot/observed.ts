@@ -6,9 +6,15 @@ export type ObservedTiming =
   | { readonly receivedAt: string; readonly observedAt: string }
   | { readonly receivedAt: string; readonly endedAt: string }
 
+export type ObservedPermission = {
+  readonly name: string
+  readonly outcome: 'allow' | 'deny'
+}
+
 export type ObservedEntry = {
   readonly item?: unknown
   readonly timing?: ObservedTiming
+  readonly permission?: ObservedPermission
 }
 
 export type ObservedSteps = {
@@ -20,6 +26,7 @@ export type ObservedSteps = {
 const MAX_OBSERVED_STEPS = 50
 const MAX_OBSERVED_TEXT_LENGTH = 200
 const QUESTION_SOURCE = 'AskUserQuestion'
+const PERMISSION_SOURCE = 'agent.permission_resolved'
 
 type Launch = {
   readonly title: string
@@ -111,6 +118,23 @@ const choiceOf = (entry: ObservedEntry): Choice | null => {
   }
 }
 
+const outcomeLabelOf = (outcome: 'allow' | 'deny'): string => (outcome === 'allow' ? 'allowed' : 'denied')
+
+const permissionChoiceOf = (entry: ObservedEntry): Choice | null => {
+  const permission = entry.permission
+  if (permission === undefined) return null
+  const at = entry.timing === undefined ? null : instantOf(spanEndOf(entry.timing))
+  if (at === null) return null
+  return {
+    at,
+    fact: {
+      origin: 'observed',
+      source: PERMISSION_SOURCE,
+      label: `Permission ${textOf(permission.name)}: ${outcomeLabelOf(permission.outcome)} - ${utcTimeLabelOf(at)}`,
+    },
+  }
+}
+
 const spanIndexAt = (spans: readonly (Span | null)[], at: number): number | null => {
   for (let index = spans.length - 1; index >= 0; index -= 1) {
     const span = spans[index]
@@ -140,7 +164,9 @@ export const observedStepsOf = (entries: readonly ObservedEntry[]): ObservedStep
   })
   const choices = entries.flatMap((entry) => {
     const choice = choiceOf(entry)
-    return choice === null ? [] : [choice]
+    if (choice !== null) return [choice]
+    const permission = permissionChoiceOf(entry)
+    return permission === null ? [] : [permission]
   })
   const kept = launches.slice(Math.max(0, launches.length - MAX_OBSERVED_STEPS))
   const offset = launches.length - kept.length

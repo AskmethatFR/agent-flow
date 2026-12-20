@@ -3,11 +3,42 @@ import type { SnapshotAgentSource, TimelineEntry, TimelineRefetchOptions } from 
 
 export type ObservationClock = { readonly now: () => Date }
 
+export type PermissionEvent =
+  | {
+      readonly type: 'requested'
+      readonly agentId: string
+      readonly workspaceId: string | null
+      readonly request: { readonly id: string; readonly name: string; readonly kind?: string; readonly input?: unknown }
+    }
+  | {
+      readonly type: 'resolved'
+      readonly agentId: string
+      readonly workspaceId: string | null
+      readonly requestId: string
+      readonly resolution: { readonly behavior?: unknown; readonly message?: unknown }
+    }
+
 const MAX_TRACKED_AGENTS = 50
+const MAX_PENDING_PERMISSIONS = 20
+const MAX_RESOLVED_PERMISSIONS = 50
 
 type Timing = NonNullable<ObservedEntry['timing']>
 
 type Tracked = { readonly receivedAt: string; readonly endedAt: string | null; gapped: boolean }
+
+type PendingPermission = { readonly name: string; readonly requestedAt: string }
+
+type ResolvedPermission = {
+  readonly name: string
+  readonly outcome: 'allow' | 'deny'
+  readonly requestedAt: string
+  readonly resolvedAt: string
+}
+
+type PermissionRecord = {
+  readonly pending: Map<string, PendingPermission>
+  readonly resolved: ResolvedPermission[]
+}
 
 type LaunchReading = { readonly key: string; readonly running: boolean }
 
@@ -38,8 +69,11 @@ const timingOf = (launch: Tracked, at: string): Timing =>
     ? { receivedAt: launch.receivedAt, observedAt: at }
     : { receivedAt: launch.receivedAt, endedAt: launch.endedAt }
 
+const outcomeOf = (behavior: unknown): 'allow' | 'deny' => (behavior === 'deny' ? 'deny' : 'allow')
+
 export const createObservationStore = ({ now }: ObservationClock) => {
   const tracked = new Map<string, Map<string, Tracked>>()
+  const permissions = new Map<string, PermissionRecord>()
 
   // A read that failed or gave no entries leaves a running launch's end unknown: it becomes history.
   const markGap = (agentId: string): void => {
@@ -71,6 +105,55 @@ export const createObservationStore = ({ now }: ObservationClock) => {
     return annotated
   }
 
+  const permissionRecordOf = (agentId: string): PermissionRecord => {
+    const existing = permissions.get(agentId)
+    if (existing !== undefined) return existing
+    const created: PermissionRecord = { pending: new Map(), resolved: [] }
+    permissions.set(agentId, created)
+    return created
+  }
+
+  const recordRequested = (
+    event: Extract<PermissionEvent, { readonly type: 'requested' }>,
+  ): void => {
+    if (event.workspaceId === null || event.request.kind === 'question') return
+    const record = permissionRecordOf(event.agentId)
+    record.pending.set(event.request.id, { name: event.request.name, requestedAt: now().toISOString() })
+    if (record.pending.size > MAX_PENDING_PERMISSIONS) {
+      const oldest = record.pending.keys().next().value as string
+      record.pending.delete(oldest)
+    }
+  }
+
+  const recordResolved = (
+    event: Extract<PermissionEvent, { readonly type: 'resolved' }>,
+  ): void => {
+    if (event.workspaceId === null) return
+    const record = permissions.get(event.agentId)
+    if (record === undefined) return
+    const pending = record.pending.get(event.requestId)
+    if (pending === undefined) return
+    record.pending.delete(event.requestId)
+    record.resolved.push({
+      name: pending.name,
+      outcome: outcomeOf(event.resolution.behavior),
+      requestedAt: pending.requestedAt,
+      resolvedAt: now().toISOString(),
+    })
+    if (record.resolved.length > MAX_RESOLVED_PERMISSIONS) record.resolved.shift()
+  }
+
+  const recordPermissionEvent = (event: PermissionEvent): void => {
+    if (event.type === 'requested') recordRequested(event)
+    else recordResolved(event)
+  }
+
+  const permissionEntriesOf = (agentId: string): readonly ObservedEntry[] =>
+    (permissions.get(agentId)?.resolved ?? []).map((permission) => ({
+      permission: { name: permission.name, outcome: permission.outcome },
+      timing: { receivedAt: permission.requestedAt, endedAt: permission.resolvedAt },
+    }))
+
   const read = async (
     agentId: string,
     timeline: Timeline,
@@ -88,7 +171,7 @@ export const createObservationStore = ({ now }: ObservationClock) => {
       markGap(agentId)
       return {}
     }
-    return { entries: annotate(agentId, entries) }
+    return { entries: [...annotate(agentId, entries), ...permissionEntriesOf(agentId)] }
   }
 
   const observing = (source: SnapshotAgentSource): SnapshotAgentSource => {
@@ -103,5 +186,5 @@ export const createObservationStore = ({ now }: ObservationClock) => {
     }
   }
 
-  return { observing }
+  return { observing, recordPermissionEvent }
 }
