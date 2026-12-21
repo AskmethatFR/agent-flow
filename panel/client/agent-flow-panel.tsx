@@ -27,10 +27,11 @@ type BodyProps = {
   state: PanelState
   send: (requestId: string, answer: string) => Promise<AnswerReply>
   theme: PluginWorkspacePanelProps['theme']
+  compact: boolean
 }
 
 // The answers live here, above the poll states, so a failed poll keeps them; the panel keys Body by workspace.
-const Body = ({ state, send, theme }: BodyProps) => {
+const Body = ({ state, send, theme, compact }: BodyProps) => {
   const answers = useAnswers(send)
   if (state.kind === 'reply' && state.reply.kind === 'snapshot') {
     return (
@@ -45,6 +46,7 @@ const Body = ({ state, send, theme }: BodyProps) => {
         />
         <PlanRail
           snapshot={state.reply.snapshot}
+          compact={compact}
           textColor={theme.colors.foreground}
           errorColor={theme.colors.statusDanger}
           accentColor={theme.colors.accent}
@@ -97,7 +99,7 @@ export const AgentFlowPanel = ({ workspaceId, theme, layout }: PluginWorkspacePa
         textColor={theme.colors.foreground}
         errorColor={theme.colors.statusDanger}
       />
-      <Body key={detailWorkspaceId} state={state} send={send} theme={theme} />
+      <Body key={detailWorkspaceId} state={state} send={send} theme={theme} compact={layout.compact} />
     </ScrollView>
   )
 }
