@@ -3,7 +3,7 @@ import { Text, View } from 'react-native'
 import { AnswerForm, replyText } from './answer-form'
 import type { Answers } from './answer-form'
 import { toDisplayText } from './display-text.ts'
-import { useThemeColors } from './theme-context'
+import { pillStyle, useThemeColors } from './theme-context'
 import type { ThemeColors } from './theme-context'
 import type { SnapshotReply } from './use-snapshot-polling.ts'
 
@@ -41,18 +41,23 @@ const RequestCard = ({ blocking, children }: { blocking: boolean | undefined; ch
 
 export const QueueList = ({ queue, omittedRequests, requestsUnreadable, answers, textColor, accentColor }: QueueListProps) => (
   <View style={{ gap: 12 }}>
-    <Text accessibilityRole="header" style={{ color: textColor }}>
+    <Text accessibilityRole="header" style={{ color: textColor, fontSize: 16, fontWeight: '600' }}>
       To decide
     </Text>
-    {requestsUnreadable ? <Text style={{ color: textColor }}>Requests cannot be read</Text> : null}
-    {queue.length === 0 && !requestsUnreadable ? <Text style={{ color: textColor }}>Nothing to decide.</Text> : null}
+    {requestsUnreadable ? <Text style={{ color: textColor, fontSize: 14 }}>Requests cannot be read</Text> : null}
+    {queue.length === 0 && !requestsUnreadable ? <Text style={{ color: textColor, fontSize: 14 }}>Nothing to decide.</Text> : null}
     {queue.map(({ id, text, type, step, options, waitingTime, blocking, origin }) => (
       <RequestCard key={id} blocking={blocking}>
-        <Text style={{ color: textColor }}>{`${ORIGIN_LABELS[origin]}: ${toDisplayText(text)}`}</Text>
-        <Text style={{ color: textColor }}>{`Type: ${toDisplayText(type)}`}</Text>
-        <Text style={{ color: textColor }}>{`Step: ${step === null ? 'Issue-level' : toDisplayText(step)}`}</Text>
-        {waitingTime === null ? null : <Text style={{ color: textColor }}>{toDisplayText(waitingTime.label)}</Text>}
-        {blocking === true ? <Text style={{ color: accentColor }}>Blocking</Text> : null}
+        <Text style={{ color: textColor, fontSize: 14, fontWeight: '500' }}>{`${ORIGIN_LABELS[origin]}: ${toDisplayText(text)}`}</Text>
+        <Text style={{ color: textColor, fontSize: 12 }}>{`Type: ${toDisplayText(type)}`}</Text>
+        <Text style={{ color: textColor, fontSize: 12 }}>{`Step: ${step === null ? 'Issue-level' : toDisplayText(step)}`}</Text>
+        {waitingTime === null ? null : (
+          <Text style={{ color: textColor, fontSize: 13, fontWeight: '600' }}>{toDisplayText(waitingTime.label)}</Text>
+        )}
+        {/* The tests pin the accent as its text colour, so the pill is outlined like Current rather than filled. */}
+        {blocking === true ? (
+          <Text style={{ ...pillStyle, color: accentColor, borderWidth: 1, borderColor: accentColor }}>Blocking</Text>
+        ) : null}
         <AnswerForm
           requestId={id}
           requestText={text}

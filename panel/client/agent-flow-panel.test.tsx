@@ -354,9 +354,9 @@ describe('AgentFlowPanel theme and layout', () => {
     const panel = await renderPanel(async () => snapshotReply({ errors }))
 
     for (const content of ['#42', 'Add login', 'Write tests', 'todo']) {
-      expect(panel.styleOf(content)).toEqual({ color: '#fff' })
+      expect(panel.styleOf(content)?.color).toBe('#fff')
     }
-    expect(panel.styleOf('Snapshot errors')).toEqual({ color: '#f00' })
+    expect(panel.styleOf('Snapshot errors')?.color).toBe('#f00')
     expect(panel.styleOf('f · bad')).toEqual({ color: '#f00' })
     expect(panel.surface()).toBe('#000')
     await panel.unmount()
@@ -364,11 +364,11 @@ describe('AgentFlowPanel theme and layout', () => {
 
   it('colours the empty-plan copy from the foreground and the notices from foregroundMuted', async () => {
     const empty = await renderPanel(async () => snapshotReply({ steps: [] }))
-    expect(empty.styleOf('No steps yet.')).toEqual({ color: '#fff' })
+    expect(empty.styleOf('No steps yet.')?.color).toBe('#fff')
     await empty.unmount()
 
     const loading = await renderPanel(() => new Promise(() => {}))
-    expect(loading.styleOf('Loading the plan…')).toEqual({ color: '#aaa' })
+    expect(loading.styleOf('Loading the plan…')?.color).toBe('#aaa')
     await loading.unmount()
   })
 
@@ -958,7 +958,7 @@ describe('AgentFlowPanel to decide queue', () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [], requestsUnreadable: true }))
 
     expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Requests cannot be read', '#42', 'Add login', 'No steps yet.'])
-    expect(panel.styleOf('Requests cannot be read')).toEqual({ color: '#fff' })
+    expect(panel.styleOf('Requests cannot be read')?.color).toBe('#fff')
     await panel.unmount()
   })
 
@@ -996,13 +996,13 @@ describe('AgentFlowPanel to decide queue', () => {
 
   it('draws the heading, the empty copy and every request line in the foreground colour', async () => {
     const empty = await renderPanel(async () => snapshotReply())
-    expect(empty.styleOf('To decide')).toEqual({ color: '#fff' })
-    expect(empty.styleOf('Nothing to decide.')).toEqual({ color: '#fff' })
+    expect(empty.styleOf('To decide')?.color).toBe('#fff')
+    expect(empty.styleOf('Nothing to decide.')?.color).toBe('#fff')
     await empty.unmount()
 
     const panel = await renderPanel(async () => snapshotReply({ queue: [queued('r-1', 'Which table?', waiting)] }))
     for (const line of ['Request: Which table?', 'Type: question', 'Step: s4', '38 min']) {
-      expect(panel.styleOf(line)).toEqual({ color: '#fff' })
+      expect(panel.styleOf(line)?.color).toBe('#fff')
     }
     await panel.unmount()
   })
@@ -1056,9 +1056,9 @@ describe('AgentFlowPanel to decide queue', () => {
       'Step: s4',
       'Send',
     ])
-    expect(panel.styleOf('Blocking')).toEqual({ color: '#08f' })
-    expect(panel.styleOf('Request: Approve the rollout?')).toEqual({ color: '#fff' })
-    expect(panel.styleOf('Request: FYI only')).toEqual({ color: '#fff' })
+    expect(panel.styleOf('Blocking')?.color).toBe('#08f')
+    expect(panel.styleOf('Request: Approve the rollout?')?.color).toBe('#fff')
+    expect(panel.styleOf('Request: FYI only')?.color).toBe('#fff')
     await panel.unmount()
   })
 
@@ -1143,8 +1143,8 @@ describe('AgentFlowPanel current agent', () => {
   it('draws the role and the state in the foreground colour whatever the state', async () => {
     for (const state of ['running', 'stopped', 'unknown']) {
       const panel = await renderPanel(async () => withAgent(agentOf(state)))
-      expect(panel.styleOf('Agent: dev-a')).toEqual({ color: '#fff' })
-      expect(panel.styleOf(state)).toEqual({ color: '#fff' })
+      expect(panel.styleOf('Agent: dev-a')?.color).toBe('#fff')
+      expect(panel.styleOf(state)?.color).toBe('#fff')
       await panel.unmount()
     }
   })

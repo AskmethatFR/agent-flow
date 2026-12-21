@@ -320,7 +320,7 @@ describe('ActiveIssueStrip', () => {
     const renderer = await renderStrip(state)
 
     expect(textsOf(renderer.toJSON())).toEqual([copy])
-    expect((renderer.toJSON() as ReactTestRendererJSON).props.style).toEqual({ color })
+    expect((renderer.toJSON() as ReactTestRendererJSON).props.style.color).toBe(color)
     await act(async () => renderer.unmount())
   })
 })

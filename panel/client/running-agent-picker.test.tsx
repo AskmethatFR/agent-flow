@@ -112,9 +112,9 @@ describe('RunningAgentPicker', () => {
     const { renderer } = await renderPicker({ choices: [choice('w7'), choice('w8')], selected: choice('w7') })
     const json = renderer.toJSON()
 
-    expect(styleOf(json, 'Selected agent')).toEqual({ color: '#08f' })
+    expect(styleOf(json, 'Selected agent')?.color).toBe('#08f')
     expect(styleOf(json, 'Running agent · w7')).toEqual({ color: '#08f' })
-    expect(styleOf(json, 'running')).toEqual({ color: '#fff' })
+    expect(styleOf(json, 'running')?.color).toBe('#fff')
     expect(styleOf(json, 'Running agent · w8')).toEqual({ color: '#fff' })
     await act(async () => renderer.unmount())
   })

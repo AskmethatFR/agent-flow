@@ -56,7 +56,7 @@ const Body = ({ state, send, theme, compact }: BodyProps) => {
     )
   }
   const notice = state.kind === 'reply' ? 'refused' : state.kind
-  return <Text style={{ color: theme.colors.foregroundMuted }}>{NOTICE[notice]}</Text>
+  return <Text style={{ color: theme.colors.foregroundMuted, fontSize: 14 }}>{NOTICE[notice]}</Text>
 }
 
 export const AgentFlowPanel = ({ workspaceId, theme, layout }: PluginWorkspacePanelProps) => {

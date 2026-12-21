@@ -30,11 +30,16 @@ const ObservedRole = ({ step }: { step: RailStep }) => {
   ) : null
 }
 
-const PlanHeader = ({ snapshot, textColor }: { snapshot: Snapshot; textColor: string }) => (
+// The issue id and empty copy keep the foreground colour the tests pin; only size and weight follow the type scale.
+const PlanHeader = ({ snapshot, compact, textColor }: { snapshot: Snapshot; compact: boolean; textColor: string }) => (
   <>
-    {snapshot.issue === null ? null : <Text style={{ color: textColor }}>{toDisplayText(snapshot.issue)}</Text>}
-    {snapshot.title === null ? null : <Text style={{ color: textColor }}>{toDisplayText(snapshot.title)}</Text>}
-    {snapshot.steps.length === 0 ? <Text style={{ color: textColor }}>{emptyStepsCopyOf(snapshot.stepSource)}</Text> : null}
+    {snapshot.issue === null ? null : <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(snapshot.issue)}</Text>}
+    {snapshot.title === null ? null : (
+      <Text style={{ color: textColor, fontSize: compact ? 22 : 26, fontWeight: '600' }}>{toDisplayText(snapshot.title)}</Text>
+    )}
+    {snapshot.steps.length === 0 ? (
+      <Text style={{ color: textColor, fontSize: 14 }}>{emptyStepsCopyOf(snapshot.stepSource)}</Text>
+    ) : null}
   </>
 )
 
@@ -79,16 +84,18 @@ const StepSummary = ({ step, snapshot, textColor, accentColor }: StepSummaryProp
   <>
     <StepMarker step={step} />
     <ObservedRole step={step} />
-    <Text style={{ color: textColor }}>{titleOf(step)}</Text>
-    <Text style={{ color: textColor }}>{toDisplayText(step.status)}</Text>
+    <Text style={{ color: textColor, fontSize: 14, fontWeight: step.id === snapshot.currentStepId ? '600' : '500' }}>
+      {titleOf(step)}
+    </Text>
+    <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(step.status)}</Text>
     {step.timeSpent === null ? null : (
       <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(step.timeSpent.label)}</Text>
     )}
     <StepPills step={step} snapshot={snapshot} accentColor={accentColor} />
     {step.id === snapshot.currentStepId && snapshot.currentAgent !== null ? (
       <>
-        <Text style={{ color: textColor }}>{`Agent: ${toDisplayText(snapshot.currentAgent.role)}`}</Text>
-        <Text style={{ color: textColor }}>{snapshot.currentAgent.state}</Text>
+        <Text style={{ color: textColor, fontSize: 12 }}>{`Agent: ${toDisplayText(snapshot.currentAgent.role)}`}</Text>
+        <Text style={{ color: textColor, fontSize: 12 }}>{snapshot.currentAgent.state}</Text>
       </>
     ) : null}
   </>
@@ -147,7 +154,7 @@ const SnapshotErrors = ({ errors, errorColor }: { errors: Snapshot['errors']; er
   const colors = useThemeColors()
   return errors.length === 0 ? null : (
     <View style={{ ...cardStyle(colors), borderColor: errorColor }}>
-      <Text accessibilityRole="header" style={{ color: errorColor }}>
+      <Text accessibilityRole="header" style={{ color: errorColor, fontSize: 14, fontWeight: '600' }}>
         Snapshot errors
       </Text>
       {snapshotErrorLines(errors).map((row) => (
@@ -192,7 +199,7 @@ export const PlanRail = ({ snapshot, toDecide, compact, textColor, errorColor, a
           ) : null}
         </View>
         <View style={card}>
-          <PlanHeader snapshot={snapshot} textColor={textColor} />
+          <PlanHeader snapshot={snapshot} compact={compact} textColor={textColor} />
           <StepsRow
             snapshot={snapshot}
             compact={compact}

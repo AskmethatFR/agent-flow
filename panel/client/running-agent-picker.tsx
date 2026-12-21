@@ -31,9 +31,9 @@ export const RunningAgentPicker = ({
   const selectedRow =
     selected === null ? null : (
       <View>
-        <Text style={{ color: accentColor }}>Selected agent</Text>
+        <Text style={{ color: accentColor, fontSize: 12 }}>Selected agent</Text>
         <Text style={{ color: accentColor }}>{toDisplayText(selected.label)}</Text>
-        <Text style={{ color: textColor }}>{selected.state}</Text>
+        <Text style={{ color: textColor, fontSize: 12 }}>{selected.state}</Text>
       </View>
     )
   const selectedContent =
