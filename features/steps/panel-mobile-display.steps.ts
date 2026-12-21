@@ -8,7 +8,12 @@ import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc'
 import { decisionOf, openPanel, selectStep, stepOf, writeDecisions, writePlan } from '../support/panel-host.ts'
 import type { Handler, PanelWorld } from '../support/panel-host.ts'
 
-type PanelMobileWorld = PanelWorld & { width?: number; stepRows?: readonly string[]; polls?: number }
+type PanelMobileWorld = PanelWorld & {
+  width?: number
+  stepRows?: readonly string[]
+  requestTexts?: readonly string[]
+  polls?: number
+}
 
 const rowOf = (title: string): string => `${title} (todo)`
 
