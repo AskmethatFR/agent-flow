@@ -122,6 +122,8 @@ export type RenderedPanel = {
   propsOf(testID: string): Record<string, unknown>
   // The texts inside the host element with this testID, in render order; none when no element has it.
   textsIn(testID: string): string[]
+  // The texts of each host element with this testID, one list per element, in render order.
+  textGroupsIn(testID: string): string[][]
   update(workspaceId: string): Promise<void>
   notifyWorkspaceChange(): Promise<void>
   unmount(): Promise<void>
@@ -212,6 +214,10 @@ export const renderPanel = async (
         .findAll((node) => node.props.testID === testID && typeof node.type === 'string')
         .flatMap((holder) => holder.findAll((node) => hostType(node) === 'Text'))
         .map((text) => text.children.join('')),
+    textGroupsIn: (testID) =>
+      renderer.root
+        .findAll((node) => node.props.testID === testID && typeof node.type === 'string')
+        .map((holder) => holder.findAll((node) => hostType(node) === 'Text').map((text) => text.children.join(''))),
     update: async (workspaceId) => {
       await act(async () => {
         renderer.update(element(workspaceId))

@@ -190,6 +190,8 @@ describe('getSnapshot', () => {
         ],
         currentStepId: 's1',
         currentAgent: null,
+        // The Agents card rows core builds (agents.test.ts) pass through as they are.
+        agents: expect.any(Array),
         ci: passingCi,
         unattachedFacts: [],
         omittedUnattachedFacts: 0,

@@ -7,6 +7,7 @@ import { getRunningAgentsRpc, selectAgentRpc } from '../shared/agent-selection-r
 import { answerRequestRpc } from '../shared/answer-rpc.ts'
 import { getSnapshotRpc } from '../shared/snapshot-rpc.ts'
 import { ActiveIssueStrip } from './active-issue-strip'
+import { AgentsCard } from './agents-card.tsx'
 import { useAnswers } from './answer-form.tsx'
 import type { AnswerReply } from './answer-form.tsx'
 import { PlanRail } from './plan-rail.tsx'
@@ -39,25 +40,29 @@ const Body = ({ state, send, theme, compact }: BodyProps) => {
     // A plan-less workspace with nothing to decide drops the To decide card rather than say so.
     const nothingToShow = issue === null && queue.length === 0 && answers.last === null && !requestsUnreadable
     return (
-      <PlanRail
-        snapshot={state.reply.snapshot}
-        toDecide={
-          nothingToShow ? null : (
-            <QueueList
-              queue={queue}
-              omittedRequests={state.reply.snapshot.omittedRequests}
-              requestsUnreadable={requestsUnreadable}
-              answers={answers}
-              textColor={theme.colors.foreground}
-              accentColor={theme.colors.accent}
-            />
-          )
-        }
-        compact={compact}
-        textColor={theme.colors.foreground}
-        errorColor={theme.colors.statusDanger}
-        accentColor={theme.colors.accent}
-      />
+      <>
+        {/* Above the plan rail, whose snapshot errors close the panel. */}
+        <AgentsCard agents={state.reply.snapshot.agents} />
+        <PlanRail
+          snapshot={state.reply.snapshot}
+          toDecide={
+            nothingToShow ? null : (
+              <QueueList
+                queue={queue}
+                omittedRequests={state.reply.snapshot.omittedRequests}
+                requestsUnreadable={requestsUnreadable}
+                answers={answers}
+                textColor={theme.colors.foreground}
+                accentColor={theme.colors.accent}
+              />
+            )
+          }
+          compact={compact}
+          textColor={theme.colors.foreground}
+          errorColor={theme.colors.statusDanger}
+          accentColor={theme.colors.accent}
+        />
+      </>
     )
   }
   const notice = state.kind === 'reply' ? 'refused' : state.kind

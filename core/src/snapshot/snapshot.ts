@@ -16,6 +16,8 @@ import { scenarioDriftOf } from '../drift/scenario-diff'
 import { lostBaseOf, scopeRecordOf, scopeTamperOf, wideningOf } from '../drift/scope-record'
 import { standardTitlesOf } from '../drift/standard-steps'
 import { readPlanFile, unavailableError, unavailableErrors } from './agent-flow-file'
+import { agentsOf, modelsOf } from './agents'
+import type { AgentRow, RoleContext } from './agents'
 import type { AgentFlowFile, FileUnavailable } from './agent-flow-file'
 import { readCiStatus } from './ci-status'
 import type { CiState } from './ci-status'
@@ -252,6 +254,8 @@ export type Snapshot = {
   readonly stepSource?: 'observed'
   readonly currentStepId: string | null
   readonly currentAgent: CurrentAgent | null
+  // The Agents card rows (#355): absent when no plan is readable.
+  readonly agents?: readonly AgentRow[]
   readonly ci: CiFact | null
   readonly unattachedFacts: readonly SnapshotFact[]
   readonly omittedUnattachedFacts: number
@@ -364,6 +368,7 @@ const emptyStepDecisions = (): StepDecisions => ({ decisions: [], omitted: 0 })
 
 type GroupedDecisions = {
   readonly perStep: readonly { readonly step: PlanStep; readonly bucket: StepDecisions }[]
+  readonly models: ReadonlyMap<string, string>
   readonly errors: readonly ContractError[]
 }
 
@@ -373,10 +378,10 @@ const groupDecisions = (
 ): GroupedDecisions => {
   const buckets = steps.map((step) => ({ step, bucket: emptyStepDecisions() }))
   const grouped = new Map(buckets.map(({ step, bucket }) => [step.id, bucket] as const))
-  if (file === undefined) return { perStep: buckets, errors: [] }
+  if (file === undefined) return { perStep: buckets, models: new Map(), errors: [] }
   if (typeof file !== 'string') {
     const errors = file.unavailable === 'missing' ? [] : [unavailableError(decisionsFile, file.unavailable)]
-    return { perStep: buckets, errors }
+    return { perStep: buckets, models: new Map(), errors }
   }
   const { entries, errors } = readLocatedDecisions(file)
   const orphans: ContractError[] = []
@@ -398,7 +403,11 @@ const groupDecisions = (
       confidence: decision.confidence,
     })
   }
-  return { perStep: buckets, errors: [...errors, ...capErrors(decisionsFile, orphans)] }
+  return {
+    perStep: buckets,
+    models: modelsOf(entries.map(({ decision }) => decision)),
+    errors: [...errors, ...capErrors(decisionsFile, orphans)],
+  }
 }
 
 const testReportFile = 'test-report'
@@ -612,6 +621,19 @@ const planlessSnapshotOf = (files: SnapshotFiles, parts: PlanlessParts): Snapsho
   }
 }
 
+// The queue is read before the drift items join it: detected drift never pauses a role.
+// shortcut: past the cap of 50 requests, an omitted blocking request pauses nothing; count omitted ones if that shows.
+const roleContextOf = (
+  queue: readonly QueuedRequest[],
+  currentAgent: CurrentAgent | null,
+  current: PlanStep | null,
+  looping: ReadonlySet<string>,
+): RoleContext => ({
+  current: currentAgent,
+  paused: new Set(queue.filter(({ blocking }) => blocking).map(({ role }) => role)),
+  currentLoops: current !== null && looping.has(current.id),
+})
+
 export const buildSnapshot = (
   files: SnapshotFiles,
   now: Date,
@@ -639,7 +661,7 @@ export const buildSnapshot = (
     })
   }
   const { plan } = result
-  const { perStep, errors } = groupDecisions(plan.steps, files.decisions)
+  const { perStep, models, errors } = groupDecisions(plan.steps, files.decisions)
   const testReports = readReports(testReportFile, readTestReportFact, plan.steps, files.testReports ?? [])
   const mutationReports = readReports(mutationReportFile, readMutationReportFact, plan.steps, files.mutationReports ?? [])
   const factLines = readReports(verifiedFactEntryLabel, readFactLineFact, plan.steps, files.verifiedFacts?.entries ?? [])
@@ -662,12 +684,14 @@ export const buildSnapshot = (
     ...outOfSpec.candidates,
   ])
   const shownDrift = drift.items.slice(0, MAX_QUEUED_REQUESTS - queue.length)
+  const currentAgent = currentAgentOf(current, status)
   return {
     issue: plan.issue,
     title: plan.title,
     steps: perStep.map(({ step, bucket }) => toSnapshotStep(step, now, bucket, verified, ranSteps, looping)),
     currentStepId: current?.id ?? null,
-    currentAgent: currentAgentOf(current, status),
+    currentAgent,
+    agents: agentsOf(plan.steps, roleContextOf(queue, currentAgent, current, looping), models),
     ci,
     unattachedFacts: unattached.facts,
     omittedUnattachedFacts: unattached.omitted,
