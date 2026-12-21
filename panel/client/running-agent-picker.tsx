@@ -1,5 +1,6 @@
 import { Pressable, Text, View } from 'react-native'
 import { toDisplayText } from './display-text'
+import { useThemeColors } from './theme-context'
 import type { RunningAgentChoice, RunningAgentSelection } from './use-running-agent-selection'
 
 type RunningAgentPickerProps = {
@@ -12,6 +13,8 @@ type RunningAgentPickerProps = {
   accentColor: string
 }
 
+const ROW = { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 8, borderWidth: 1 } as const
+
 export const RunningAgentPicker = ({
   choices,
   selected,
@@ -21,7 +24,9 @@ export const RunningAgentPicker = ({
   textColor,
   accentColor,
 }: RunningAgentPickerProps) => {
+  const { border } = useThemeColors()
   if (choices.length === 0 && selected === null) return null
+  const row = { ...ROW, borderColor: border }
   const remaining = choices.filter(({ workspaceId }) => workspaceId !== selected?.workspaceId)
   const selectedRow =
     selected === null ? null : (
@@ -36,7 +41,7 @@ export const RunningAgentPicker = ({
       <Pressable
         testID={`running-agent-${selected.workspaceId}`}
         onPress={() => onOpen(selected.workspaceId)}
-        style={{ minHeight: 44, justifyContent: 'center' }}
+        style={{ ...row, borderColor: accentColor }}
       >
         {selectedRow}
       </Pressable>
@@ -44,13 +49,13 @@ export const RunningAgentPicker = ({
       selectedRow
     )
   return (
-    <View>
+    <View style={{ gap: 8 }}>
       {selectedContent}
       {selected !== null && onClear !== undefined ? (
         <Pressable
           testID="clear-running-agent-selection"
           onPress={onClear}
-          style={{ minHeight: 44, justifyContent: 'center' }}
+          style={row}
         >
           <Text style={{ color: textColor }}>Clear selection</Text>
         </Pressable>
@@ -60,7 +65,7 @@ export const RunningAgentPicker = ({
           key={choice.workspaceId}
           testID={`running-agent-${choice.workspaceId}`}
           onPress={() => onChoose(choice.workspaceId)}
-          style={{ minHeight: 44, justifyContent: 'center' }}
+          style={row}
         >
           <Text style={{ color: textColor }}>{toDisplayText(choice.label)}</Text>
         </Pressable>

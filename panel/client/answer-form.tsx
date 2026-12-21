@@ -3,6 +3,7 @@ import { Pressable, Text, TextInput, View } from 'react-native'
 import type { z } from 'zod'
 import type { answerRequestRpc } from '../shared/answer-rpc.ts'
 import { toDisplayText } from './display-text.ts'
+import { useThemeColors } from './theme-context'
 
 export type AnswerReply = z.output<typeof answerRequestRpc.output>
 
@@ -85,26 +86,38 @@ type AnswerFormProps = {
   accentColor: string
 }
 
+const BUTTON = { minHeight: 44, paddingHorizontal: 14, borderRadius: 8, borderWidth: 1, justifyContent: 'center', alignSelf: 'flex-start' } as const
+const FIELD = { minHeight: 44, padding: 12, borderRadius: 8, borderWidth: 1 } as const
+
 // A tap on an option only fills the one answer field, so a typed answer replaces it and Send sends what the field holds.
 export const AnswerForm = ({ requestId, requestText, options, answers, textColor, accentColor }: AnswerFormProps) => {
   const { answer, reply } = answers.draftOf(requestId)
+  const colors = useThemeColors()
+  const button = { ...BUTTON, borderColor: colors.border }
   return (
-    <View>
+    <View style={{ gap: 8 }}>
       {options.map((option, index) => (
-        <Pressable key={index} onPress={() => answers.change(requestId, option)}>
-          <Text style={{ color: accentColor }}>{toDisplayText(option)}</Text>
+        // biome-ignore lint/suspicious/noArrayIndexKey: options are a fixed list per request and may repeat, so the index is the stable key
+        <Pressable key={index} accessibilityRole="button" onPress={() => answers.change(requestId, option)} style={button}>
+          <Text style={{ color: textColor }}>{toDisplayText(option)}</Text>
         </Pressable>
       ))}
       <TextInput
         testID={`answer-${requestId}`}
         accessibilityLabel={`Answer to ${toDisplayText(requestText)}`}
         placeholder="Answer"
+        placeholderTextColor={colors.foregroundMuted}
         value={answer}
         onChangeText={(text) => answers.change(requestId, text)}
-        style={{ color: textColor }}
+        style={{ ...FIELD, color: textColor, borderColor: colors.border, backgroundColor: colors.surface0 }}
       />
-      <Pressable testID={`send-${requestId}`} accessibilityRole="button" onPress={() => answers.submit(requestId, requestText)}>
-        <Text style={{ color: accentColor }}>Send</Text>
+      <Pressable
+        testID={`send-${requestId}`}
+        accessibilityRole="button"
+        onPress={() => answers.submit(requestId, requestText)}
+        style={{ ...button, borderColor: accentColor, backgroundColor: accentColor }}
+      >
+        <Text style={{ color: colors.accentForeground, fontWeight: '600' }}>Send</Text>
       </Pressable>
       {reply === null ? null : <Text style={{ color: textColor }}>{replyText(reply)}</Text>}
     </View>

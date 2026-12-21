@@ -4,6 +4,8 @@ import { Pressable, Text, View } from 'react-native'
 import { toDisplayText } from './display-text.ts'
 import { snapshotErrorLines } from './snapshot-error-line'
 import { FactDetail, StepDetail } from './step-detail'
+import { cardStyle, decorative, pillStyle, useThemeColors } from './theme-context'
+import type { ThemeColors } from './theme-context'
 import type { SnapshotReply } from './use-snapshot-polling.ts'
 
 type Snapshot = Extract<SnapshotReply, { kind: 'snapshot' }>['snapshot']
@@ -21,8 +23,12 @@ type RailStep = Snapshot['steps'][number]
 const emptyStepsCopyOf = (stepSource: Snapshot['stepSource']): string =>
   stepSource === 'observed' ? 'No steps observed' : 'No steps yet.'
 
-const ObservedRole = ({ step, textColor }: { step: RailStep; textColor: string }) =>
-  step.origin === 'observed' ? <Text style={{ color: textColor }}>{toDisplayText(step.role)}</Text> : null
+const ObservedRole = ({ step }: { step: RailStep }) => {
+  const colors = useThemeColors()
+  return step.origin === 'observed' ? (
+    <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{toDisplayText(step.role)}</Text>
+  ) : null
+}
 
 const PlanHeader = ({ snapshot, textColor }: { snapshot: Snapshot; textColor: string }) => (
   <>
@@ -39,15 +45,46 @@ const titleOf = (step: RailStep): string => {
 
 type StepSummaryProps = { step: RailStep; snapshot: Snapshot; textColor: string; accentColor: string }
 
+// The marker repeats the status Text as a shape: done filled, in progress filled with a ring, todo hollow.
+const markerStyleOf = (step: RailStep, colors: ThemeColors) => {
+  const circle = { width: 14, height: 14, borderRadius: 999, borderWidth: 2 }
+  if (step.origin === 'proposed') return { ...circle, borderStyle: 'dashed', borderColor: colors.statusWarning } as const
+  if (step.status === 'done') return { ...circle, borderColor: colors.foregroundMuted, backgroundColor: colors.foregroundMuted }
+  if (step.status === 'in_progress') return { ...circle, borderColor: colors.surface2, backgroundColor: colors.accent }
+  return { ...circle, borderColor: colors.foregroundMuted }
+}
+
+const StepMarker = ({ step }: { step: RailStep }) => <View {...decorative} style={markerStyleOf(step, useThemeColors())} />
+
+// The Current pill keeps the accent as its text colour, so it is outlined rather than filled.
+const StepPills = ({ step, snapshot, accentColor }: { step: RailStep; snapshot: Snapshot; accentColor: string }) => {
+  const colors = useThemeColors()
+  const warning = colors.statusWarning
+  return (
+    <>
+      {step.id === snapshot.currentStepId ? (
+        <Text style={{ ...pillStyle, color: accentColor, borderWidth: 1, borderColor: accentColor }}>Current</Text>
+      ) : null}
+      {step.origin === 'proposed' ? (
+        <Text style={{ ...pillStyle, color: warning, borderWidth: 1, borderStyle: 'dashed', borderColor: warning }}>Proposed</Text>
+      ) : null}
+      {step.looping === true ? (
+        <Text style={{ ...pillStyle, color: colors.surface0, backgroundColor: warning }}>Looping</Text>
+      ) : null}
+    </>
+  )
+}
+
 const StepSummary = ({ step, snapshot, textColor, accentColor }: StepSummaryProps) => (
   <>
-    <ObservedRole step={step} textColor={textColor} />
+    <StepMarker step={step} />
+    <ObservedRole step={step} />
     <Text style={{ color: textColor }}>{titleOf(step)}</Text>
     <Text style={{ color: textColor }}>{toDisplayText(step.status)}</Text>
-    {step.timeSpent === null ? null : <Text style={{ color: textColor }}>{toDisplayText(step.timeSpent.label)}</Text>}
-    {step.id === snapshot.currentStepId ? <Text style={{ color: accentColor }}>Current</Text> : null}
-    {step.origin === 'proposed' ? <Text style={{ color: accentColor }}>Proposed</Text> : null}
-    {step.looping === true ? <Text style={{ color: accentColor }}>Looping</Text> : null}
+    {step.timeSpent === null ? null : (
+      <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(step.timeSpent.label)}</Text>
+    )}
+    <StepPills step={step} snapshot={snapshot} accentColor={accentColor} />
     {step.id === snapshot.currentStepId && snapshot.currentAgent !== null ? (
       <>
         <Text style={{ color: textColor }}>{`Agent: ${toDisplayText(snapshot.currentAgent.role)}`}</Text>
@@ -77,23 +114,50 @@ type StepsRowProps = {
   accentColor: string
 }
 
-const StepsRow = ({ snapshot, compact, selectedStepId, onPress, textColor, accentColor }: StepsRowProps) => (
-  <View testID="plan-steps-row" style={compact ? undefined : { flexDirection: 'row' }}>
-    {snapshot.steps.map((step) => (
-      <View key={step.id} style={compact ? undefined : { flex: 1 }}>
-        <Pressable
-          onPress={() => onPress(step.id)}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: step.id === selectedStepId }}
-          style={{ minHeight: 44 }}
-        >
-          <StepSummary step={step} snapshot={snapshot} textColor={textColor} accentColor={accentColor} />
-        </Pressable>
-        {compact && step.id === selectedStepId ? detailOf(step, textColor) : null}
-      </View>
-    ))}
-  </View>
-)
+// A selected cell is raised; a proposed one is outlined dashed in the warning tone; the rest keep an invisible border.
+const cellStyleOf = (step: RailStep, selected: boolean, colors: ThemeColors) => {
+  const cell = { minHeight: 44, padding: 10, borderRadius: 10, borderWidth: 1, gap: 4 }
+  if (selected) return { ...cell, borderColor: colors.border, backgroundColor: colors.surface2 }
+  if (step.origin === 'proposed') return { ...cell, borderStyle: 'dashed', borderColor: colors.statusWarning } as const
+  return { ...cell, borderColor: 'transparent' }
+}
+
+const StepsRow = ({ snapshot, compact, selectedStepId, onPress, textColor, accentColor }: StepsRowProps) => {
+  const colors = useThemeColors()
+  return (
+    <View testID="plan-steps-row" style={compact ? { gap: 8 } : { flexDirection: 'row', gap: 8 }}>
+      {snapshot.steps.map((step) => (
+        <View key={step.id} style={compact ? { gap: 8 } : { flex: 1, minWidth: 0 }}>
+          <Pressable
+            onPress={() => onPress(step.id)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: step.id === selectedStepId }}
+            style={cellStyleOf(step, step.id === selectedStepId, colors)}
+          >
+            <StepSummary step={step} snapshot={snapshot} textColor={textColor} accentColor={accentColor} />
+          </Pressable>
+          {compact && step.id === selectedStepId ? detailOf(step, textColor) : null}
+        </View>
+      ))}
+    </View>
+  )
+}
+
+const SnapshotErrors = ({ errors, errorColor }: { errors: Snapshot['errors']; errorColor: string }) => {
+  const colors = useThemeColors()
+  return errors.length === 0 ? null : (
+    <View style={{ ...cardStyle(colors), borderColor: errorColor }}>
+      <Text accessibilityRole="header" style={{ color: errorColor }}>
+        Snapshot errors
+      </Text>
+      {snapshotErrorLines(errors).map((row) => (
+        <Text key={row.key} style={{ color: errorColor }}>
+          {row.line}
+        </Text>
+      ))}
+    </View>
+  )
+}
 
 const RailFooter = ({ snapshot, textColor, errorColor }: { snapshot: Snapshot; textColor: string; errorColor: string }) => (
   <>
@@ -102,16 +166,7 @@ const RailFooter = ({ snapshot, textColor, errorColor }: { snapshot: Snapshot; t
           <FactDetail key={`${fact.origin}-${fact.source}-${fact.label}`} fact={fact} textColor={textColor} />
         ))
       : null}
-    {snapshot.errors.length === 0 ? null : (
-      <Text accessibilityRole="header" style={{ color: errorColor }}>
-        Snapshot errors
-      </Text>
-    )}
-    {snapshotErrorLines(snapshot.errors).map((row) => (
-      <Text key={row.key} style={{ color: errorColor }}>
-        {row.line}
-      </Text>
-    ))}
+    <SnapshotErrors errors={snapshot.errors} errorColor={errorColor} />
   </>
 )
 
@@ -120,22 +175,23 @@ export const PlanRail = ({ snapshot, toDecide, compact, textColor, errorColor, a
   // Wide opens on the current step until the operator presses one; compact shows nothing until a press.
   const selectedStepId = pressedStepId ?? (compact ? null : snapshot.currentStepId)
   const selectedStep = snapshot.steps.find((step) => step.id === selectedStepId)
+  const card = cardStyle(useThemeColors())
   // Wide: column-reverse draws the plan block (header, steps row) on top while To decide stays first in reading order;
   // row-reverse puts To decide on the right of the step detail. Compact keeps the plain vertical order.
   return (
-    <View>
-      <View testID="plan-layout" style={compact ? undefined : { flexDirection: 'column-reverse', gap: 24 }}>
-        <View testID="panel-columns" style={compact ? undefined : { flexDirection: 'row-reverse', gap: 24 }}>
-          <View testID="to-decide" style={compact ? undefined : { flex: 1 }}>
+    <View style={{ gap: 20 }}>
+      <View testID="plan-layout" style={compact ? { gap: 20 } : { flexDirection: 'column-reverse', gap: 20 }}>
+        <View testID="panel-columns" style={compact ? { gap: 20 } : { flexDirection: 'row-reverse', gap: 20 }}>
+          <View testID="to-decide" style={compact ? card : { ...card, flex: 1 }}>
             {toDecide}
           </View>
           {!compact && selectedStep !== undefined ? (
-            <View testID="step-detail" style={{ flex: 2 }}>
+            <View testID="step-detail" style={{ ...card, flex: 2 }}>
               {detailOf(selectedStep, textColor)}
             </View>
           ) : null}
         </View>
-        <View>
+        <View style={card}>
           <PlanHeader snapshot={snapshot} textColor={textColor} />
           <StepsRow
             snapshot={snapshot}

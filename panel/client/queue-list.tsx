@@ -1,7 +1,10 @@
+import type { ReactNode } from 'react'
 import { Text, View } from 'react-native'
-import { AnswerForm, replyText } from './answer-form.tsx'
-import type { Answers } from './answer-form.tsx'
+import { AnswerForm, replyText } from './answer-form'
+import type { Answers } from './answer-form'
 import { toDisplayText } from './display-text.ts'
+import { useThemeColors } from './theme-context'
+import type { ThemeColors } from './theme-context'
 import type { SnapshotReply } from './use-snapshot-polling.ts'
 
 type Snapshot = Extract<SnapshotReply, { kind: 'snapshot' }>['snapshot']
@@ -23,15 +26,28 @@ const ORIGIN_LABELS: Record<Snapshot['queue'][number]['origin'], string> = { req
 // "Requests cannot be read" shows whenever the snapshot says so, never from its error rows: drift items can
 // still be listed then, and must not hide that the agent's requests are not.
 // The last answered reply shows under its request while it is listed, then after the rows once it has left.
+const requestCardStyle = (blocking: boolean | undefined, colors: ThemeColors) => ({
+  backgroundColor: colors.surface0,
+  borderWidth: 1,
+  borderColor: blocking === true ? colors.statusWarning : colors.border,
+  borderRadius: 10,
+  padding: 12,
+  gap: 4,
+})
+
+const RequestCard = ({ blocking, children }: { blocking: boolean | undefined; children: ReactNode }) => (
+  <View style={requestCardStyle(blocking, useThemeColors())}>{children}</View>
+)
+
 export const QueueList = ({ queue, omittedRequests, requestsUnreadable, answers, textColor, accentColor }: QueueListProps) => (
-  <View>
+  <View style={{ gap: 12 }}>
     <Text accessibilityRole="header" style={{ color: textColor }}>
       To decide
     </Text>
     {requestsUnreadable ? <Text style={{ color: textColor }}>Requests cannot be read</Text> : null}
     {queue.length === 0 && !requestsUnreadable ? <Text style={{ color: textColor }}>Nothing to decide.</Text> : null}
     {queue.map(({ id, text, type, step, options, waitingTime, blocking, origin }) => (
-      <View key={id}>
+      <RequestCard key={id} blocking={blocking}>
         <Text style={{ color: textColor }}>{`${ORIGIN_LABELS[origin]}: ${toDisplayText(text)}`}</Text>
         <Text style={{ color: textColor }}>{`Type: ${toDisplayText(type)}`}</Text>
         <Text style={{ color: textColor }}>{`Step: ${step === null ? 'Issue-level' : toDisplayText(step)}`}</Text>
@@ -45,7 +61,7 @@ export const QueueList = ({ queue, omittedRequests, requestsUnreadable, answers,
           textColor={textColor}
           accentColor={accentColor}
         />
-      </View>
+      </RequestCard>
     ))}
     {
       // Stryker disable next-line OptionalChaining: equivalent, answers.last is not null past the || guard; TypeScript needs ?. in the callback

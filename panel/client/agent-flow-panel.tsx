@@ -12,6 +12,7 @@ import type { AnswerReply } from './answer-form.tsx'
 import { PlanRail } from './plan-rail.tsx'
 import { QueueList } from './queue-list.tsx'
 import { RunningAgentPicker } from './running-agent-picker'
+import { ThemeColorsContext } from './theme-context'
 import { useActiveIssues } from './use-active-issues'
 import { useRunningAgentSelection } from './use-running-agent-selection'
 import { useSnapshotPolling } from './use-snapshot-polling.ts'
@@ -74,33 +75,35 @@ export const AgentFlowPanel = ({ workspaceId, theme, layout }: PluginWorkspacePa
   const answerRequest = useRpc(answerRequestRpc)
   const send = (requestId: string, answer: string) => answerRequest({ workspaceId: detailWorkspaceId, requestId, answer })
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: theme.colors.surface0 }}
-      contentContainerStyle={{ padding: layout.compact ? 16 : 24 }}
-    >
-      <RunningAgentPicker
-        choices={runningAgents.choices}
-        selected={runningAgents.selected}
-        onChoose={(chosenWorkspaceId) => {
-          void runningAgents.choose(chosenWorkspaceId).then((accepted) => {
-            if (accepted) setOpenedWorkspaceId(null)
-          })
-        }}
-        onOpen={setOpenedWorkspaceId}
-        onClear={() => {
-          runningAgents.clear()
-          setOpenedWorkspaceId(null)
-        }}
-        textColor={theme.colors.foreground}
-        accentColor={theme.colors.accent}
-      />
-      <ActiveIssueStrip
-        state={activeIssues}
-        textColor={theme.colors.foreground}
-        errorColor={theme.colors.statusDanger}
-        compact={layout.compact}
-      />
-      <Body key={detailWorkspaceId} state={state} send={send} theme={theme} compact={layout.compact} />
-    </ScrollView>
+    <ThemeColorsContext.Provider value={theme.colors}>
+      <ScrollView
+        style={{ flex: 1, backgroundColor: theme.colors.surface0 }}
+        contentContainerStyle={{ padding: layout.compact ? 16 : 24, gap: 20, maxWidth: 1360, width: '100%', alignSelf: 'center' }}
+      >
+        <RunningAgentPicker
+          choices={runningAgents.choices}
+          selected={runningAgents.selected}
+          onChoose={(chosenWorkspaceId) => {
+            void runningAgents.choose(chosenWorkspaceId).then((accepted) => {
+              if (accepted) setOpenedWorkspaceId(null)
+            })
+          }}
+          onOpen={setOpenedWorkspaceId}
+          onClear={() => {
+            runningAgents.clear()
+            setOpenedWorkspaceId(null)
+          }}
+          textColor={theme.colors.foreground}
+          accentColor={theme.colors.accent}
+        />
+        <ActiveIssueStrip
+          state={activeIssues}
+          textColor={theme.colors.foreground}
+          errorColor={theme.colors.statusDanger}
+          compact={layout.compact}
+        />
+        <Body key={detailWorkspaceId} state={state} send={send} theme={theme} compact={layout.compact} />
+      </ScrollView>
+    </ThemeColorsContext.Provider>
   )
 }
