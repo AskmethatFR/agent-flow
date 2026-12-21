@@ -29,4 +29,9 @@ describe('AgentsCard', () => {
     ])
     expect(textsOf(renderer)).toEqual(['Agents', 'Dev A', 'Running', 'x', 'Not started · starts after Implement'])
   })
+
+  it('shows_the_model_after_the_state_with_hostile_text_stripped', async () => {
+    const renderer = await render([{ role: 'dev-a', label: 'Dev A', state: 'Running', model: 'opus\u202e' }])
+    expect(textsOf(renderer)).toEqual(['Agents', 'Dev A', 'Running', 'opus'])
+  })
 })

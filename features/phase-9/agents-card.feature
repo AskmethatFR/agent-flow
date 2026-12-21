@@ -1,5 +1,5 @@
 # context: Panel display
-# origin: #355, #371
+# origin: #355, #371, #373
 @feature:agents-card
 Feature: Agents card
 
@@ -35,6 +35,18 @@ Feature: Agents card
       | host    | text    |
       | stopped | Stopped |
       | unknown | Unknown |
+
+  @scenario:S5
+  Scenario: A row shows the latest model declared for its role
+    Given dev-a declared the models "sonnet" then "opus" in its decisions
+    When the operator opens the Agent Flow panel
+    Then the "Dev A" row shows the model "opus"
+
+  @scenario:S6
+  Scenario: A role with no declared model shows none
+    Given no decision of qa declares a model
+    When the operator opens the Agent Flow panel
+    Then the "QA" row shows no model text
 
   @scenario:S10
   Scenario: No plan, no Agents card

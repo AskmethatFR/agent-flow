@@ -132,4 +132,40 @@ describe('agents of the snapshot', () => {
   ])('shows_unknown_for_a_role_in_progress_without_host_state: %s', (_, text, status, role) => {
     expect(stateOf(text, role, status)).toBe('Unknown')
   })
+
+  const decision = (step: string, role: string, model?: string): string =>
+    JSON.stringify({
+      at: '2026-10-22T10:05:00Z',
+      step,
+      role,
+      ...(model === undefined ? {} : { model }),
+      kind: 'decision',
+      title: 'Pick the parser',
+      why: 'It reads the file once',
+      confidence: 'high',
+    })
+
+  const modelPlan = planText(step('s1', 'dev-a', 'done'), step('s2', 'qa'), step('s3', 'dev-a'))
+
+  const modelOf = (decisions: readonly string[], role: string): string | undefined =>
+    buildSnapshot({ plan: modelPlan, decisions: `${decisions.join('\n')}\n` }, now).agents?.find((row) => row.role === role)
+      ?.model
+
+  it('shows_the_model_of_the_last_decision_of_the_role_declaring_one', () => {
+    const decisions = [decision('s1', 'dev-a', 'sonnet'), decision('s2', 'qa', 'haiku'), decision('s3', 'dev-a', 'opus')]
+    expect(modelOf(decisions, 'dev-a')).toBe('opus')
+  })
+
+  it('keeps_the_declared_model_when_a_later_decision_declares_none', () => {
+    const decisions = [decision('s1', 'dev-a', 'sonnet'), decision('s3', 'dev-a')]
+    expect(modelOf(decisions, 'dev-a')).toBe('sonnet')
+  })
+
+  it('shows_no_model_when_no_decision_of_the_role_declares_one', () => {
+    const decisions = [decision('s1', 'dev-a', 'opus'), decision('s2', 'qa')]
+    const row = buildSnapshot({ plan: modelPlan, decisions: `${decisions.join('\n')}\n` }, now).agents?.find(
+      ({ role }) => role === 'qa',
+    )
+    expect(row).toEqual({ role: 'qa', label: 'QA', state: 'Not started · starts after Step s1' })
+  })
 })

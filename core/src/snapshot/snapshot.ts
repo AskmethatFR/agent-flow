@@ -16,7 +16,7 @@ import { scenarioDriftOf } from '../drift/scenario-diff'
 import { lostBaseOf, scopeRecordOf, scopeTamperOf, wideningOf } from '../drift/scope-record'
 import { standardTitlesOf } from '../drift/standard-steps'
 import { readPlanFile, unavailableError, unavailableErrors } from './agent-flow-file'
-import { agentsOf } from './agents'
+import { agentsOf, modelsOf } from './agents'
 import type { AgentRow } from './agents'
 import type { AgentFlowFile, FileUnavailable } from './agent-flow-file'
 import { readCiStatus } from './ci-status'
@@ -368,6 +368,7 @@ const emptyStepDecisions = (): StepDecisions => ({ decisions: [], omitted: 0 })
 
 type GroupedDecisions = {
   readonly perStep: readonly { readonly step: PlanStep; readonly bucket: StepDecisions }[]
+  readonly models: ReadonlyMap<string, string>
   readonly errors: readonly ContractError[]
 }
 
@@ -377,10 +378,10 @@ const groupDecisions = (
 ): GroupedDecisions => {
   const buckets = steps.map((step) => ({ step, bucket: emptyStepDecisions() }))
   const grouped = new Map(buckets.map(({ step, bucket }) => [step.id, bucket] as const))
-  if (file === undefined) return { perStep: buckets, errors: [] }
+  if (file === undefined) return { perStep: buckets, models: new Map(), errors: [] }
   if (typeof file !== 'string') {
     const errors = file.unavailable === 'missing' ? [] : [unavailableError(decisionsFile, file.unavailable)]
-    return { perStep: buckets, errors }
+    return { perStep: buckets, models: new Map(), errors }
   }
   const { entries, errors } = readLocatedDecisions(file)
   const orphans: ContractError[] = []
@@ -402,7 +403,11 @@ const groupDecisions = (
       confidence: decision.confidence,
     })
   }
-  return { perStep: buckets, errors: [...errors, ...capErrors(decisionsFile, orphans)] }
+  return {
+    perStep: buckets,
+    models: modelsOf(entries.map(({ decision }) => decision)),
+    errors: [...errors, ...capErrors(decisionsFile, orphans)],
+  }
 }
 
 const testReportFile = 'test-report'
@@ -643,7 +648,7 @@ export const buildSnapshot = (
     })
   }
   const { plan } = result
-  const { perStep, errors } = groupDecisions(plan.steps, files.decisions)
+  const { perStep, models, errors } = groupDecisions(plan.steps, files.decisions)
   const testReports = readReports(testReportFile, readTestReportFact, plan.steps, files.testReports ?? [])
   const mutationReports = readReports(mutationReportFile, readMutationReportFact, plan.steps, files.mutationReports ?? [])
   const factLines = readReports(verifiedFactEntryLabel, readFactLineFact, plan.steps, files.verifiedFacts?.entries ?? [])
@@ -673,7 +678,7 @@ export const buildSnapshot = (
     steps: perStep.map(({ step, bucket }) => toSnapshotStep(step, now, bucket, verified, ranSteps, looping)),
     currentStepId: current?.id ?? null,
     currentAgent,
-    agents: agentsOf(plan.steps, currentAgent),
+    agents: agentsOf(plan.steps, currentAgent, models),
     ci,
     unattachedFacts: unattached.facts,
     omittedUnattachedFacts: unattached.omitted,

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Given, Then } from '@cucumber/cucumber'
-import { stepOf, writePlan } from '../support/panel-host.ts'
+import { decisionOf, stepOf, writeDecisions, writePlan } from '../support/panel-host.ts'
 import type { PanelWorld } from '../support/panel-host.ts'
 
 const roleStep = (id: string, role: string, status = 'todo', title = `Step ${id}`): Record<string, unknown> => ({
@@ -15,15 +15,12 @@ const writeRoles = (world: PanelWorld, steps: readonly Record<string, unknown>[]
   writePlan(world, { issue: '#371', title: 'Agents card', steps })
 }
 
-// The card shows its heading, then each row's label and state, in order.
-const rowsOf = (world: PanelWorld): [string, string][] => {
-  const [, ...cells] = world.panel.textsIn('agents-card')
-  const rows: [string, string][] = []
-  for (let index = 0; index < cells.length; index += 2) rows.push([cells[index] as string, cells[index + 1] as string])
-  return rows
-}
+// Each row's texts, in order: its label, its state, then its model when one is declared.
+const rowsOf = (world: PanelWorld): string[][] => world.panel.textGroupsIn('agent-row')
 
-const stateIn = (world: PanelWorld, label: string): string | undefined => rowsOf(world).find(([row]) => row === label)?.[1]
+const rowIn = (world: PanelWorld, label: string): string[] => rowsOf(world).find(([row]) => row === label) ?? []
+
+const stateIn = (world: PanelWorld, label: string): string | undefined => rowIn(world, label)[1]
 
 // dev-a holds the step in progress; the other roles have not started.
 const devAIsCurrent = (world: PanelWorld, status: string): void => {
@@ -65,6 +62,32 @@ Given(
   },
 )
 
+// dev-a and qa share the plan; each decision names its own role and, when given, its model.
+const writeModels = (world: PanelWorld, decisions: readonly [string, string, string?][]): void => {
+  writeRoles(world, [roleStep('s1', 'dev-a', 'done', 'Implement'), roleStep('s2', 'qa')])
+  writeDecisions(
+    world,
+    decisions.map(([step, role, model]) => ({
+      ...decisionOf(step, `Decision of ${role}`, undefined, [], role),
+      ...(model === undefined ? {} : { model }),
+    })),
+  )
+}
+
+Given('dev-a declared the models {string} then {string} in its decisions', function (this: PanelWorld, first: string, last: string): void {
+  writeModels(this, [
+    ['s1', 'dev-a', first],
+    ['s1', 'dev-a', last],
+  ])
+})
+
+Given('no decision of qa declares a model', function (this: PanelWorld): void {
+  writeModels(this, [
+    ['s1', 'dev-a', 'opus'],
+    ['s2', 'qa'],
+  ])
+})
+
 Given('a workspace with no readable plan', function (this: PanelWorld): void {
   this.root = realpathSync(mkdtempSync(join(tmpdir(), 'agents-card-')))
   mkdirSync(join(this.root, '.agent-flow'))
@@ -91,6 +114,15 @@ Then('its row shows {string}', function (this: PanelWorld, state: string): void 
 
 Then('the {string} row shows {string}', function (this: PanelWorld, label: string, state: string): void {
   assert.equal(stateIn(this, label), state)
+})
+
+Then('the {string} row shows the model {string}', function (this: PanelWorld, label: string, model: string): void {
+  assert.equal(rowIn(this, label)[2], model)
+})
+
+// Past its label and state, a row shows only its model.
+Then('the {string} row shows no model text', function (this: PanelWorld, label: string): void {
+  assert.equal(rowIn(this, label).length, 2, JSON.stringify(rowsOf(this)))
 })
 
 Then('the panel shows no Agents card', function (this: PanelWorld): void {

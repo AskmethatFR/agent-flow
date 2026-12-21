@@ -14,9 +14,12 @@ export const AgentsCard = ({ agents }: { agents: Agents }) => {
         Agents
       </Text>
       {agents.map((agent) => (
-        <View key={agent.role} style={{ gap: 2 }}>
+        <View key={agent.role} testID="agent-row" style={{ gap: 2 }}>
           <Text style={{ color: colors.foreground, fontSize: 14 }}>{toDisplayText(agent.label)}</Text>
           <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{toDisplayText(agent.state)}</Text>
+          {agent.model === undefined ? null : (
+            <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{toDisplayText(agent.model)}</Text>
+          )}
         </View>
       ))}
     </View>
