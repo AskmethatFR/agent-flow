@@ -122,7 +122,8 @@ When('the operator opens the Agent Flow panel', async function (this: PanelWorld
   await openPanel(this)
 })
 
-Then(/^the strip shows (.+)$/, function (this: PanelWorld, scopeEvidence: string): void {
+// The desktop cards row has its own step (panel-desktop-side-column.steps.ts).
+Then(/^the strip shows (?!\d+ cards in a row)(.+)$/, function (this: PanelWorld, scopeEvidence: string): void {
   const texts = this.texts
   if (scopeEvidence === 'only that issue, labelled "Current workspace only"') {
     const scopeAt = texts.indexOf('Current workspace only')

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ScrollView, Text } from 'react-native'
+import { ScrollView, Text, View } from 'react-native'
 import { useRpc } from '@getpaseo/plugin/client'
 import type { PluginWorkspacePanelProps } from '@getpaseo/plugin/client'
 import { getActiveIssuesRpc } from '../shared/active-issues-rpc.ts'
@@ -27,29 +27,36 @@ type BodyProps = {
   state: PanelState
   send: (requestId: string, answer: string) => Promise<AnswerReply>
   theme: PluginWorkspacePanelProps['theme']
+  compact: boolean
 }
 
 // The answers live here, above the poll states, so a failed poll keeps them; the panel keys Body by workspace.
-const Body = ({ state, send, theme }: BodyProps) => {
+const Body = ({ state, send, theme, compact }: BodyProps) => {
   const answers = useAnswers(send)
   if (state.kind === 'reply' && state.reply.kind === 'snapshot') {
+    // Wide puts To decide in a side column on the right; row-reverse keeps it first in reading order, as on compact.
     return (
-      <>
-        <QueueList
-          queue={state.reply.snapshot.queue}
-          omittedRequests={state.reply.snapshot.omittedRequests}
-          requestsUnreadable={state.reply.snapshot.requestsUnreadable}
-          answers={answers}
-          textColor={theme.colors.foreground}
-          accentColor={theme.colors.accent}
-        />
-        <PlanRail
-          snapshot={state.reply.snapshot}
-          textColor={theme.colors.foreground}
-          errorColor={theme.colors.statusDanger}
-          accentColor={theme.colors.accent}
-        />
-      </>
+      <View testID="panel-columns" style={compact ? undefined : { flexDirection: 'row-reverse', gap: 24 }}>
+        <View testID="to-decide" style={compact ? undefined : { flex: 1 }}>
+          <QueueList
+            queue={state.reply.snapshot.queue}
+            omittedRequests={state.reply.snapshot.omittedRequests}
+            requestsUnreadable={state.reply.snapshot.requestsUnreadable}
+            answers={answers}
+            textColor={theme.colors.foreground}
+            accentColor={theme.colors.accent}
+          />
+        </View>
+        <View style={compact ? undefined : { flex: 2 }}>
+          <PlanRail
+            snapshot={state.reply.snapshot}
+            compact={compact}
+            textColor={theme.colors.foreground}
+            errorColor={theme.colors.statusDanger}
+            accentColor={theme.colors.accent}
+          />
+        </View>
+      </View>
     )
   }
   const notice = state.kind === 'reply' ? 'refused' : state.kind
@@ -96,8 +103,9 @@ export const AgentFlowPanel = ({ workspaceId, theme, layout }: PluginWorkspacePa
         state={activeIssues}
         textColor={theme.colors.foreground}
         errorColor={theme.colors.statusDanger}
+        compact={layout.compact}
       />
-      <Body key={detailWorkspaceId} state={state} send={send} theme={theme} />
+      <Body key={detailWorkspaceId} state={state} send={send} theme={theme} compact={layout.compact} />
     </ScrollView>
   )
 }

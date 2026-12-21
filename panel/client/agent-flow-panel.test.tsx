@@ -526,7 +526,7 @@ describe('AgentFlowPanel step detail', () => {
       confidence: 'medium',
     })
     const steps = [stepWith('s1', 'Design', [full]), stepWith('s2', 'Implement', [])]
-    const panel = await renderPanel(async () => snapshotReply({ steps }))
+    const panel = await renderPanel(async () => snapshotReply({ steps }), { compact: true })
 
     await panel.press('Design (todo)')
 
