@@ -10,6 +10,13 @@ Feature: Read the plan on a desktop
     Then the 7 steps appear side by side in plan order, each with its role, title, status and time
     And the Current marker is on the current step only
 
+  @scenario:S2
+  Scenario: A selected step opens its detail in the main column
+    Given a step with one decision and one verified fact, and the layout is wide
+    When the operator selects the step
+    Then the decision and the fact show in the detail column beside the To decide column
+    And the steps stay in their row
+
   @scenario:S3
   Scenario: To decide shows in a side column in snapshot order
     Given a queue of 3 requests in snapshot order and 1 omitted, and the layout is wide

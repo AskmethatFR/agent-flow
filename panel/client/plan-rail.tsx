@@ -22,18 +22,52 @@ const emptyStepsCopyOf = (stepSource: Snapshot['stepSource']): string =>
 const ObservedRole = ({ step, textColor }: { step: RailStep; textColor: string }) =>
   step.origin === 'observed' ? <Text style={{ color: textColor }}>{toDisplayText(step.role)}</Text> : null
 
-export const PlanRail = ({ snapshot, compact, textColor, errorColor, accentColor }: PlanRailProps) => {
+const PlanHeader = ({ snapshot, textColor }: { snapshot: Snapshot; textColor: string }) => (
+  <>
+    {snapshot.issue === null ? null : <Text style={{ color: textColor }}>{toDisplayText(snapshot.issue)}</Text>}
+    {snapshot.title === null ? null : <Text style={{ color: textColor }}>{toDisplayText(snapshot.title)}</Text>}
+    {snapshot.steps.length === 0 ? <Text style={{ color: textColor }}>{emptyStepsCopyOf(snapshot.stepSource)}</Text> : null}
+  </>
+)
+
+type StepSummaryProps = { step: RailStep; snapshot: Snapshot; textColor: string; accentColor: string }
+
+const StepSummary = ({ step, snapshot, textColor, accentColor }: StepSummaryProps) => (
+  <>
+    <ObservedRole step={step} textColor={textColor} />
+    <Text style={{ color: textColor }}>{`${toDisplayText(step.title)} (${toDisplayText(step.status)})`}</Text>
+    {step.timeSpent === null ? null : <Text style={{ color: textColor }}>{toDisplayText(step.timeSpent.label)}</Text>}
+    {step.id === snapshot.currentStepId ? <Text style={{ color: accentColor }}>Current</Text> : null}
+    {step.origin === 'proposed' ? <Text style={{ color: accentColor }}>Proposed</Text> : null}
+    {step.looping === true ? <Text style={{ color: accentColor }}>Looping</Text> : null}
+    {step.id === snapshot.currentStepId && snapshot.currentAgent !== null ? (
+      <>
+        <Text style={{ color: textColor }}>{`Agent: ${toDisplayText(snapshot.currentAgent.role)}`}</Text>
+        <Text style={{ color: textColor }}>{snapshot.currentAgent.state}</Text>
+      </>
+    ) : null}
+  </>
+)
+
+export const PlanRail =({ snapshot, compact, textColor, errorColor, accentColor }: PlanRailProps) => {
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null)
-  const rowStyle = compact ? undefined : { flexDirection: 'row' as const }
   const cellStyle = compact ? undefined : { flex: 1 }
+  const selectedStep = snapshot.steps.find((step) => step.id === selectedStepId)
+  const detailOf = (step: RailStep) => (
+    <StepDetail
+      status={step.status}
+      ranTool={step.ranTool}
+      decisions={step.decisions}
+      omittedDecisions={step.omittedDecisions}
+      facts={step.facts}
+      textColor={textColor}
+    />
+  )
   return (
     <View>
-      {snapshot.issue === null ? null : <Text style={{ color: textColor }}>{toDisplayText(snapshot.issue)}</Text>}
-      {snapshot.title === null ? null : <Text style={{ color: textColor }}>{toDisplayText(snapshot.title)}</Text>}
-      {snapshot.steps.length === 0 ? (
-        <Text style={{ color: textColor }}>{emptyStepsCopyOf(snapshot.stepSource)}</Text>
-      ) : null}
-      <View testID="plan-steps-row" style={rowStyle}>
+      <PlanHeader snapshot={snapshot} textColor={textColor} />
+      <View style={compact ? undefined : { flexDirection: 'row', gap: 24 }}>
+      <View testID="plan-steps-row" style={compact ? undefined : { flexDirection: 'row', flex: 2 }}>
         {snapshot.steps.map((step) => (
           <View key={step.id} style={cellStyle}>
             <Pressable
@@ -42,33 +76,17 @@ export const PlanRail = ({ snapshot, compact, textColor, errorColor, accentColor
               accessibilityState={{ expanded: step.id === selectedStepId }}
               style={{ minHeight: 44 }}
             >
-              <ObservedRole step={step} textColor={textColor} />
-              <Text style={{ color: textColor }}>{`${toDisplayText(step.title)} (${toDisplayText(step.status)})`}</Text>
-              {step.timeSpent === null ? null : (
-                <Text style={{ color: textColor }}>{toDisplayText(step.timeSpent.label)}</Text>
-              )}
-              {step.id === snapshot.currentStepId ? <Text style={{ color: accentColor }}>Current</Text> : null}
-              {step.origin === 'proposed' ? <Text style={{ color: accentColor }}>Proposed</Text> : null}
-              {step.looping === true ? <Text style={{ color: accentColor }}>Looping</Text> : null}
-              {step.id === snapshot.currentStepId && snapshot.currentAgent !== null ? (
-                <>
-                  <Text style={{ color: textColor }}>{`Agent: ${toDisplayText(snapshot.currentAgent.role)}`}</Text>
-                  <Text style={{ color: textColor }}>{snapshot.currentAgent.state}</Text>
-                </>
-              ) : null}
+              <StepSummary step={step} snapshot={snapshot} textColor={textColor} accentColor={accentColor} />
             </Pressable>
-            {step.id === selectedStepId ? (
-              <StepDetail
-                status={step.status}
-                ranTool={step.ranTool}
-                decisions={step.decisions}
-                omittedDecisions={step.omittedDecisions}
-                facts={step.facts}
-                textColor={textColor}
-              />
-            ) : null}
+            {compact && step.id === selectedStepId ? detailOf(step) : null}
           </View>
         ))}
+      </View>
+      {!compact && selectedStep !== undefined ? (
+        <View testID="step-detail" style={{ flex: 1 }}>
+          {detailOf(selectedStep)}
+        </View>
+      ) : null}
       </View>
       {snapshot.stepSource === 'observed'
         ? snapshot.unattachedFacts.map((fact) => (
