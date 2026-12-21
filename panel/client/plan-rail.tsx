@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { toDisplayText } from './display-text.ts'
 import { snapshotErrorLines } from './snapshot-error-line'
@@ -9,6 +10,7 @@ type Snapshot = Extract<SnapshotReply, { kind: 'snapshot' }>['snapshot']
 
 type PlanRailProps = {
   snapshot: Snapshot
+  toDecide: ReactNode
   compact: boolean
   textColor: string
   errorColor: string
@@ -55,60 +57,97 @@ const StepSummary = ({ step, snapshot, textColor, accentColor }: StepSummaryProp
   </>
 )
 
-export const PlanRail =({ snapshot, compact, textColor, errorColor, accentColor }: PlanRailProps) => {
-  const [selectedStepId, setSelectedStepId] = useState<string | null>(null)
-  const cellStyle = compact ? undefined : { flex: 1 }
+const detailOf = (step: RailStep, textColor: string) => (
+  <StepDetail
+    status={step.status}
+    ranTool={step.ranTool}
+    decisions={step.decisions}
+    omittedDecisions={step.omittedDecisions}
+    facts={step.facts}
+    textColor={textColor}
+  />
+)
+
+type StepsRowProps = {
+  snapshot: Snapshot
+  compact: boolean
+  selectedStepId: string | null
+  onPress: (stepId: string) => void
+  textColor: string
+  accentColor: string
+}
+
+const StepsRow = ({ snapshot, compact, selectedStepId, onPress, textColor, accentColor }: StepsRowProps) => (
+  <View testID="plan-steps-row" style={compact ? undefined : { flexDirection: 'row' }}>
+    {snapshot.steps.map((step) => (
+      <View key={step.id} style={compact ? undefined : { flex: 1 }}>
+        <Pressable
+          onPress={() => onPress(step.id)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: step.id === selectedStepId }}
+          style={{ minHeight: 44 }}
+        >
+          <StepSummary step={step} snapshot={snapshot} textColor={textColor} accentColor={accentColor} />
+        </Pressable>
+        {compact && step.id === selectedStepId ? detailOf(step, textColor) : null}
+      </View>
+    ))}
+  </View>
+)
+
+const RailFooter = ({ snapshot, textColor, errorColor }: { snapshot: Snapshot; textColor: string; errorColor: string }) => (
+  <>
+    {snapshot.stepSource === 'observed'
+      ? snapshot.unattachedFacts.map((fact) => (
+          <FactDetail key={`${fact.origin}-${fact.source}-${fact.label}`} fact={fact} textColor={textColor} />
+        ))
+      : null}
+    {snapshot.errors.length === 0 ? null : (
+      <Text accessibilityRole="header" style={{ color: errorColor }}>
+        Snapshot errors
+      </Text>
+    )}
+    {snapshotErrorLines(snapshot.errors).map((row) => (
+      <Text key={row.key} style={{ color: errorColor }}>
+        {row.line}
+      </Text>
+    ))}
+  </>
+)
+
+export const PlanRail = ({ snapshot, toDecide, compact, textColor, errorColor, accentColor }: PlanRailProps) => {
+  const [pressedStepId, setPressedStepId] = useState<string | null>(null)
+  // Wide opens on the current step until the operator presses one; compact shows nothing until a press.
+  const selectedStepId = pressedStepId ?? (compact ? null : snapshot.currentStepId)
   const selectedStep = snapshot.steps.find((step) => step.id === selectedStepId)
-  const detailOf = (step: RailStep) => (
-    <StepDetail
-      status={step.status}
-      ranTool={step.ranTool}
-      decisions={step.decisions}
-      omittedDecisions={step.omittedDecisions}
-      facts={step.facts}
-      textColor={textColor}
-    />
-  )
+  // Wide: column-reverse draws the plan block (header, steps row) on top while To decide stays first in reading order;
+  // row-reverse puts To decide on the right of the step detail. Compact keeps the plain vertical order.
   return (
     <View>
-      <PlanHeader snapshot={snapshot} textColor={textColor} />
-      <View style={compact ? undefined : { flexDirection: 'row', gap: 24 }}>
-      <View testID="plan-steps-row" style={compact ? undefined : { flexDirection: 'row', flex: 2 }}>
-        {snapshot.steps.map((step) => (
-          <View key={step.id} style={cellStyle}>
-            <Pressable
-              onPress={() => setSelectedStepId(step.id)}
-              accessibilityRole="button"
-              accessibilityState={{ expanded: step.id === selectedStepId }}
-              style={{ minHeight: 44 }}
-            >
-              <StepSummary step={step} snapshot={snapshot} textColor={textColor} accentColor={accentColor} />
-            </Pressable>
-            {compact && step.id === selectedStepId ? detailOf(step) : null}
+      <View testID="plan-layout" style={compact ? undefined : { flexDirection: 'column-reverse', gap: 24 }}>
+        <View testID="panel-columns" style={compact ? undefined : { flexDirection: 'row-reverse', gap: 24 }}>
+          <View testID="to-decide" style={compact ? undefined : { flex: 1 }}>
+            {toDecide}
           </View>
-        ))}
-      </View>
-      {!compact && selectedStep !== undefined ? (
-        <View testID="step-detail" style={{ flex: 1 }}>
-          {detailOf(selectedStep)}
+          {!compact && selectedStep !== undefined ? (
+            <View testID="step-detail" style={{ flex: 2 }}>
+              {detailOf(selectedStep, textColor)}
+            </View>
+          ) : null}
         </View>
-      ) : null}
+        <View>
+          <PlanHeader snapshot={snapshot} textColor={textColor} />
+          <StepsRow
+            snapshot={snapshot}
+            compact={compact}
+            selectedStepId={selectedStepId}
+            onPress={setPressedStepId}
+            textColor={textColor}
+            accentColor={accentColor}
+          />
+        </View>
       </View>
-      {snapshot.stepSource === 'observed'
-        ? snapshot.unattachedFacts.map((fact) => (
-            <FactDetail key={`${fact.origin}-${fact.source}-${fact.label}`} fact={fact} textColor={textColor} />
-          ))
-        : null}
-      {snapshot.errors.length === 0 ? null : (
-        <Text accessibilityRole="header" style={{ color: errorColor }}>
-          Snapshot errors
-        </Text>
-      )}
-      {snapshotErrorLines(snapshot.errors).map((row) => (
-        <Text key={row.key} style={{ color: errorColor }}>
-          {row.line}
-        </Text>
-      ))}
+      <RailFooter snapshot={snapshot} textColor={textColor} errorColor={errorColor} />
     </View>
   )
 }

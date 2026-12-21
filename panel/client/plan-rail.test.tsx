@@ -36,7 +36,7 @@ const renderRail = async (snapshot: Snapshot) => {
   let renderer!: ReturnType<typeof create>
   await act(async () => {
     renderer = create(
-      <PlanRail snapshot={snapshot} compact textColor="#fff" errorColor="#f00" accentColor="#08f" />,
+      <PlanRail snapshot={snapshot} toDecide={null} compact textColor="#fff" errorColor="#f00" accentColor="#08f" />,
     )
   })
   return renderer

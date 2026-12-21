@@ -47,4 +47,20 @@ describe('panel-desktop-display layout rulings', () => {
   it('step_title_and_status_two_texts_blank_title_untitled', () => {
     runScenario('S7')
   }, 30_000)
+
+  it('wide_opens_on_the_current_step_detail', () => {
+    runScenario('S8')
+  }, 30_000)
+
+  it('wide_press_selects_the_other_step_instead', () => {
+    runScenario('S9')
+  }, 30_000)
+
+  it('compact_shows_no_step_detail_until_a_press', () => {
+    runScenario('S10')
+  }, 30_000)
+
+  it('wide_steps_row_on_top_detail_and_to_decide_below', () => {
+    runScenario('S11')
+  }, 30_000)
 })

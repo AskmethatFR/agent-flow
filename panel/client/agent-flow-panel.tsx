@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ScrollView, Text, View } from 'react-native'
+import { ScrollView, Text } from 'react-native'
 import { useRpc } from '@getpaseo/plugin/client'
 import type { PluginWorkspacePanelProps } from '@getpaseo/plugin/client'
 import { getActiveIssuesRpc } from '../shared/active-issues-rpc.ts'
@@ -34,10 +34,10 @@ type BodyProps = {
 const Body = ({ state, send, theme, compact }: BodyProps) => {
   const answers = useAnswers(send)
   if (state.kind === 'reply' && state.reply.kind === 'snapshot') {
-    // Wide puts To decide in a side column on the right; row-reverse keeps it first in reading order, as on compact.
     return (
-      <View testID="panel-columns" style={compact ? undefined : { flexDirection: 'row-reverse', gap: 24 }}>
-        <View testID="to-decide" style={compact ? undefined : { flex: 1 }}>
+      <PlanRail
+        snapshot={state.reply.snapshot}
+        toDecide={
           <QueueList
             queue={state.reply.snapshot.queue}
             omittedRequests={state.reply.snapshot.omittedRequests}
@@ -46,17 +46,12 @@ const Body = ({ state, send, theme, compact }: BodyProps) => {
             textColor={theme.colors.foreground}
             accentColor={theme.colors.accent}
           />
-        </View>
-        <View style={compact ? undefined : { flex: 2 }}>
-          <PlanRail
-            snapshot={state.reply.snapshot}
-            compact={compact}
-            textColor={theme.colors.foreground}
-            errorColor={theme.colors.statusDanger}
-            accentColor={theme.colors.accent}
-          />
-        </View>
-      </View>
+        }
+        compact={compact}
+        textColor={theme.colors.foreground}
+        errorColor={theme.colors.statusDanger}
+        accentColor={theme.colors.accent}
+      />
     )
   }
   const notice = state.kind === 'reply' ? 'refused' : state.kind

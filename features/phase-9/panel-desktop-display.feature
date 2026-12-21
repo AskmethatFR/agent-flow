@@ -54,3 +54,28 @@ Feature: Read the plan on a desktop
     When the operator opens the Agent Flow panel
     Then each step shows its title, then its status, as two texts
     And the step with a blank title shows "Untitled step"
+
+  @scenario:S8
+  Scenario: A wide screen opens on the current step's detail
+    Given a plan whose current step and another step each have a decision, and the layout is wide
+    When the operator opens the Agent Flow panel
+    Then the detail column shows the decision of the current step
+
+  @scenario:S9
+  Scenario: Pressing another step on a wide screen selects it instead
+    Given a plan whose current step and another step each have a decision, and the layout is wide
+    When the operator presses the other step
+    Then the detail column shows the decision of the other step only
+
+  @scenario:S10
+  Scenario: A compact screen shows no step detail until a press
+    Given a plan whose current step and another step each have a decision, and the layout is compact
+    When the operator opens the Agent Flow panel
+    Then no step detail shows
+
+  @scenario:S11
+  Scenario: The steps row spans the top, with the detail and To decide side by side below
+    Given a plan whose current step and another step each have a decision, and the layout is wide
+    When the operator presses the other step
+    Then the steps row sits above the detail column and the To decide column, side by side
+    And To decide comes before the plan in reading order
