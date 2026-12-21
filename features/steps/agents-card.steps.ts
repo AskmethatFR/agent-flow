@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import * as fs from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Given, Then } from '@cucumber/cucumber'
-import { decisionOf, stepOf, writeDecisions, writePlan } from '../support/panel-host.ts'
-import type { PanelWorld } from '../support/panel-host.ts'
+import { After, Given, Then } from '@cucumber/cucumber'
+import { createGetSnapshot } from '@agent-flow/daemon/snapshot'
+import type { AgentSource, WorkspaceSource } from '@agent-flow/daemon/snapshot'
+import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc.ts'
+import { decisionOf, stepOf, writeDecisions, writePlan, writeRequests, writeResponses } from '../support/panel-host.ts'
+import type { Handler, PanelWorld } from '../support/panel-host.ts'
+import { passingCiOf } from './passing-ci'
 
 const roleStep = (id: string, role: string, status = 'todo', title = `Step ${id}`): Record<string, unknown> => ({
   ...stepOf(id, title, status, status === 'todo' ? null : '2026-10-22T10:00:00Z', status === 'done' ? '2026-10-22T10:10:00Z' : null),
@@ -88,6 +94,86 @@ Given('no decision of qa declares a model', function (this: PanelWorld): void {
   ])
 })
 
+// S7: a home that outlives the Given, so the panel's daemon confirms the fact lines against the
+// capture record it holds; the feature's After hook removes it.
+type LoopWorld = PanelWorld & { factsHome?: string }
+
+After({ tags: '@feature:agents-card' }, function (this: LoopWorld) {
+  if (this.factsHome !== undefined) rmSync(this.factsHome, { recursive: true, force: true })
+})
+
+// Every field verified-facts.schema.json requires; the instant carries milliseconds.
+const failingRunOf = (at: string, test: string): string =>
+  JSON.stringify({
+    at,
+    tool: 'vitest',
+    step: 's1',
+    attachment: 'role',
+    role: 'dev-a',
+    roleFrom: 'agent',
+    passed: 0,
+    total: 1,
+    failedSuites: 0,
+    failures: [{ test, fingerprint: '0'.repeat(32) }],
+  })
+
+const runInstants = ['2026-10-22T10:10:00.000Z', '2026-10-22T10:20:00.000Z', '2026-10-22T10:30:00.000Z']
+
+// Three captured runs on s1: one test fails them all (a loop), or each run fails another test.
+const loopRuns: Readonly<Record<string, (index: number) => string>> = {
+  'failing the same test 3 runs in a row': () => 'a.test.ts > loops',
+  'not failing the same test 3 runs in a row': (index) => `a.test.ts > test ${index}`,
+}
+
+Given('the current step of dev-a is {} and the host reports it running', function (this: LoopWorld, loop: string): void {
+  const testOf = loopRuns[loop]
+  assert.ok(testOf !== undefined, `unknown loop ${loop} in the S7 Examples`)
+  devAIsCurrent(this, 'running')
+  const text = runInstants.map((at, index) => `${failingRunOf(at, testOf(index))}\n`).join('')
+  writeFileSync(join(this.root, '.agent-flow', 'verified-facts.jsonl'), text)
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'agents-card-home-')))
+  this.factsHome = home
+  const record = join(
+    home,
+    '.local/state/agent-flow/worktrees',
+    createHash('sha256').update(realpathSync(this.root)).digest('hex'),
+    'verified-facts.jsonl',
+  )
+  mkdirSync(join(record, '..'), { recursive: true })
+  writeFileSync(record, text)
+  const getSnapshot = createGetSnapshot({ io: fs, now: () => new Date(), ciStatus: passingCiOf('678b2c7355d66c094c072c5dcc2cb8ec26d70c68'), home })
+  const snapshot: Handler = (input, { paseo }) => getSnapshot(input, paseo.workspaces as WorkspaceSource, paseo.agents as AgentSource)
+  this.daemon = { [getSnapshotRpc.name]: snapshot }
+})
+
+// Every field requests.schema.json requires; the instant carries milliseconds.
+const devBRequestOf = (blocking: boolean): Record<string, unknown> => ({
+  id: 'r1',
+  at: '2026-10-22T10:30:00.000Z',
+  step: 's2',
+  role: 'dev-b',
+  type: 'question',
+  text: 'Which table?',
+  blocking,
+})
+
+Given('dev-b has a blocking request that no answer has settled', function (this: PanelWorld): void {
+  devAIsCurrent(this, 'running')
+  writeRequests(this, [devBRequestOf(true)])
+})
+
+Given(
+  'dev-b has a request that is {} and dev-b is the current agent, running',
+  function (this: PanelWorld, kind: string): void {
+    assert.ok(['blocking and answered', 'not blocking'].includes(kind), `unknown kind ${kind} in the S9 Examples`)
+    writeRoles(this, [roleStep('s1', 'dev-a', 'done', 'Implement'), roleStep('s2', 'dev-b', 'in_progress', 'Review'), roleStep('s3', 'qa')])
+    this.agentStatus = 'running'
+    writeRequests(this, [devBRequestOf(kind === 'blocking and answered')])
+    // Every field responses.schema.json requires.
+    if (kind === 'blocking and answered') writeResponses(this, [{ id: 'r1', at: '2026-10-22T10:35:00.000Z', answer: 'orders' }])
+  },
+)
+
 Given('a workspace with no readable plan', function (this: PanelWorld): void {
   this.root = realpathSync(mkdtempSync(join(tmpdir(), 'agents-card-')))
   mkdirSync(join(this.root, '.agent-flow'))
@@ -112,8 +198,12 @@ Then('its row shows {string}', function (this: PanelWorld, state: string): void 
   assert.equal(stateIn(this, 'QA'), state)
 })
 
+// A loop text shows last on its row, any other text is the row's state.
+const loopTexts: ReadonlySet<string> = new Set(['Looping', 'No loop'])
+
 Then('the {string} row shows {string}', function (this: PanelWorld, label: string, state: string): void {
-  assert.equal(stateIn(this, label), state)
+  if (loopTexts.has(state)) assert.equal(rowIn(this, label).at(-1), state, JSON.stringify(rowsOf(this)))
+  else assert.equal(stateIn(this, label), state)
 })
 
 Then('the {string} row shows the model {string}', function (this: PanelWorld, label: string, model: string): void {

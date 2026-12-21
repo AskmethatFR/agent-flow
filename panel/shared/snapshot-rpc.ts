@@ -72,7 +72,18 @@ export const SnapshotSchema = z.object({
     .nullable(),
   // #355: additive and optional, absent when no plan is readable; the state is the text core writes.
   agents: z
-    .array(z.object({ role: z.string(), label: z.string(), state: z.string(), model: z.string().optional() }).readonly())
+    .array(
+      z
+        .object({
+          role: z.string(),
+          label: z.string(),
+          state: z.string(),
+          model: z.string().optional(),
+          // Only on a Running row: whether its current step loops.
+          loop: z.enum(['Looping', 'No loop']).optional(),
+        })
+        .readonly(),
+    )
     .readonly()
     .optional(),
   ci: CiFactSchema.nullable(),

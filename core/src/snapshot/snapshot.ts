@@ -17,7 +17,7 @@ import { lostBaseOf, scopeRecordOf, scopeTamperOf, wideningOf } from '../drift/s
 import { standardTitlesOf } from '../drift/standard-steps'
 import { readPlanFile, unavailableError, unavailableErrors } from './agent-flow-file'
 import { agentsOf, modelsOf } from './agents'
-import type { AgentRow } from './agents'
+import type { AgentRow, RoleContext } from './agents'
 import type { AgentFlowFile, FileUnavailable } from './agent-flow-file'
 import { readCiStatus } from './ci-status'
 import type { CiState } from './ci-status'
@@ -621,6 +621,19 @@ const planlessSnapshotOf = (files: SnapshotFiles, parts: PlanlessParts): Snapsho
   }
 }
 
+// The queue is read before the drift items join it: detected drift never pauses a role.
+// shortcut: past the cap of 50 requests, an omitted blocking request pauses nothing; count omitted ones if that shows.
+const roleContextOf = (
+  queue: readonly QueuedRequest[],
+  currentAgent: CurrentAgent | null,
+  current: PlanStep | null,
+  looping: ReadonlySet<string>,
+): RoleContext => ({
+  current: currentAgent,
+  paused: new Set(queue.filter(({ blocking }) => blocking).map(({ role }) => role)),
+  currentLoops: current !== null && looping.has(current.id),
+})
+
 export const buildSnapshot = (
   files: SnapshotFiles,
   now: Date,
@@ -678,7 +691,7 @@ export const buildSnapshot = (
     steps: perStep.map(({ step, bucket }) => toSnapshotStep(step, now, bucket, verified, ranSteps, looping)),
     currentStepId: current?.id ?? null,
     currentAgent,
-    agents: agentsOf(plan.steps, currentAgent, models),
+    agents: agentsOf(plan.steps, roleContextOf(queue, currentAgent, current, looping), models),
     ci,
     unattachedFacts: unattached.facts,
     omittedUnattachedFacts: unattached.omitted,

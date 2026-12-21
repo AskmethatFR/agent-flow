@@ -168,4 +168,87 @@ describe('agents of the snapshot', () => {
     )
     expect(row).toEqual({ role: 'qa', label: 'QA', state: 'Not started · starts after Step s1' })
   })
+
+  // Every field requests.schema.json requires; the instant carries milliseconds.
+  const request = (id: string, role: string, step: string, blocking: boolean): string =>
+    JSON.stringify({ id, at: '2026-10-22T10:30:00.000Z', step, role, type: 'question', text: 'Which table?', blocking })
+
+  // Every field responses.schema.json requires.
+  const response = (id: string): string => JSON.stringify({ id, at: '2026-10-22T10:35:00.000Z', answer: 'orders' })
+
+  // No answer line means no responses file at all.
+  const stateWith = (text: string, requests: readonly string[], responses: readonly string[], role: string): string | undefined =>
+    buildSnapshot(
+      {
+        plan: text,
+        requests: `${requests.join('\n')}\n`,
+        ...(responses.length === 0 ? {} : { responses: `${responses.join('\n')}\n` }),
+      },
+      now,
+      'running',
+    ).agents?.find((row) => row.role === role)?.state
+
+  it('pauses_a_role_with_an_unanswered_blocking_request', () => {
+    expect(stateWith(livePlan, [request('r1', 'dev-b', 's2', true)], [], 'dev-b')).toBe('Paused on your question')
+  })
+
+  // dev-b holds the step in progress: the host reports its agent running.
+  const devBLivePlan = planText(step('s1', 'dev-a', 'done', 'Implement'), step('s2', 'dev-b', 'in_progress', 'Review'), step('s3', 'qa'))
+
+  it('pause_beats_the_running_host_state_of_the_current_role', () => {
+    expect(stateWith(devBLivePlan, [request('r1', 'dev-b', 's2', true)], [], 'dev-b')).toBe('Paused on your question')
+  })
+
+  it.each([
+    ['blocking and answered', request('r1', 'dev-b', 's2', true), [response('r1')]],
+    ['not blocking', request('r1', 'dev-b', 's2', false), []],
+  ])('keeps_running_when_the_request_is_answered_or_not_blocking: %s', (_, line, responses) => {
+    expect(stateWith(devBLivePlan, [line], responses, 'dev-b')).toBe('Running')
+  })
+
+  // Every field verified-facts.schema.json requires; the instant carries milliseconds. A test that
+  // fails three runs in a row with one fingerprint makes its step loop (drift/loop.ts).
+  const failingRun = (step: string, role: string, at: string, test: string): { step: string; text: string } => ({
+    step,
+    text: JSON.stringify({
+      at,
+      tool: 'vitest',
+      step,
+      attachment: 'role',
+      role,
+      roleFrom: 'agent',
+      passed: 0,
+      total: 1,
+      failedSuites: 0,
+      failures: [{ test, fingerprint: '0'.repeat(32) }],
+    }),
+  })
+
+  const runInstants = ['2026-10-22T10:10:00.000Z', '2026-10-22T10:20:00.000Z', '2026-10-22T10:30:00.000Z']
+
+  // Three runs on the step: one test id fails them all, or each run fails another test.
+  const runsOn = (step: string, role: string, looping: boolean) =>
+    runInstants.map((at, index) => failingRun(step, role, at, looping ? 'a.test.ts > loops' : `a.test.ts > test ${index}`))
+
+  const rowWith = (text: string, runs: readonly { step: string; text: string }[], status: string, role: string) =>
+    buildSnapshot({ plan: text, verifiedFacts: { entries: runs, unattached: [], errors: [] } }, now, status).agents?.find(
+      (row) => row.role === role,
+    )
+
+  it('shows_looping_on_a_running_role_whose_current_step_loops', () => {
+    expect(rowWith(livePlan, runsOn('s1', 'dev-a', true), 'running', 'dev-a')).toMatchObject({ state: 'Running', loop: 'Looping' })
+  })
+
+  it('shows_no_loop_on_a_running_role_whose_current_step_does_not_loop', () => {
+    expect(rowWith(livePlan, runsOn('s1', 'dev-a', false), 'running', 'dev-a')).toMatchObject({ state: 'Running', loop: 'No loop' })
+  })
+
+  // The loop text of each row in plan order: twoLivePlan lists dev-b, dev-a, qa, security.
+  it.each([
+    ['the current role is stopped while its step loops', livePlan, runsOn('s1', 'dev-a', true), 'idle', [undefined, undefined, undefined, undefined]],
+    ['a step in progress that is not current loops', twoLivePlan, runsOn('s1', 'dev-b', true), 'running', [undefined, 'No loop', undefined, undefined]],
+  ])('shows_no_loop_text_on_a_row_that_is_not_running: %s', (_, text, runs, status, loops) => {
+    const agents = buildSnapshot({ plan: text, verifiedFacts: { entries: runs, unattached: [], errors: [] } }, now, status).agents
+    expect(agents?.map(({ loop }) => loop)).toEqual(loops)
+  })
 })

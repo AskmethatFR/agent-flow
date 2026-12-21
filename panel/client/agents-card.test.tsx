@@ -34,4 +34,12 @@ describe('AgentsCard', () => {
     const renderer = await render([{ role: 'dev-a', label: 'Dev A', state: 'Running', model: 'opus\u202e' }])
     expect(textsOf(renderer)).toEqual(['Agents', 'Dev A', 'Running', 'opus'])
   })
+
+  it('shows_the_loop_text_last_on_a_row_that_carries_one', async () => {
+    const renderer = await render([
+      { role: 'dev-a', label: 'Dev A', state: 'Running', model: 'opus', loop: 'Looping' },
+      { role: 'qa', label: 'QA', state: 'Done' },
+    ])
+    expect(textsOf(renderer)).toEqual(['Agents', 'Dev A', 'Running', 'opus', 'Looping', 'QA', 'Done'])
+  })
 })

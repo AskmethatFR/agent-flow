@@ -20,6 +20,9 @@ export const AgentsCard = ({ agents }: { agents: Agents }) => {
           {agent.model === undefined ? null : (
             <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{toDisplayText(agent.model)}</Text>
           )}
+          {agent.loop === undefined ? null : (
+            <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{agent.loop}</Text>
+          )}
         </View>
       ))}
     </View>

@@ -48,6 +48,32 @@ Feature: Agents card
     When the operator opens the Agent Flow panel
     Then the "QA" row shows no model text
 
+  @scenario:S7
+  Scenario Outline: A running agent shows its loop state
+    Given the current step of dev-a is <loop> and the host reports it running
+    When the operator opens the Agent Flow panel
+    Then the "Dev A" row shows "<text>"
+    Examples:
+      | loop                                         | text    |
+      | failing the same test 3 runs in a row        | Looping |
+      | not failing the same test 3 runs in a row    | No loop |
+
+  @scenario:S8
+  Scenario: An unanswered blocking question pauses its role
+    Given dev-b has a blocking request that no answer has settled
+    When the operator opens the Agent Flow panel
+    Then the "Dev B" row shows "Paused on your question"
+
+  @scenario:S9
+  Scenario Outline: A request that is answered or not blocking does not pause its role
+    Given dev-b has a request that is <kind> and dev-b is the current agent, running
+    When the operator opens the Agent Flow panel
+    Then the "Dev B" row shows "Running"
+    Examples:
+      | kind                   |
+      | blocking and answered  |
+      | not blocking           |
+
   @scenario:S10
   Scenario: No plan, no Agents card
     Given a workspace with no readable plan
