@@ -37,12 +37,24 @@ const runScenario = (scenario: string): void => {
 
 describe('plan-less-panel step definitions', () => {
   it('registers_the_plan_less_panel_steps', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(3)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(2)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(6)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(6)
   })
 })
 
 describe('plan-less-panel scenarios', () => {
+  it('plan_less_waiting_request_shows_with_no_steps_row', () => {
+    runScenario('S2')
+  }, 30_000)
+
+  it('plan_less_plan_error_still_shows', () => {
+    runScenario('S3')
+  }, 30_000)
+
+  it('plan_less_observed_steps_show_without_nothing_to_decide', () => {
+    runScenario('S5')
+  }, 30_000)
+
   it('plan_less_empty_snapshot_shows_only_no_steps_yet', () => {
     runScenario('S1')
   }, 30_000)

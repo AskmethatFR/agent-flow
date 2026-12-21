@@ -208,14 +208,16 @@ export const PlanRail = ({ snapshot, toDecide, compact, textColor, errorColor, a
         </View>
         <View style={card}>
           <PlanHeader snapshot={snapshot} compact={compact} textColor={textColor} />
-          <StepsRow
-            snapshot={snapshot}
-            compact={compact}
-            selectedStepId={selectedStepId}
-            onPress={setPressedStepId}
-            textColor={textColor}
-            accentColor={accentColor}
-          />
+          {snapshot.steps.length === 0 ? null : (
+            <StepsRow
+              snapshot={snapshot}
+              compact={compact}
+              selectedStepId={selectedStepId}
+              onPress={setPressedStepId}
+              textColor={textColor}
+              accentColor={accentColor}
+            />
+          )}
         </View>
       </View>
       <RailFooter snapshot={snapshot} textColor={textColor} errorColor={errorColor} />

@@ -1102,6 +1102,35 @@ describe('AgentFlowPanel plan-less to decide', () => {
     }
   })
 
+  it('plan_less_waiting_request_shows_with_no_steps_row', async () => {
+    const panel = await renderPanel(async () => planLess({ queue: [queued('r-1', 'Which table?')] }))
+
+    expect(panel.texts()).toContain('To decide')
+    expect(panel.texts()).toContain('Request: Which table?')
+    expect(panel.texts()).toContain('Send')
+    expect(() => panel.propsOf('plan-steps-row')).toThrow()
+    await panel.unmount()
+  })
+
+  it('plan_less_plan_error_still_shows', async () => {
+    const panel = await renderPanel(async () => planLess({ errors: [{ file: 'plan.json', location: null, field: null, message: 'malformed' }] }))
+
+    expect(panel.texts()).toContain('Snapshot errors')
+    expect(panel.texts()).toContain('plan.json · malformed')
+    await panel.unmount()
+  })
+
+  it('plan_less_observed_steps_show_without_nothing_to_decide', async () => {
+    const observed = (id: string, title: string) => ({ ...step(id, title), origin: 'observed', role: 'dev-a' })
+    const panel = await renderPanel(async () =>
+      planLess({ stepSource: 'observed', steps: [observed('o1', 'Write tests'), observed('o2', 'Implement')] }),
+    )
+
+    expect(panel.texts()).toEqual(expect.arrayContaining(['Write tests', 'Implement', 'dev-a']))
+    expect(panel.texts()).not.toContain('Nothing to decide.')
+    await panel.unmount()
+  })
+
   it('plan_less_answered_last_request_keeps_the_reply_under_to_decide', async () => {
     vi.useFakeTimers()
     let answered = false
