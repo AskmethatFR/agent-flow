@@ -53,6 +53,8 @@ describe('buildSnapshot', () => {
       ],
       currentStepId: null,
       currentAgent: null,
+      // The rows themselves are pinned in agents.test.ts.
+      agents: expect.any(Array),
       ci: null,
       unattachedFacts: [],
       omittedUnattachedFacts: 0,
@@ -430,6 +432,7 @@ describe('buildSnapshot', () => {
       | 'stepSource'
       | 'currentStepId'
       | 'currentAgent'
+      | 'agents'
       | 'ci'
       | 'unattachedFacts'
       | 'omittedUnattachedFacts'

@@ -16,6 +16,8 @@ import { scenarioDriftOf } from '../drift/scenario-diff'
 import { lostBaseOf, scopeRecordOf, scopeTamperOf, wideningOf } from '../drift/scope-record'
 import { standardTitlesOf } from '../drift/standard-steps'
 import { readPlanFile, unavailableError, unavailableErrors } from './agent-flow-file'
+import { agentsOf } from './agents'
+import type { AgentRow } from './agents'
 import type { AgentFlowFile, FileUnavailable } from './agent-flow-file'
 import { readCiStatus } from './ci-status'
 import type { CiState } from './ci-status'
@@ -252,6 +254,8 @@ export type Snapshot = {
   readonly stepSource?: 'observed'
   readonly currentStepId: string | null
   readonly currentAgent: CurrentAgent | null
+  // The Agents card rows (#355): absent when no plan is readable.
+  readonly agents?: readonly AgentRow[]
   readonly ci: CiFact | null
   readonly unattachedFacts: readonly SnapshotFact[]
   readonly omittedUnattachedFacts: number
@@ -662,12 +666,14 @@ export const buildSnapshot = (
     ...outOfSpec.candidates,
   ])
   const shownDrift = drift.items.slice(0, MAX_QUEUED_REQUESTS - queue.length)
+  const currentAgent = currentAgentOf(current, status)
   return {
     issue: plan.issue,
     title: plan.title,
     steps: perStep.map(({ step, bucket }) => toSnapshotStep(step, now, bucket, verified, ranSteps, looping)),
     currentStepId: current?.id ?? null,
-    currentAgent: currentAgentOf(current, status),
+    currentAgent,
+    agents: agentsOf(plan.steps, currentAgent),
     ci,
     unattachedFacts: unattached.facts,
     omittedUnattachedFacts: unattached.omitted,

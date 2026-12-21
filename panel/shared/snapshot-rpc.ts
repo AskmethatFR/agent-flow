@@ -70,6 +70,8 @@ export const SnapshotSchema = z.object({
     .object({ role: z.string(), state: z.enum(['running', 'stopped', 'unknown']) })
     .readonly()
     .nullable(),
+  // #355: additive and optional, absent when no plan is readable; the state is the text core writes.
+  agents: z.array(z.object({ role: z.string(), label: z.string(), state: z.string() }).readonly()).readonly().optional(),
   ci: CiFactSchema.nullable(),
   unattachedFacts: z.array(SnapshotFactSchema).readonly(),
   omittedUnattachedFacts: z.number().int().nonnegative(),
