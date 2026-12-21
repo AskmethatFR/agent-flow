@@ -53,7 +53,7 @@ Then(
       expected.flat(),
       JSON.stringify(this.texts),
     )
-    assert.equal(this.panel.propsOf('plan-steps-row').style?.flexDirection, 'row')
+    assert.equal((this.panel.propsOf('plan-steps-row').style as { flexDirection?: string } | undefined)?.flexDirection, 'row')
   },
 )
 

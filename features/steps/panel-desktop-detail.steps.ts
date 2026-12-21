@@ -64,5 +64,5 @@ Then('the steps stay in their row', function (this: PanelWorld): void {
   const row = this.panel.textsIn('plan-steps-row')
   assert.ok(row.includes(selectedRow) && row.includes(otherRow), JSON.stringify(row))
   assert.equal(row.includes(decisionTitle) || row.includes(factLabel), false, JSON.stringify(row))
-  assert.equal(this.panel.propsOf('plan-steps-row').style?.flexDirection, 'row')
+  assert.equal((this.panel.propsOf('plan-steps-row').style as { flexDirection?: string } | undefined)?.flexDirection, 'row')
 })
