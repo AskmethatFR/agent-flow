@@ -1,8 +1,9 @@
-import { act, create } from 'react-test-renderer'
-import type { ReactTestRendererJSON } from 'react-test-renderer'
+import { act } from 'react'
 import { describe, expect, it } from 'vitest'
 import { ActiveIssueStrip } from './active-issue-strip'
 import type { ActiveIssuesState } from './use-active-issues'
+import { renderElement } from './testing/render-element'
+import type { JsonElement } from './testing/render-element'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -33,7 +34,7 @@ const entry = (
   },
 })
 
-const textsOf = (node: ReactTestRendererJSON | ReactTestRendererJSON[] | null): string[] => {
+const textsOf = (node: JsonElement | JsonElement[] | null): string[] => {
   if (node === null) return []
   if (Array.isArray(node)) return node.flatMap((child) => textsOf(child))
   const children = node.children ?? []
@@ -41,13 +42,8 @@ const textsOf = (node: ReactTestRendererJSON | ReactTestRendererJSON[] | null): 
   return children.flatMap((child) => (typeof child === 'string' ? [] : textsOf(child)))
 }
 
-const renderStrip = async (state: ActiveIssuesState) => {
-  let renderer!: ReturnType<typeof create>
-  await act(async () => {
-    renderer = create(<ActiveIssueStrip state={state} textColor="#fff" errorColor="#f00" compact={false} />)
-  })
-  return renderer
-}
+const renderStrip = (state: ActiveIssuesState) =>
+  renderElement(<ActiveIssueStrip state={state} textColor="#fff" errorColor="#f00" compact={false} />)
 
 describe('ActiveIssueStrip', () => {
   it('lists_every_issue_and_title_with_its_attention_in_reply_order', async () => {
@@ -67,7 +63,7 @@ describe('ActiveIssueStrip', () => {
       },
     })
 
-    expect(textsOf(renderer.toJSON())).toEqual([
+    expect(textsOf(renderer.json())).toEqual([
       '#42',
       'Add login',
       'Waiting on you',
@@ -103,7 +99,7 @@ describe('ActiveIssueStrip', () => {
       },
     })
 
-    expect(textsOf(renderer.toJSON())).toEqual(['Running agent · w7', 'Progressing'])
+    expect(textsOf(renderer.json())).toEqual(['Running agent · w7', 'Progressing'])
     await act(async () => renderer.unmount())
   })
 
@@ -119,7 +115,7 @@ describe('ActiveIssueStrip', () => {
       },
     })
 
-    expect(textsOf(renderer.toJSON())).toEqual(['#42', 'Add login', 'Waiting on you'])
+    expect(textsOf(renderer.json())).toEqual(['#42', 'Add login', 'Waiting on you'])
     await act(async () => renderer.unmount())
   })
 
@@ -135,7 +131,7 @@ describe('ActiveIssueStrip', () => {
       },
     })
 
-    expect(textsOf(renderer.toJSON())).toEqual(['Current workspace only', '#42', 'Add login', 'Waiting on you'])
+    expect(textsOf(renderer.json())).toEqual(['Current workspace only', '#42', 'Add login', 'Waiting on you'])
     await act(async () => renderer.unmount())
   })
 
@@ -151,7 +147,7 @@ describe('ActiveIssueStrip', () => {
       },
     })
 
-    const texts = textsOf(renderer.toJSON())
+    const texts = textsOf(renderer.json())
     expect(texts).toEqual(['Current workspace only'])
     expect(texts.filter((text) => text.startsWith('#'))).toEqual([])
     await act(async () => renderer.unmount())
@@ -169,7 +165,7 @@ describe('ActiveIssueStrip', () => {
       },
     })
 
-    const texts = textsOf(renderer.toJSON())
+    const texts = textsOf(renderer.json())
     expect(texts).toEqual(['No active issues.'])
     expect(texts).not.toContain('Current workspace only')
     await act(async () => renderer.unmount())
@@ -187,7 +183,7 @@ describe('ActiveIssueStrip', () => {
       },
     })
 
-    const texts = textsOf(renderer.toJSON())
+    const texts = textsOf(renderer.json())
     expect(texts).toEqual(['Current workspace only'])
     expect(texts).not.toContain('No active issues.')
     await act(async () => renderer.unmount())
@@ -207,7 +203,7 @@ describe('ActiveIssueStrip', () => {
       },
     })
 
-    const omittedTexts = textsOf(omitted.toJSON())
+    const omittedTexts = textsOf(omitted.json())
     expect(omittedTexts.filter((text) => /^#\d+$/.test(text))).toHaveLength(20)
     expect(omittedTexts).toHaveLength(61)
     expect(omittedTexts.at(-1)).toBe('Active issues not shown: 1')
@@ -223,8 +219,8 @@ describe('ActiveIssueStrip', () => {
         omittedActiveIssues: 0,
       },
     })
-    expect(textsOf(none.toJSON())).not.toContain('Active issues not shown: 0')
-    expect(textsOf(none.toJSON()).some((text) => text.startsWith('Active issues not shown:'))).toBe(false)
+    expect(textsOf(none.json())).not.toContain('Active issues not shown: 0')
+    expect(textsOf(none.json()).some((text) => text.startsWith('Active issues not shown:'))).toBe(false)
     await act(async () => none.unmount())
   })
 
@@ -234,14 +230,14 @@ describe('ActiveIssueStrip', () => {
       reply: { kind: 'refused', reason: 'unknown-worktree' },
     })
 
-    expect(textsOf(renderer.toJSON())).toEqual(['Agent Flow cannot read this workspace.'])
+    expect(textsOf(renderer.json())).toEqual(['Agent Flow cannot read this workspace.'])
     await act(async () => renderer.unmount())
   })
 
   it('shows_active_issues_could_not_be_loaded_without_transport_detail', async () => {
     const renderer = await renderStrip({ kind: 'unreachable' })
 
-    const texts = textsOf(renderer.toJSON())
+    const texts = textsOf(renderer.json())
     expect(texts).toEqual(['Active issues could not be loaded.'])
     expect(texts.join(' ')).not.toContain('secret transport detail')
     await act(async () => renderer.unmount())
@@ -268,7 +264,7 @@ describe('ActiveIssueStrip', () => {
       },
     })
 
-    expect(textsOf(renderer.toJSON())).toEqual(['#42', 'Add login', 'Progressing', 'plan.json · malformed'])
+    expect(textsOf(renderer.json())).toEqual(['#42', 'Add login', 'Progressing', 'plan.json · malformed'])
     await act(async () => renderer.unmount())
   })
 
@@ -295,7 +291,7 @@ describe('ActiveIssueStrip', () => {
       },
     })
 
-    const texts = textsOf(renderer.toJSON())
+    const texts = textsOf(renderer.json())
     const title = texts.find((text) => text.startsWith('x'))
     const error = texts.find((text) => text.startsWith('fevil'))
     expect(texts).toContain('#evil')
@@ -319,8 +315,8 @@ describe('ActiveIssueStrip', () => {
   ] as const)('shows fixed copy for %j', async (state, copy, color) => {
     const renderer = await renderStrip(state)
 
-    expect(textsOf(renderer.toJSON())).toEqual([copy])
-    expect((renderer.toJSON() as ReactTestRendererJSON).props.style.color).toBe(color)
+    expect(textsOf(renderer.json())).toEqual([copy])
+    expect((renderer.json() as JsonElement).props.style.color).toBe(color)
     await act(async () => renderer.unmount())
   })
 })

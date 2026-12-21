@@ -1,8 +1,9 @@
-import { act, create } from 'react-test-renderer'
-import type { ReactTestInstance, ReactTestRendererJSON } from 'react-test-renderer'
+import { act } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { RunningAgentPicker } from './running-agent-picker'
 import type { RunningAgentChoice, RunningAgentSelection } from './use-running-agent-selection'
+import { renderElement } from './testing/render-element'
+import type { JsonElement, RenderedElement, TestInstance } from './testing/render-element'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -12,7 +13,7 @@ const choice = (workspaceId: string): RunningAgentChoice => ({
   state: 'running',
 })
 
-const textsOf = (node: ReactTestRendererJSON | ReactTestRendererJSON[] | null): string[] => {
+const textsOf = (node: JsonElement | JsonElement[] | null): string[] => {
   if (node === null) return []
   if (Array.isArray(node)) return node.flatMap((child) => textsOf(child))
   const children = node.children ?? []
@@ -21,7 +22,7 @@ const textsOf = (node: ReactTestRendererJSON | ReactTestRendererJSON[] | null): 
 }
 
 const styleOf = (
-  node: ReactTestRendererJSON | ReactTestRendererJSON[] | null,
+  node: JsonElement | JsonElement[] | null,
   content: string,
 ): { color?: string } | undefined => {
   if (node === null) return undefined
@@ -35,8 +36,8 @@ const styleOf = (
     .find((found) => found !== undefined)
 }
 
-const pressablesOf = (node: ReactTestInstance): ReactTestInstance[] =>
-  node.findAll((child) => (child.type as string) === 'Pressable')
+const pressablesOf = (renderer: RenderedElement): TestInstance[] =>
+  renderer.findAll((child) => (child.type as string) === 'Pressable')
 
 const renderPicker = async (props: {
   choices: readonly RunningAgentChoice[]
@@ -44,33 +45,30 @@ const renderPicker = async (props: {
   onChoose?: (workspaceId: string) => void
 }) => {
   const onChoose = props.onChoose ?? vi.fn()
-  let renderer!: ReturnType<typeof create>
-  await act(async () => {
-    renderer = create(
-      <RunningAgentPicker
-        choices={props.choices}
-        selected={props.selected}
-        onChoose={onChoose}
-        textColor="#fff"
-        accentColor="#08f"
-      />,
-    )
-  })
+  const renderer = await renderElement(
+    <RunningAgentPicker
+      choices={props.choices}
+      selected={props.selected}
+      onChoose={onChoose}
+      textColor="#fff"
+      accentColor="#08f"
+    />,
+  )
   return { renderer, onChoose }
 }
 
 describe('RunningAgentPicker', () => {
   it('renders nothing when no choice is offered and nothing is selected', async () => {
     const { renderer } = await renderPicker({ choices: [], selected: null })
-    expect(renderer.toJSON()).toBeNull()
+    expect(renderer.json()).toBeNull()
     await act(async () => renderer.unmount())
   })
 
   it('lists every choice in order and reports the pressed workspace id', async () => {
     const { renderer, onChoose } = await renderPicker({ choices: [choice('w7'), choice('w8')], selected: null })
-    expect(textsOf(renderer.toJSON())).toEqual(['Running agent · w7', 'Running agent · w8'])
+    expect(textsOf(renderer.json())).toEqual(['Running agent · w7', 'Running agent · w8'])
 
-    const pressables = pressablesOf(renderer.root)
+    const pressables = pressablesOf(renderer)
     expect(pressables.map((node) => node.props.testID)).toEqual(['running-agent-w7', 'running-agent-w8'])
     const second = pressables[1]
     if (second === undefined) throw new Error('no second choice to press')
@@ -83,7 +81,7 @@ describe('RunningAgentPicker', () => {
 
   it('offers a touch target of at least 44 on each choice', async () => {
     const { renderer } = await renderPicker({ choices: [choice('w7')], selected: null })
-    const [pressable] = pressablesOf(renderer.root)
+    const [pressable] = pressablesOf(renderer)
     expect(pressable?.props.style).toMatchObject({ minHeight: 44 })
     await act(async () => renderer.unmount())
   })
@@ -92,25 +90,25 @@ describe('RunningAgentPicker', () => {
     const selected = choice('w7')
     const { renderer } = await renderPicker({ choices: [choice('w7'), choice('w8')], selected })
 
-    expect(textsOf(renderer.toJSON())).toEqual([
+    expect(textsOf(renderer.json())).toEqual([
       'Selected agent',
       'Running agent · w7',
       'running',
       'Running agent · w8',
     ])
-    expect(pressablesOf(renderer.root).map((node) => node.props.testID)).toEqual(['running-agent-w8'])
+    expect(pressablesOf(renderer).map((node) => node.props.testID)).toEqual(['running-agent-w8'])
     await act(async () => renderer.unmount())
   })
 
   it('keeps showing a selection when the choice list no longer offers it', async () => {
     const { renderer } = await renderPicker({ choices: [], selected: choice('w7') })
-    expect(textsOf(renderer.toJSON())).toEqual(['Selected agent', 'Running agent · w7', 'running'])
+    expect(textsOf(renderer.json())).toEqual(['Selected agent', 'Running agent · w7', 'running'])
     await act(async () => renderer.unmount())
   })
 
   it('draws the selection in the accent colour and the state and choices in the foreground colour', async () => {
     const { renderer } = await renderPicker({ choices: [choice('w7'), choice('w8')], selected: choice('w7') })
-    const json = renderer.toJSON()
+    const json = renderer.json()
 
     expect(styleOf(json, 'Selected agent')?.color).toBe('#08f')
     expect(styleOf(json, 'Running agent · w7')).toEqual({ color: '#08f' })
@@ -126,7 +124,7 @@ describe('RunningAgentPicker', () => {
       selected: { workspaceId: 'w8', label: hostile, state: 'running' },
     })
 
-    const texts = textsOf(renderer.toJSON())
+    const texts = textsOf(renderer.json())
     expect(texts).toContain(`${'x'.repeat(199)}…`)
     expect(texts.filter((text) => text === `${'x'.repeat(199)}…`)).toHaveLength(2)
     expect(texts.join(' ')).not.toContain('\u202e')

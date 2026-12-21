@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act } from 'react-test-renderer'
+import { act } from 'react'
 import { renderPanel as renderPanelWithHost } from './testing/render-panel'
 
 const emptyActiveIssuesReply = {

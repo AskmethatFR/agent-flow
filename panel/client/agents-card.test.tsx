@@ -1,25 +1,20 @@
-import { act, create } from 'react-test-renderer'
-import type { ReactTestRenderer } from 'react-test-renderer'
 import { describe, expect, it } from 'vitest'
 import { AgentsCard } from './agents-card'
+import { renderElement } from './testing/render-element'
+import type { RenderedElement } from './testing/render-element'
 
 const actEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 actEnvironment.IS_REACT_ACT_ENVIRONMENT = true
 
-const render = async (agents: Parameters<typeof AgentsCard>[0]['agents']): Promise<ReactTestRenderer> => {
-  let renderer!: ReactTestRenderer
-  await act(async () => {
-    renderer = create(<AgentsCard agents={agents} />)
-  })
-  return renderer
-}
+const render = (agents: Parameters<typeof AgentsCard>[0]['agents']): Promise<RenderedElement> =>
+  renderElement(<AgentsCard agents={agents} />)
 
-const textsOf = (renderer: ReactTestRenderer): string[] =>
-  renderer.root.findAll((node) => (node.type as string) === 'Text').map((node) => node.children.join(''))
+const textsOf = (renderer: RenderedElement): string[] =>
+  renderer.findAll((node) => (node.type as string) === 'Text').map((node) => node.children.join(''))
 
 describe('AgentsCard', () => {
   it('shows_no_card_without_agents', async () => {
-    expect((await render(undefined)).toJSON()).toBeNull()
+    expect((await render(undefined)).json()).toBeNull()
   })
 
   it('shows_each_row_label_then_state_with_hostile_text_stripped', async () => {
