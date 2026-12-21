@@ -44,7 +44,7 @@ const textsOf = (node: ReactTestRendererJSON | ReactTestRendererJSON[] | null): 
 const renderStrip = async (state: ActiveIssuesState) => {
   let renderer!: ReturnType<typeof create>
   await act(async () => {
-    renderer = create(<ActiveIssueStrip state={state} textColor="#fff" errorColor="#f00" />)
+    renderer = create(<ActiveIssueStrip state={state} textColor="#fff" errorColor="#f00" compact={false} />)
   })
   return renderer
 }

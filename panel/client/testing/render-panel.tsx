@@ -120,6 +120,8 @@ export type RenderedPanel = {
   // Two presses in one act, both through the props of one render, as two taps in the same tick.
   pressIdTwice(testID: string): Promise<void>
   propsOf(testID: string): Record<string, unknown>
+  // The texts inside the host element with this testID, in render order; none when no element has it.
+  textsIn(testID: string): string[]
   update(workspaceId: string): Promise<void>
   notifyWorkspaceChange(): Promise<void>
   unmount(): Promise<void>
@@ -205,6 +207,11 @@ export const renderPanel = async (
       })
     },
     propsOf: (testID) => renderer.root.find((node) => node.props.testID === testID && typeof node.type === 'string').props,
+    textsIn: (testID) =>
+      renderer.root
+        .findAll((node) => node.props.testID === testID && typeof node.type === 'string')
+        .flatMap((holder) => holder.findAll((node) => hostType(node) === 'Text'))
+        .map((text) => text.children.join('')),
     update: async (workspaceId) => {
       await act(async () => {
         renderer.update(element(workspaceId))
