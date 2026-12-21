@@ -610,6 +610,20 @@ Acceptance: `real-issue-capture` S1 (`features/phase-1/real-issue-capture.featur
 `@manual`). The setup and evidence procedure is `real-issue-run`
 (`docs/technical/capture/real-issue-run.md`).
 
+### Capability: reading the plan on a phone
+
+The operator reads the plan, its requests and its active issues on a phone screen:
+steps list one under the other with no horizontal scroll, a tapped step opens its
+detail under it, tappable rows are at least 44 px tall, and the copy, order and
+markers are the desktop ones. Loading, refused and unreachable polls show fixed
+copy, polling continues after a failed poll, and hostile text is stripped, cut to
+200 code points and wrapped.
+
+Acceptance: `panel-mobile-display` S1-S10
+(`features/phase-9/panel-mobile-display.feature`). Whether the Paseo mobile app
+hosts the panel is issue #299, open; the 0.13.0 desktop-only ruling stays in
+`docs/technical/paseo/mobile.md` as history.
+
 ## Consequences / Constraints
 
 - **MUST**: a step whose time cannot be trusted shows no time, never a guessed one.

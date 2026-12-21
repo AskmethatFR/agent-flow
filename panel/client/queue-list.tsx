@@ -25,7 +25,9 @@ const ORIGIN_LABELS: Record<Snapshot['queue'][number]['origin'], string> = { req
 // The last answered reply shows under its request while it is listed, then after the rows once it has left.
 export const QueueList = ({ queue, omittedRequests, requestsUnreadable, answers, textColor, accentColor }: QueueListProps) => (
   <View>
-    <Text style={{ color: textColor }}>To decide</Text>
+    <Text accessibilityRole="header" style={{ color: textColor }}>
+      To decide
+    </Text>
     {requestsUnreadable ? <Text style={{ color: textColor }}>Requests cannot be read</Text> : null}
     {queue.length === 0 && !requestsUnreadable ? <Text style={{ color: textColor }}>Nothing to decide.</Text> : null}
     {queue.map(({ id, text, type, step, options, waitingTime, blocking, origin }) => (

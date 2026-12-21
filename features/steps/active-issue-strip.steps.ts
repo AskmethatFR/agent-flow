@@ -131,6 +131,12 @@ Then(/^the strip shows (.+)$/, function (this: PanelWorld, scopeEvidence: string
     assert.deepEqual(texts.filter((text) => text.startsWith('#')), ['#42'])
     return
   }
+  if (scopeEvidence === 'one row and "Current workspace only"') {
+    const scopeAt = texts.indexOf('Current workspace only')
+    assert.ok(scopeAt >= 0, JSON.stringify(texts))
+    assert.deepEqual(texts.filter((text) => text.startsWith('#')), ['#42'], JSON.stringify(texts))
+    return
+  }
   if (scopeEvidence === '"Current workspace only" and no issue row') {
     assert.ok(texts.includes('Current workspace only'), JSON.stringify(texts))
     assert.equal(texts.some((text) => text.startsWith('#')), false, JSON.stringify(texts))
@@ -141,6 +147,11 @@ Then(/^the strip shows (.+)$/, function (this: PanelWorld, scopeEvidence: string
     assert.equal(texts.filter((text) => /^#\d+$/.test(text)).length, 20, JSON.stringify(texts))
     const omittedAt = texts.indexOf('Active issues not shown: 1')
     assert.ok(omittedAt > texts.lastIndexOf('#20'), JSON.stringify(texts))
+    return
+  }
+  if (scopeEvidence === 'twenty rows and "Active issues not shown: 1"') {
+    assert.equal(texts.filter((text) => /^#\d+$/.test(text)).length, 20, JSON.stringify(texts))
+    assert.ok(texts.indexOf('Active issues not shown: 1') > texts.lastIndexOf('#20'), JSON.stringify(texts))
     return
   }
   if (scopeEvidence === '"No active issues." and no partial-scope label') {

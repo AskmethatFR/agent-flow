@@ -106,6 +106,14 @@ export type RenderedPanel = {
   surface(): unknown
   rootPadding(): unknown
   press(content: string): Promise<void>
+  // The style of the Pressable that holds the content: its hit area.
+  pressableStyleOf(content: string): Record<string, unknown>
+  // The props of the Pressable that holds the content: what it announces.
+  pressablePropsOf(content: string): Record<string, unknown>
+  // The props of the Text that shows the content.
+  textPropsOf(content: string): Record<string, unknown>
+  // Every host element, in render order, with what decides its layout direction and scroll axis.
+  hostStyles(): { type: string; horizontal: unknown; style: Record<string, unknown> }[]
   changeText(testID: string, text: string): Promise<void>
   valueOf(testID: string): string
   pressId(testID: string): Promise<void>
@@ -136,6 +144,14 @@ export const renderPanel = async (
   await act(async () => {
     renderer = create(element(options.workspaceId ?? 'w1'))
   })
+  const hostType = (node: ReactTestInstance) => node.type as string
+  const pressableHolding = (content: string): ReactTestInstance => {
+    const holdsContent = (node: ReactTestInstance) =>
+      node.findAll((child) => hostType(child) === 'Text' && child.children.join('') === content).length > 0
+    const pressable = renderer.root.findAll((node) => hostType(node) === 'Pressable' && holdsContent(node))[0]
+    if (pressable === undefined) throw new Error(`no pressable holds "${content}"`)
+    return pressable
+  }
   return {
     texts: () => textsOf(renderer.toJSON() as ReactTestRendererJSON | ReactTestRendererJSON[] | null),
     styleOf: (content) =>
@@ -149,15 +165,23 @@ export const renderPanel = async (
       return style?.padding
     },
     press: async (content) => {
-      const hostType = (node: ReactTestInstance) => node.type as string
-      const holdsContent = (node: ReactTestInstance) =>
-        node.findAll((child) => hostType(child) === 'Text' && child.children.join('') === content).length > 0
-      const pressable = renderer.root.findAll((node) => hostType(node) === 'Pressable' && holdsContent(node))[0]
-      if (pressable === undefined) throw new Error(`no pressable holds "${content}"`)
+      const pressable = pressableHolding(content)
       await act(async () => {
         ;(pressable.props.onPress as () => void)()
       })
     },
+    pressableStyleOf: (content) => (pressableHolding(content).props.style ?? {}) as Record<string, unknown>,
+    pressablePropsOf: (content) => pressableHolding(content).props as Record<string, unknown>,
+    textPropsOf: (content) =>
+      findText(renderer.toJSON() as ReactTestRendererJSON | ReactTestRendererJSON[] | null, content)?.props ?? {},
+    hostStyles: () =>
+      renderer.root
+        .findAll((node) => typeof node.type === 'string')
+        .map((node) => ({
+          type: hostType(node),
+          horizontal: node.props.horizontal,
+          style: { ...(node.props.style ?? {}), ...(node.props.contentContainerStyle ?? {}) },
+        })),
     changeText: async (testID, text) => {
       const field = renderer.root.find((node) => (node.type as string) === 'TextInput' && node.props.testID === testID)
       await act(async () => {
