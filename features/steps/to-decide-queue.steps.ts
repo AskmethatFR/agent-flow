@@ -36,7 +36,8 @@ export const queueTexts = (world: PanelWorld): string[] => {
   assert.ok(start >= 0, `no To decide section in ${JSON.stringify(world.texts)}`)
   const end = world.texts.indexOf(issue)
   assert.ok(end > start, `no plan below the queue in ${JSON.stringify(world.texts)}`)
-  return world.texts.slice(start + 1, end)
+  // The section's own rows: on a wide screen the step detail column sits between them and the plan.
+  return world.panel.textsIn('to-decide').slice(1)
 }
 
 // The request texts of the queue, in the order shown: the rows labelled "Request: ", label removed.
@@ -59,7 +60,8 @@ Given('a plan with step {string} in progress', function (this: QueueWorld, step:
 Given(
   'a request {string} of type {string} on {string} with text {string}, waiting {int} minutes',
   function (this: QueueWorld, id: string, type: string, step: string, text: string, minutes: number) {
-    const at = new Date(this.now!.getTime() - minutes * minute).toISOString()
+    assert.ok(this.now, 'the scenario sets the clock before raising a waiting request')
+    const at = new Date(this.now.getTime() - minutes * minute).toISOString()
     raise(this, requestOf(id, type, step, text, at))
   },
 )

@@ -140,7 +140,8 @@ describe('PlanRail', () => {
 
     expect(textsOf(renderer.toJSON())).toEqual([
       'agentic-team:dev-mid',
-      'Dev lane T1 #1391 (in_progress)',
+      'Dev lane T1 #1391',
+      'in_progress',
       'Current',
     ])
     await act(async () => renderer.unmount())

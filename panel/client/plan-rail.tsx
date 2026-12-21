@@ -30,12 +30,18 @@ const PlanHeader = ({ snapshot, textColor }: { snapshot: Snapshot; textColor: st
   </>
 )
 
+const titleOf = (step: RailStep): string => {
+  const title = toDisplayText(step.title)
+  return title.trim() === '' ? 'Untitled step' : title
+}
+
 type StepSummaryProps = { step: RailStep; snapshot: Snapshot; textColor: string; accentColor: string }
 
 const StepSummary = ({ step, snapshot, textColor, accentColor }: StepSummaryProps) => (
   <>
     <ObservedRole step={step} textColor={textColor} />
-    <Text style={{ color: textColor }}>{`${toDisplayText(step.title)} (${toDisplayText(step.status)})`}</Text>
+    <Text style={{ color: textColor }}>{titleOf(step)}</Text>
+    <Text style={{ color: textColor }}>{toDisplayText(step.status)}</Text>
     {step.timeSpent === null ? null : <Text style={{ color: textColor }}>{toDisplayText(step.timeSpent.label)}</Text>}
     {step.id === snapshot.currentStepId ? <Text style={{ color: accentColor }}>Current</Text> : null}
     {step.origin === 'proposed' ? <Text style={{ color: accentColor }}>Proposed</Text> : null}

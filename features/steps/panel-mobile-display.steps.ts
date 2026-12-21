@@ -15,7 +15,8 @@ type PanelMobileWorld = PanelWorld & {
   polls?: number
 }
 
-const rowOf = (title: string): string => `${title} (todo)`
+// A step row is found and pressed by its title; its status is a text of its own.
+const rowOf = (title: string): string => title
 
 const agentChoice = { workspaceId: 'w7', label: 'Running agent · w7', state: 'running' as const }
 
@@ -222,7 +223,7 @@ Then('its decision shows directly under that step', function (this: PanelMobileW
   const decisionAt = this.texts.indexOf(decisionTitle)
   assert.ok(rowAt >= 0 && decisionAt > rowAt, JSON.stringify(this.texts))
   assert.equal(
-    this.texts.slice(rowAt + 1, decisionAt).some((text) => text.endsWith('(todo)')),
+    this.texts.slice(rowAt + 1, decisionAt).some((text) => [this.expectedStep, nextStep].includes(text)),
     false,
     JSON.stringify(this.texts),
   )
@@ -369,7 +370,7 @@ const codePoints = (text: string | undefined): number => Array.from(text ?? '').
 // The three texts as the panel shows them: the issue title, the step title (before its status) and the error line.
 const hostileTexts = (texts: readonly string[]): (string | undefined)[] => [
   texts.find((text) => text.startsWith('x')),
-  texts.find((text) => text.startsWith('y'))?.replace(/ \(todo\)$/, ''),
+  texts.find((text) => text.startsWith('y')),
   texts.find((text) => text.startsWith('plan.json')),
 ]
 

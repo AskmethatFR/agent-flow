@@ -269,7 +269,8 @@ const settled = async (world: OutOfScopeWorld): Promise<string[]> => {
   const start = world.texts.indexOf('To decide')
   const end = world.texts.indexOf(issue)
   assert.ok(start >= 0 && end > start, `no To decide section above the plan in ${JSON.stringify(world.texts)}`)
-  return world.texts.slice(start + 1, end)
+  // The section's own rows: on a wide screen the step detail column sits between them and the plan.
+  return world.panel.textsIn('to-decide').slice(1)
 }
 
 // The poll's diff call ran in the worktree and diffed from the merge-base of HEAD and the recorded target ref,

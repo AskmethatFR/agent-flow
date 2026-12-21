@@ -47,3 +47,10 @@ Feature: Read the plan on a desktop
     When the operator opens the Agent Flow panel
     Then the 7 steps appear one under the other in plan order
     And a selected step opens its detail directly under it
+
+  @scenario:S7
+  Scenario: Each step shows its title and its status apart
+    Given a plan with a titled step and a step with a blank title, and the layout is wide
+    When the operator opens the Agent Flow panel
+    Then each step shows its title, then its status, as two texts
+    And the step with a blank title shows "Untitled step"
