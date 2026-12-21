@@ -177,6 +177,16 @@ const RailFooter = ({ snapshot, textColor, errorColor }: { snapshot: Snapshot; t
   </>
 )
 
+// The panel passes null when a plan-less workspace has nothing to decide: the card is dropped, not left empty.
+const ToDecideCard = ({ toDecide, compact }: { toDecide: ReactNode; compact: boolean }) => {
+  const card = cardStyle(useThemeColors())
+  return toDecide === null ? null : (
+    <View testID="to-decide" style={compact ? card : { ...card, flex: 1 }}>
+      {toDecide}
+    </View>
+  )
+}
+
 export const PlanRail = ({ snapshot, toDecide, compact, textColor, errorColor, accentColor }: PlanRailProps) => {
   const [pressedStepId, setPressedStepId] = useState<string | null>(null)
   // Wide opens on the current step until the operator presses one; compact shows nothing until a press.
@@ -189,9 +199,7 @@ export const PlanRail = ({ snapshot, toDecide, compact, textColor, errorColor, a
     <View style={{ gap: 20 }}>
       <View testID="plan-layout" style={compact ? { gap: 20 } : { flexDirection: 'column-reverse', gap: 20 }}>
         <View testID="panel-columns" style={compact ? { gap: 20 } : { flexDirection: 'row-reverse', gap: 20 }}>
-          <View testID="to-decide" style={compact ? card : { ...card, flex: 1 }}>
-            {toDecide}
-          </View>
+          <ToDecideCard toDecide={toDecide} compact={compact} />
           {!compact && selectedStep !== undefined ? (
             <View testID="step-detail" style={{ ...card, flex: 2 }}>
               {detailOf(selectedStep, textColor)}
@@ -200,14 +208,16 @@ export const PlanRail = ({ snapshot, toDecide, compact, textColor, errorColor, a
         </View>
         <View style={card}>
           <PlanHeader snapshot={snapshot} compact={compact} textColor={textColor} />
-          <StepsRow
-            snapshot={snapshot}
-            compact={compact}
-            selectedStepId={selectedStepId}
-            onPress={setPressedStepId}
-            textColor={textColor}
-            accentColor={accentColor}
-          />
+          {snapshot.steps.length === 0 ? null : (
+            <StepsRow
+              snapshot={snapshot}
+              compact={compact}
+              selectedStepId={selectedStepId}
+              onPress={setPressedStepId}
+              textColor={textColor}
+              accentColor={accentColor}
+            />
+          )}
         </View>
       </View>
       <RailFooter snapshot={snapshot} textColor={textColor} errorColor={errorColor} />

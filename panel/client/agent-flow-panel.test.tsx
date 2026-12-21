@@ -1091,6 +1091,79 @@ describe('AgentFlowPanel to decide queue', () => {
   })
 })
 
+describe('AgentFlowPanel plan-less to decide', () => {
+  const planLess = (overrides: Record<string, unknown> = {}) => snapshotReply({ issue: null, title: null, steps: [], ...overrides })
+
+  it('plan_less_empty_snapshot_shows_only_no_steps_yet', async () => {
+    for (const compact of [false, true]) {
+      const panel = await renderPanel(async () => planLess(), { compact })
+      expect(panel.texts()).toEqual(['No active issues.', 'No steps yet.'])
+      await panel.unmount()
+    }
+  })
+
+  it('plan_less_waiting_request_shows_with_no_steps_row', async () => {
+    const panel = await renderPanel(async () => planLess({ queue: [queued('r-1', 'Which table?')] }))
+
+    expect(panel.texts()).toContain('To decide')
+    expect(panel.texts()).toContain('Request: Which table?')
+    expect(panel.texts()).toContain('Send')
+    expect(() => panel.propsOf('plan-steps-row')).toThrow()
+    await panel.unmount()
+  })
+
+  it('plan_less_plan_error_still_shows', async () => {
+    const panel = await renderPanel(async () => planLess({ errors: [{ file: 'plan.json', location: null, field: null, message: 'malformed' }] }))
+
+    expect(panel.texts()).toContain('Snapshot errors')
+    expect(panel.texts()).toContain('plan.json · malformed')
+    await panel.unmount()
+  })
+
+  it('plan_less_observed_steps_show_without_nothing_to_decide', async () => {
+    const observed = (id: string, title: string) => ({ ...step(id, title), origin: 'observed', role: 'dev-a' })
+    const panel = await renderPanel(async () =>
+      planLess({ stepSource: 'observed', steps: [observed('o1', 'Write tests'), observed('o2', 'Implement')] }),
+    )
+
+    expect(panel.texts()).toEqual(expect.arrayContaining(['Write tests', 'Implement', 'dev-a']))
+    expect(panel.texts()).not.toContain('Nothing to decide.')
+    await panel.unmount()
+  })
+
+  it('plan_less_answered_last_request_keeps_the_reply_under_to_decide', async () => {
+    vi.useFakeTimers()
+    let answered = false
+    const panel = await renderPanel(async (method) => {
+      if (method !== 'get-snapshot') return { kind: 'answered', delivered: true }
+      return planLess({ queue: answered ? [] : [queued('r-1', 'Which database?')] })
+    })
+    await panel.changeText('answer-r-1', 'Use Postgres')
+    await panel.pressId('send-r-1')
+    answered = true
+    await settle(2_000)
+
+    // The queue is empty again, so the card says so above the reply, as on a workspace with a plan.
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'Last answer to: Which database?', 'Answer sent.', 'No steps yet.'])
+    await panel.unmount()
+    vi.useRealTimers()
+  })
+
+  it('plan_less_unreadable_requests_keep_the_to_decide_card', async () => {
+    const panel = await renderPanel(async () => planLess({ requestsUnreadable: true }))
+
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Requests cannot be read', 'No steps yet.'])
+    await panel.unmount()
+  })
+
+  it('planned_empty_queue_keeps_nothing_to_decide', async () => {
+    const panel = await renderPanel(async () => snapshotReply({ steps: [] }))
+
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', '#42', 'Add login', 'No steps yet.'])
+    await panel.unmount()
+  })
+})
+
 describe('AgentFlowPanel current agent', () => {
   const inProgress = step('s1', 'Implement', 'in_progress', { milliseconds: 38 * 60_000, label: '38 min' })
   const agentOf = (state: string, role = 'dev-a') => ({ role, state })

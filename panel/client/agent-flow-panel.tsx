@@ -35,18 +35,23 @@ type BodyProps = {
 const Body = ({ state, send, theme, compact }: BodyProps) => {
   const answers = useAnswers(send)
   if (state.kind === 'reply' && state.reply.kind === 'snapshot') {
+    const { issue, queue, requestsUnreadable } = state.reply.snapshot
+    // A plan-less workspace with nothing to decide drops the To decide card rather than say so.
+    const nothingToShow = issue === null && queue.length === 0 && answers.last === null && !requestsUnreadable
     return (
       <PlanRail
         snapshot={state.reply.snapshot}
         toDecide={
-          <QueueList
-            queue={state.reply.snapshot.queue}
-            omittedRequests={state.reply.snapshot.omittedRequests}
-            requestsUnreadable={state.reply.snapshot.requestsUnreadable}
-            answers={answers}
-            textColor={theme.colors.foreground}
-            accentColor={theme.colors.accent}
-          />
+          nothingToShow ? null : (
+            <QueueList
+              queue={queue}
+              omittedRequests={state.reply.snapshot.omittedRequests}
+              requestsUnreadable={requestsUnreadable}
+              answers={answers}
+              textColor={theme.colors.foreground}
+              accentColor={theme.colors.accent}
+            />
+          )
         }
         compact={compact}
         textColor={theme.colors.foreground}
