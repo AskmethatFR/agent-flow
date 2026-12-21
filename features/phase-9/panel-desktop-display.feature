@@ -22,3 +22,21 @@ Feature: Read the plan on a desktop
     Given 3 active issues and the layout is wide
     When the operator opens the Agent Flow panel
     Then the strip shows 3 cards in a row, each with its issue, title and attention label
+
+  @scenario:S5
+  Scenario Outline: Each state shows its fixed copy on a wide screen
+    Given the poll is <state> and the layout is wide
+    When the operator opens the Agent Flow panel
+    Then the panel shows "<copy>"
+    Examples:
+      | state       | copy                                            |
+      | loading     | Loading the plan…                               |
+      | refused     | Agent Flow cannot read this workspace.          |
+      | unreachable | The Agent Flow server did not answer. Retrying. |
+
+  @scenario:S6
+  Scenario: A compact screen keeps the vertical layout
+    Given a plan with 7 steps and the layout is compact
+    When the operator opens the Agent Flow panel
+    Then the 7 steps appear one under the other in plan order
+    And a selected step opens its detail directly under it
