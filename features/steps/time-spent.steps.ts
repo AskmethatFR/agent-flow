@@ -48,5 +48,5 @@ Then('the step shows {string} and is marked as done', function (this: PanelWorld
 })
 
 Then('the step shows no time spent', function (this: PanelWorld) {
-  assert.deepEqual(this.texts, ['No active issues.', 'To decide', 'Nothing to decide.', '#19', 'Time spent', stepTitle, 'todo'])
+  assert.deepEqual(this.texts, ['No active issues.', 'Agents', 'Dev A', 'Not started', 'To decide', 'Nothing to decide.', '#19', 'Time spent', stepTitle, 'todo'])
 })
