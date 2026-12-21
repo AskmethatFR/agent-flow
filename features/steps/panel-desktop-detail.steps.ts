@@ -7,8 +7,8 @@ import { openPanel } from '../support/panel-host.ts'
 
 const decisionTitle = 'Use SQLite'
 const factLabel = 'Mutation score 92%'
-const selectedRow = 'Step 1 (todo)'
-const otherRow = 'Step 2 (todo)'
+const selectedRow = 'Step 1'
+const otherRow = 'Step 2'
 
 Given('a step with one decision and one verified fact, and the layout is wide', function (this: PanelWorld): void {
   const stepOf = (at: number, withDetail: boolean) => ({

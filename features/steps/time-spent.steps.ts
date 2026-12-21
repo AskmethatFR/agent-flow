@@ -10,10 +10,11 @@ const planWith = (world: PanelWorld, step: Record<string, unknown>): void => {
   writePlan(world, { issue: '#19', title: 'Time spent', steps: [step] })
 }
 
-const rowOf = (world: PanelWorld): string => {
-  const row = world.texts.find((text) => text.startsWith(stepTitle))
-  assert.ok(row, `no row for "${stepTitle}" in ${JSON.stringify(world.texts)}`)
-  return row
+// The step's title and the status text right after it.
+const rowOf = (world: PanelWorld): string[] => {
+  const at = world.texts.indexOf(stepTitle)
+  assert.ok(at >= 0, `no row for "${stepTitle}" in ${JSON.stringify(world.texts)}`)
+  return world.texts.slice(at, at + 2)
 }
 
 Given('a step started 38 minutes ago and is still in progress', function (this: PanelWorld) {
@@ -36,16 +37,16 @@ When('I open the panel', async function (this: PanelWorld) {
 
 Then('the step shows {string} and is marked as current', function (this: PanelWorld, label: string) {
   assert.ok(this.texts.includes(label), `"${label}" not in ${JSON.stringify(this.texts)}`)
-  assert.equal(rowOf(this), `${stepTitle} (in_progress)`)
+  assert.deepEqual(rowOf(this), [stepTitle, 'in_progress'])
   assert.equal(this.texts.filter((text) => text === 'Current').length, 1, JSON.stringify(this.texts))
 })
 
 Then('the step shows {string} and is marked as done', function (this: PanelWorld, label: string) {
   assert.ok(this.texts.includes(label), `"${label}" not in ${JSON.stringify(this.texts)}`)
-  assert.equal(rowOf(this), `${stepTitle} (done)`)
+  assert.deepEqual(rowOf(this), [stepTitle, 'done'])
   assert.ok(!this.texts.includes('Current'), JSON.stringify(this.texts))
 })
 
 Then('the step shows no time spent', function (this: PanelWorld) {
-  assert.deepEqual(this.texts, ['No active issues.', 'To decide', 'Nothing to decide.', '#19', 'Time spent', `${stepTitle} (todo)`])
+  assert.deepEqual(this.texts, ['No active issues.', 'To decide', 'Nothing to decide.', '#19', 'Time spent', stepTitle, 'todo'])
 })

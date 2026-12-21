@@ -2,6 +2,7 @@ import { Text, View } from 'react-native'
 import { attentionLabelOf } from '../shared/attention-label'
 import { toDisplayText } from './display-text'
 import { snapshotErrorLines } from './snapshot-error-line'
+import { cardStyle, useThemeColors } from './theme-context'
 import type { ActiveIssuesState } from './use-active-issues'
 
 type ActiveIssueStripProps = {
@@ -15,25 +16,28 @@ type Entry = Extract<Extract<ActiveIssuesState, { kind: 'reply' }>['reply'], { k
 
 type IssueCardProps = Omit<ActiveIssueStripProps, 'state'> & { entry: Entry }
 
-const IssueCard = ({ entry, compact, textColor, errorColor }: IssueCardProps) => (
-  <View style={compact ? undefined : { flex: 1, minWidth: 200 }}>
-    {entry.snapshot.issue === null && entry.label !== undefined ? (
-      <Text style={{ color: textColor }}>{toDisplayText(entry.label)}</Text>
-    ) : null}
-    {entry.snapshot.issue === null ? null : (
-      <Text style={{ color: textColor }}>{toDisplayText(entry.snapshot.issue)}</Text>
-    )}
-    {entry.snapshot.title === null ? null : (
-      <Text style={{ color: textColor }}>{toDisplayText(entry.snapshot.title)}</Text>
-    )}
-    <Text style={{ color: textColor }}>{attentionLabelOf(entry.attention)}</Text>
-    {snapshotErrorLines(entry.snapshot.errors).map((row) => (
-      <Text key={row.key} style={{ color: errorColor }}>
-        {row.line}
-      </Text>
-    ))}
-  </View>
-)
+const IssueCard = ({ entry, compact, textColor, errorColor }: IssueCardProps) => {
+  const card = { ...cardStyle(useThemeColors()), borderRadius: 10, paddingVertical: 10, paddingHorizontal: 14, gap: 4 }
+  return (
+    <View style={compact ? card : { ...card, flex: 1, minWidth: 260 }}>
+      {entry.snapshot.issue === null && entry.label !== undefined ? (
+        <Text style={{ color: textColor }}>{toDisplayText(entry.label)}</Text>
+      ) : null}
+      {entry.snapshot.issue === null ? null : (
+        <Text style={{ color: textColor }}>{toDisplayText(entry.snapshot.issue)}</Text>
+      )}
+      {entry.snapshot.title === null ? null : (
+        <Text style={{ color: textColor }}>{toDisplayText(entry.snapshot.title)}</Text>
+      )}
+      <Text style={{ color: textColor }}>{attentionLabelOf(entry.attention)}</Text>
+      {snapshotErrorLines(entry.snapshot.errors).map((row) => (
+        <Text key={row.key} style={{ color: errorColor }}>
+          {row.line}
+        </Text>
+      ))}
+    </View>
+  )
+}
 
 // Wide lays the issues out as cards side by side, wrapping; compact keeps one row each.
 const IssueCards = ({ entries, ...card }: Omit<IssueCardProps, 'entry'> & { entries: readonly Entry[] }) => (
@@ -45,7 +49,8 @@ const IssueCards = ({ entries, ...card }: Omit<IssueCardProps, 'entry'> & { entr
 )
 
 export const ActiveIssueStrip = ({ state, textColor, errorColor, compact }: ActiveIssueStripProps) => {
-  if (state.kind === 'loading') return <Text style={{ color: textColor }}>Loading active issues…</Text>
+  const { foregroundMuted } = useThemeColors()
+  if (state.kind === 'loading') return <Text style={{ color: textColor, fontSize: 13 }}>Loading active issues…</Text>
   if (state.kind === 'unreachable') return <Text style={{ color: errorColor }}>Active issues could not be loaded.</Text>
   if (state.reply.kind === 'refused') return <Text style={{ color: errorColor }}>Agent Flow cannot read this workspace.</Text>
   return (
@@ -54,7 +59,7 @@ export const ActiveIssueStrip = ({ state, textColor, errorColor, compact }: Acti
         <Text style={{ color: textColor }}>Current workspace only</Text>
       ) : null}
       {state.reply.scope === 'current-project' && state.reply.entries.length === 0 ? (
-        <Text style={{ color: textColor }}>No active issues.</Text>
+        <Text style={{ color: foregroundMuted, fontSize: 13 }}>No active issues.</Text>
       ) : null}
       <IssueCards entries={state.reply.entries} compact={compact} textColor={textColor} errorColor={errorColor} />
       {state.reply.omittedActiveIssues === 0 ? null : (

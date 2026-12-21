@@ -36,7 +36,7 @@ const renderRail = async (snapshot: Snapshot) => {
   let renderer!: ReturnType<typeof create>
   await act(async () => {
     renderer = create(
-      <PlanRail snapshot={snapshot} compact textColor="#fff" errorColor="#f00" accentColor="#08f" />,
+      <PlanRail snapshot={snapshot} toDecide={null} compact textColor="#fff" errorColor="#f00" accentColor="#08f" />,
     )
   })
   return renderer
@@ -140,7 +140,8 @@ describe('PlanRail', () => {
 
     expect(textsOf(renderer.toJSON())).toEqual([
       'agentic-team:dev-mid',
-      'Dev lane T1 #1391 (in_progress)',
+      'Dev lane T1 #1391',
+      'in_progress',
       'Current',
     ])
     await act(async () => renderer.unmount())

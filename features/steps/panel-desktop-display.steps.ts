@@ -7,7 +7,7 @@ type PanelDesktopWorld = PanelWorld & { count?: number }
 
 const currentAt = 3
 
-const stepTexts = (at: number): string[] => [`dev-${at}`, `Step ${at} (todo)`, `${at} min`]
+const stepTexts = (at: number): string[] => [`dev-${at}`, `Step ${at}`, 'todo', `${at} min`]
 
 Given('a plan with {int} steps and the layout is wide', function (this: PanelDesktopWorld, count: number): void {
   const steps = Array.from({ length: count }, (_, index) => ({
@@ -61,6 +61,6 @@ Then('the Current marker is on the current step only', function (this: PanelDesk
   const markers = this.texts.flatMap((text, at) => (text === 'Current' ? [at] : []))
   assert.equal(markers.length, 1, JSON.stringify(this.texts))
   const [marker = -1] = markers
-  const last = this.texts.indexOf(stepTexts(currentAt)[2] ?? '')
+  const last = this.texts.indexOf(stepTexts(currentAt)[3] ?? '')
   assert.equal(marker, last + 1, JSON.stringify(this.texts))
 })

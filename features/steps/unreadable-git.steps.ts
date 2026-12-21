@@ -150,7 +150,8 @@ Then(
     const start = this.texts.indexOf('To decide')
     const end = this.texts.indexOf(recordedIssue)
     assert.ok(start >= 0 && end > start, `no To decide section above the plan in ${JSON.stringify(this.texts)}`)
-    const rows = this.texts.slice(start + 1, end)
+    // The section's own rows: on a wide screen the step detail column sits between them and the plan.
+    const rows = this.panel.textsIn('to-decide').slice(1)
     assert.ok(rows.includes(`Request: ${QUESTION}`), JSON.stringify(rows))
     assert.doesNotThrow(() => this.panel.propsOf(`send-${id}`), `no send button for ${id}`)
   },

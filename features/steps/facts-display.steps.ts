@@ -4,7 +4,8 @@ import { openPanelOnReply, selectStep } from '../support/panel-host.ts'
 import type { PanelWorld } from '../support/panel-host.ts'
 
 const stepTitle = 'Design'
-const stepRow = (status = 'todo') => `${stepTitle} (${status})`
+// The step row is pressed by its title; the status is a text of its own.
+const stepRow = (): string => stepTitle
 
 type Fact = { origin: 'verified' | 'declared'; source: string; label: string }
 
@@ -59,19 +60,19 @@ Given(
 )
 
 Given('a step with status {string} whose snapshot lists no fact and that ran no tool', function (this: PanelWorld, status: string) {
-  this.expectedStep = stepRow(status)
+  this.expectedStep = stepRow()
   this.snapshotReply = snapshotWithFacts([], status)
 })
 
 Given('a completed step whose snapshot lists no fact and that ran no tool', function (this: PanelWorld) {
-  this.expectedStep = stepRow('done')
+  this.expectedStep = stepRow()
   this.snapshotReply = snapshotWithFacts([], 'done')
 })
 
 Given(
   'a completed step whose snapshot lists the declared fact {string} from {string} and that ran no tool',
   function (this: PanelWorld, label: string, source: string) {
-    this.expectedStep = stepRow('done')
+    this.expectedStep = stepRow()
     this.snapshotReply = snapshotWithFacts([{ origin: 'declared', source, label }], 'done')
   },
 )
@@ -79,13 +80,13 @@ Given(
 Given(
   'a completed step whose snapshot lists the verified fact {string} from {string} and that ran a tool',
   function (this: PanelWorld, label: string, source: string) {
-    this.expectedStep = stepRow('done')
+    this.expectedStep = stepRow()
     this.snapshotReply = snapshotWithFacts([{ origin: 'verified', source, label }], 'done', true)
   },
 )
 
 Given('a completed step whose snapshot lists no fact and that ran a tool', function (this: PanelWorld) {
-  this.expectedStep = stepRow('done')
+  this.expectedStep = stepRow()
   this.snapshotReply = snapshotWithFacts([], 'done', true)
 })
 

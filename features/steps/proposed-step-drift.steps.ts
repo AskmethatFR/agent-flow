@@ -50,7 +50,8 @@ const queueRows = (world: DriftWorld): string[] => {
   const start = world.texts.indexOf('To decide')
   const end = world.texts.indexOf(world.issue)
   assert.ok(start >= 0 && end > start, `no To decide section above the plan in ${JSON.stringify(world.texts)}`)
-  return world.texts.slice(start + 1, end)
+  // The section's own rows: on a wide screen the step detail column sits between them and the plan.
+  return world.panel.textsIn('to-decide').slice(1)
 }
 
 Given('a plan with steps {string} done and {string} in progress', function (this: DriftWorld, done: string, current: string) {
@@ -130,12 +131,13 @@ Given(
   },
 )
 
-// The plan rail shows each step as "<title> (<status>)".
+// The plan rail shows each step's title, then its status as the next text.
 Then('the plan lists {string} and {string}', function (this: DriftWorld, first: string, second: string) {
   for (const id of [first, second]) {
     const step = this.steps.find((candidate) => candidate.id === id)
     assert.ok(step !== undefined, id)
-    assert.ok(this.texts.includes(`${String(step.title)} (${String(step.status)})`), JSON.stringify(this.texts))
+    const at = this.texts.indexOf(String(step.title))
+    assert.ok(at >= 0 && this.texts[at + 1] === String(step.status), JSON.stringify(this.texts))
   }
 })
 
@@ -173,10 +175,9 @@ Given(
   },
 )
 
-// The rail rows of a step: from its "<title> (<status>)" row up to the next step's row, the errors heading or the end.
+// The rail rows of a step: from its title row up to the next step's title, the errors heading or the end.
 const railRowsOf = (world: DriftWorld, id: string): string[] => {
-  const rowOf = (step: Record<string, unknown>): number =>
-    world.texts.indexOf(`${String(step.title)} (${String(step.status)})`)
+  const rowOf = (step: Record<string, unknown>): number => world.texts.indexOf(String(step.title))
   const step = world.steps.find((candidate) => candidate.id === id)
   assert.ok(step, `no step ${id} in the plan`)
   const start = rowOf(step)

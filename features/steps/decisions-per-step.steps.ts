@@ -29,7 +29,7 @@ const writeFixture = (world: PanelWorld, steps: readonly [string, string][], dec
 
 const selectExpectedStep = async (world: PanelWorld): Promise<void> => {
   await openPanel(world)
-  await selectStep(world, `${world.expectedStep} (todo)`)
+  await selectStep(world, world.expectedStep)
 }
 
 Given('decisions exist for several steps', function (this: PanelWorld) {
@@ -76,7 +76,8 @@ When('I select its step', async function (this: PanelWorld) {
 
 Then('the decision shows its title, why, rejected options and confidence', function (this: PanelWorld) {
   assert.deepEqual(
-    decisionsBlock(this.texts).slice(this.texts.indexOf(`${this.expectedStep} (todo)`) + 1),
+    // The scenario lays the panel out wide, where the selected step's detail has its own column.
+    decisionsBlock(this.panel.textsIn('step-detail')),
     ['Use zod', 'Why: one schema for both sides', 'Rejected: io-ts · yup', 'Role: architect · Confidence: medium'],
   )
 })

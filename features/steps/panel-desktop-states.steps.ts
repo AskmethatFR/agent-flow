@@ -34,7 +34,7 @@ Given(
     })
     // The first step is the one the operator selects; it carries the detail.
     writeDecisions(this, [decisionOf('s1', decisionTitle)])
-    this.stepRows = titles.map((title) => `${title} (todo)`)
+    this.stepRows = titles
     this.compact = true
   },
 )
@@ -48,7 +48,7 @@ Then('a selected step opens its detail directly under it', async function (this:
   const nextAt = this.texts.indexOf(this.stepRows?.[1] ?? '')
   assert.ok(second.length > 0 && rowAt >= 0 && decisionAt > rowAt, JSON.stringify(this.texts))
   assert.equal(
-    this.texts.slice(rowAt + 1, decisionAt).some((text) => text.endsWith('(todo)')),
+    this.texts.slice(rowAt + 1, decisionAt).some((text) => (this.stepRows ?? []).includes(text)),
     false,
     JSON.stringify(this.texts),
   )
