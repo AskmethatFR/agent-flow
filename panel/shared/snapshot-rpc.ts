@@ -92,6 +92,7 @@ export const SnapshotSchema = z.object({
   omittedUnattachedFacts: z.number().int().nonnegative(),
   queue: z.array(QueuedRequestSchema).readonly(),
   omittedRequests: z.number().int().nonnegative(),
+  pendingTotal: z.number().int().nonnegative().optional(),
   requestsUnreadable: z.boolean(),
   errors: z.array(ContractErrorSchema).readonly(),
 }).readonly()

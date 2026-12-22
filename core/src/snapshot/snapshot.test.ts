@@ -73,6 +73,7 @@ describe('buildSnapshot', () => {
         },
       ],
       omittedRequests: 0,
+      pendingTotal: 1,
       requestsUnreadable: false,
       errors: [],
     })
@@ -89,6 +90,7 @@ describe('buildSnapshot', () => {
     omittedUnattachedFacts: 0,
     queue: [],
     omittedRequests: 0,
+    pendingTotal: 0,
     requestsUnreadable: false,
     errors: [{ file: 'plan.json', location, field, message }],
   })
@@ -447,6 +449,7 @@ describe('buildSnapshot', () => {
       | 'omittedUnattachedFacts'
       | 'queue'
       | 'omittedRequests'
+      | 'pendingTotal'
       | 'requestsUnreadable'
       | 'errors'
     >()
@@ -2244,6 +2247,27 @@ describe('buildSnapshot with drift items', () => {
     Array.from({ length: count }, (_, index) => requestLine(`r-${index + 1}`)).join('\n')
 
   const proposed = (id: string, title = 'Refactor the logger') => step({ id, title, origin: 'proposed' })
+
+  it('build_snapshot_pending_total_counts_listed_omitted_and_drift', () => {
+    const one = buildSnapshot({ plan: planText(step(), proposed('p0')), requests: requestLine('r-1') }, now)
+    expect(one.queue).toHaveLength(2)
+    expect(one.pendingTotal).toBe(2)
+    const capped = buildSnapshot({ plan: planText(proposed('p0'), proposed('p1')), requests: requestsOf(51) }, now)
+    expect(capped.queue).toHaveLength(50)
+    expect(capped.omittedRequests).toBe(3)
+    expect(capped.pendingTotal).toBe(53)
+  })
+
+  it('build_snapshot_pending_total_is_zero_without_requests', () => {
+    expect(buildSnapshot({ plan: planOf('s1') }, now).pendingTotal).toBe(0)
+  })
+
+  it('build_snapshot_rejected_plan_keeps_pending_total', () => {
+    const snapshot = buildSnapshot({ plan: '{', requests: requestsOf(51) }, now)
+    expect(snapshot.queue).toHaveLength(50)
+    expect(snapshot.omittedRequests).toBe(1)
+    expect(snapshot.pendingTotal).toBe(51)
+  })
 
   it('lists a proposed step after the pending requests, as a detected added_step item', () => {
     const requests = requestLine('r-1')

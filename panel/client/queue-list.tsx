@@ -12,6 +12,7 @@ type Snapshot = Extract<SnapshotReply, { kind: 'snapshot' }>['snapshot']
 type QueueListProps = {
   queue: Snapshot['queue']
   omittedRequests: number
+  pendingTotal?: number
   requestsUnreadable: boolean
   answers: Answers
   textColor: string
@@ -39,11 +40,38 @@ const RequestCard = ({ blocking, children }: { blocking: boolean | undefined; ch
   <View style={requestCardStyle(blocking, useThemeColors())}>{children}</View>
 )
 
-export const QueueList = ({ queue, omittedRequests, requestsUnreadable, answers, textColor, accentColor }: QueueListProps) => (
+const QueueBadge = ({ pendingTotal }: { pendingTotal: number }) => {
+  const colors = useThemeColors()
+  return (
+    <Text
+      style={{
+        ...pillStyle,
+        paddingHorizontal: 10,
+        paddingVertical: 2,
+        fontSize: 13,
+        backgroundColor: pendingTotal === 0 ? colors.border : colors.statusWarning,
+        color: pendingTotal === 0 ? colors.foregroundMuted : colors.surface0,
+      }}
+    >
+      {pendingTotal}
+    </Text>
+  )
+}
+
+export const QueueList = ({
+  queue,
+  omittedRequests,
+  pendingTotal,
+  requestsUnreadable,
+  answers,
+  textColor,
+  accentColor,
+}: QueueListProps) => (
   <View style={{ gap: 12 }}>
     <Text accessibilityRole="header" style={{ color: textColor, fontSize: 16, fontWeight: '600' }}>
       To decide
     </Text>
+    {pendingTotal === undefined ? null : <QueueBadge pendingTotal={pendingTotal} />}
     {requestsUnreadable ? <Text style={{ color: textColor, fontSize: 14 }}>Requests cannot be read</Text> : null}
     {queue.length === 0 && !requestsUnreadable ? <Text style={{ color: textColor, fontSize: 14 }}>Nothing to decide.</Text> : null}
     {queue.map(({ id, text, type, step, options, waitingTime, blocking, origin }) => (

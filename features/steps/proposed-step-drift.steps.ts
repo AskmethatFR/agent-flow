@@ -58,7 +58,7 @@ const queueRows = (world: DriftWorld): string[] => {
   const end = world.texts.indexOf(world.issue)
   assert.ok(start >= 0 && end > start, `no To decide section above the plan in ${JSON.stringify(world.texts)}`)
   // The section's own rows: on a wide screen the step detail column sits between them and the plan.
-  return world.panel.textsIn('to-decide').slice(1)
+  return world.panel.textsIn('to-decide').slice(2)
 }
 
 Given('a plan with steps {string} done and {string} in progress', function (this: DriftWorld, done: string, current: string) {

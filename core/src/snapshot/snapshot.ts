@@ -263,6 +263,7 @@ export type Snapshot = {
   readonly omittedUnattachedFacts: number
   readonly queue: readonly QueuedRequest[]
   readonly omittedRequests: number
+  readonly pendingTotal?: number
   readonly requestsUnreadable: boolean
   readonly errors: readonly ContractError[]
 }
@@ -618,6 +619,7 @@ const planlessSnapshotOf = (files: SnapshotFiles, parts: PlanlessParts): Snapsho
     omittedUnattachedFacts: parts.unattached.omitted,
     queue: parts.queue,
     omittedRequests: parts.omittedRequests,
+    pendingTotal: parts.queue.length + parts.omittedRequests,
     requestsUnreadable: parts.requestsUnreadable,
     errors: parts.errors,
   }
@@ -719,6 +721,7 @@ export const buildSnapshot = (
     omittedUnattachedFacts: unattached.omitted,
     queue: shownQueue,
     omittedRequests: omitted,
+    pendingTotal: shownQueue.length + omitted,
     requestsUnreadable,
     errors: [
       ...standard.errors,

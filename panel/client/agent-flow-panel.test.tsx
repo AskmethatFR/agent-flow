@@ -893,6 +893,63 @@ describe('AgentFlowPanel step facts', () => {
 describe('AgentFlowPanel to decide queue', () => {
   const waiting = { milliseconds: 38 * 60_000, label: '38 min' }
 
+  it('badge_shows_3_in_amber', async () => {
+    const queue = [queued('r-1', 'First'), queued('r-2', 'Second'), queued('r-3', 'Third')]
+    const panel = await renderPanel(async () => snapshotReply({ queue, pendingTotal: 3 }))
+
+    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '3'])
+    expect(panel.textPropsOf('3').style).toMatchObject({ backgroundColor: '#fa0', color: '#000' })
+    await panel.unmount()
+  })
+
+  it('badge_counts_omitted_and_notice_still_ends_section', async () => {
+    const queue = Array.from({ length: 50 }, (_, index) => queued(`r-${index + 1}`, `Request ${index + 1}`))
+    const panel = await renderPanel(async () => snapshotReply({ steps: [], queue, omittedRequests: 1, pendingTotal: 51 }))
+
+    const section = panel.textsIn('to-decide')
+    expect(section.slice(0, 2)).toEqual(['To decide', '51'])
+    expect(section.at(-1)).toBe('Requests not shown: 1')
+    await panel.unmount()
+  })
+
+  it('badge_shows_0_muted', async () => {
+    const panel = await renderPanel(async () => snapshotReply({ pendingTotal: 0 }))
+
+    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '0'])
+    expect(panel.textPropsOf('0').style).toMatchObject({ backgroundColor: '#333', color: '#aaa' })
+    await panel.unmount()
+  })
+
+  it('badge_drops_after_answer_on_next_poll', async () => {
+    vi.useFakeTimers()
+    try {
+      let answered = false
+      const first = queued('r-1', 'First')
+      const second = queued('r-2', 'Second')
+      const panel = await renderPanel(async () =>
+        snapshotReply({ queue: answered ? [second] : [first, second], pendingTotal: answered ? 1 : 2 }),
+      )
+
+      expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '2'])
+      answered = true
+      await settle(2_000)
+      expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '1'])
+      await panel.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('badge_keeps_snapshot_order', async () => {
+    const queue = [queued('r-b', 'Request r-b'), queued('r-a', 'Request r-a')]
+    const panel = await renderPanel(async () => snapshotReply({ queue, pendingTotal: 2 }))
+
+    const section = panel.textsIn('to-decide')
+    expect(section.slice(0, 2)).toEqual(['To decide', '2'])
+    expect(section.indexOf('Request: Request r-b')).toBeLessThan(section.indexOf('Request: Request r-a'))
+    await panel.unmount()
+  })
+
   it('lists a pending request with its text, type, step and waiting time above the plan', async () => {
     const queue = [queued('r-1', 'Is the link valid on two devices?', waiting)]
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue }))
