@@ -126,7 +126,7 @@ Then('the queue is empty', function (this: QueueWorld): void {
 Then(
   'the queue lists {string} with its type, text, step, role, options and blocking',
   function (this: QueueWorld, id: string): void {
-    const { waitingTime, ...listed } = requestNamed(this, id)
+    const { waitingTime, longWait: _, ...listed } = requestNamed(this, id)
     assert.ok(waitingTime !== undefined)
     assert.deepEqual(listed, {
       id,

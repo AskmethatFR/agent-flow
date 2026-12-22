@@ -255,7 +255,7 @@ const settled = async (world: ScenarioDriftWorld): Promise<string[]> => {
   const end = world.texts.indexOf(issue)
   assert.ok(start >= 0 && end > start, `no To decide section above the plan in ${JSON.stringify(world.texts)}`)
   // The section's own rows: on a wide screen the step detail column sits between them and the plan.
-  return world.panel.textsIn('to-decide').slice(1)
+  return world.panel.textsIn('to-decide').slice(2)
 }
 
 const outOfSpecRows = (rows: readonly string[]): number[] =>

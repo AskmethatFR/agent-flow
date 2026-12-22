@@ -93,6 +93,11 @@ const StepPills = ({ step, snapshot, accentColor }: { step: RailStep; snapshot: 
       {step.looping === true ? (
         <Text style={{ ...pillStyle, color: colors.surface0, backgroundColor: warning }}>Looping</Text>
       ) : null}
+      {step.pendingCount === undefined || step.pendingCount === 0 ? null : (
+        <Text style={{ ...pillStyle, color: colors.surface0, backgroundColor: warning }}>
+          {`${step.pendingCount} to decide`}
+        </Text>
+      )}
     </>
   )
 }

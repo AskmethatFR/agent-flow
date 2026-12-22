@@ -31,6 +31,7 @@ describe('queueOf', () => {
         options: [],
         blocking: true,
         waitingTime: { milliseconds: 38 * 60_000, label: '38 min' },
+        longWait: true,
         origin: 'request',
       },
     ])
@@ -64,6 +65,27 @@ describe('queueOf', () => {
     const { queue } = queueOf(requestLine({ at: '2026-10-22T10:38:00Z' }), noAnswers, now)
 
     expect(queue[0]?.waitingTime).toEqual({ milliseconds: 0, label: '< 1 min' })
+  })
+
+  const raisedMinutesBefore = (minutes: number): string => new Date(now.getTime() - minutes * 60_000).toISOString()
+
+  it.each([
+    { minutes: 1, label: '1 min', longWait: undefined },
+    { minutes: 29, label: '29 min', longWait: undefined },
+    { minutes: 30, label: '30 min', longWait: true },
+    { minutes: 68, label: '68 min', longWait: true },
+  ])('queue_of_marks_long_wait_at_30_min_not_at_29 ($minutes min)', ({ minutes, label, longWait }) => {
+    const { queue } = queueOf(requestLine({ at: raisedMinutesBefore(minutes) }), noAnswers, now)
+
+    expect(queue[0]?.waitingTime).toEqual({ milliseconds: minutes * 60_000, label })
+    expect(queue[0]?.longWait).toBe(longWait)
+  })
+
+  it('queue_of_no_long_wait_without_readable_raise_time', () => {
+    const { queue } = queueOf(requestLine({ at: 'yesterday' }), noAnswers, now)
+
+    expect(queue[0]?.waitingTime).toBeNull()
+    expect(queue[0]?.longWait).toBeUndefined()
   })
 
   const requestsOf = (...lines: string[]): string => lines.join('\n')

@@ -50,7 +50,7 @@ describe('buildSnapshot', () => {
       verdict: '1 decision is waiting for you.',
       steps: [
         { id: 's1', title: 'Design', role: 'architect', status: 'todo', origin: 'planned', timeSpent: null, decisions: [], omittedDecisions: 0, facts: [], omittedFacts: 0, ranTool: false },
-        { id: 's2', title: 'Build', role: 'dev-a', status: 'todo', origin: 'proposed', timeSpent: null, decisions: [], omittedDecisions: 0, facts: [], omittedFacts: 0, ranTool: false },
+        { id: 's2', title: 'Build', role: 'dev-a', status: 'todo', origin: 'proposed', timeSpent: null, decisions: [], omittedDecisions: 0, facts: [], omittedFacts: 0, ranTool: false, pendingCount: 1 },
       ],
       currentStepId: null,
       currentAgent: null,
@@ -73,6 +73,7 @@ describe('buildSnapshot', () => {
         },
       ],
       omittedRequests: 0,
+      pendingTotal: 1,
       requestsUnreadable: false,
       errors: [],
     })
@@ -89,6 +90,7 @@ describe('buildSnapshot', () => {
     omittedUnattachedFacts: 0,
     queue: [],
     omittedRequests: 0,
+    pendingTotal: 0,
     requestsUnreadable: false,
     errors: [{ file: 'plan.json', location, field, message }],
   })
@@ -447,11 +449,12 @@ describe('buildSnapshot', () => {
       | 'omittedUnattachedFacts'
       | 'queue'
       | 'omittedRequests'
+      | 'pendingTotal'
       | 'requestsUnreadable'
       | 'errors'
     >()
     expectTypeOf<keyof SnapshotStep>().toEqualTypeOf<
-      'id' | 'title' | 'role' | 'status' | 'origin' | 'timeSpent' | 'decisions' | 'omittedDecisions' | 'facts' | 'omittedFacts' | 'ranTool' | 'looping'
+      'id' | 'title' | 'role' | 'status' | 'origin' | 'timeSpent' | 'decisions' | 'omittedDecisions' | 'facts' | 'omittedFacts' | 'ranTool' | 'looping' | 'pendingCount'
     >()
   })
 
@@ -2115,6 +2118,7 @@ describe('buildSnapshot with a queue', () => {
     options: [],
     blocking: true,
     waitingTime: { milliseconds: 38 * 60_000, label: '38 min' },
+    longWait: true,
     origin: 'request',
   })
 
@@ -2237,13 +2241,70 @@ describe('buildSnapshot with a queue', () => {
 })
 
 describe('buildSnapshot with drift items', () => {
-  const requestLine = (id: string): string =>
-    JSON.stringify({ id, at: '2026-10-22T10:00:00Z', step: 's1', role: 'dev-a', type: 'question', text: 'Which table?', blocking: true })
+  const requestLine = (id: string, stepId = 's1'): string =>
+    JSON.stringify({ id, at: '2026-10-22T10:00:00Z', step: stepId, role: 'dev-a', type: 'question', text: 'Which table?', blocking: true })
 
   const requestsOf = (count: number): string =>
     Array.from({ length: count }, (_, index) => requestLine(`r-${index + 1}`)).join('\n')
 
+  const requestsOn = (stepId: string, count: number): string =>
+    Array.from({ length: count }, (_, index) => requestLine(`r-${index + 1}`, stepId)).join('\n')
+
   const proposed = (id: string, title = 'Refactor the logger') => step({ id, title, origin: 'proposed' })
+
+  it('build_snapshot_counts_pending_per_step_beyond_the_cap', () => {
+    const snapshot = buildSnapshot({ plan: planText(step({ id: 's4' })), requests: requestsOn('s4', 51) }, now)
+    expect(snapshot.queue).toHaveLength(50)
+    expect(snapshot.omittedRequests).toBe(1)
+    expect(snapshot.steps[0]?.pendingCount).toBe(51)
+  })
+
+  it('build_snapshot_issue_level_request_counts_on_no_step', () => {
+    const featureDiff = [
+      'diff --git a/f.feature b/f.feature',
+      '--- a/f.feature',
+      '+++ b/f.feature',
+      '@@ -1,3 +1,3 @@',
+      ' @scenario:S4',
+      ' Scenario: s',
+      '-  Then old',
+      '+  Then new',
+      '',
+    ].join('\n')
+    const snapshot = buildSnapshot({ plan: planOf('s1'), featureDiff }, now)
+    expect(snapshot.queue.map(({ type, step }) => [type, step])).toStrictEqual([['out_of_spec', null]])
+    expect(snapshot.pendingTotal).toBe(1)
+    expect(snapshot.steps[0]).not.toHaveProperty('pendingCount')
+  })
+
+  it('build_snapshot_step_pending_count_absent_at_zero_and_includes_drift', () => {
+    const none = buildSnapshot({ plan: planOf('s1') }, now)
+    expect(none.steps[0]).not.toHaveProperty('pendingCount')
+    const withDrift = buildSnapshot({ plan: planText(step(), proposed('s2')) }, now)
+    expect(withDrift.steps.find(({ id }) => id === 's2')?.pendingCount).toBe(1)
+    expect(withDrift.steps.find(({ id }) => id === 's1')).not.toHaveProperty('pendingCount')
+  })
+
+  it('build_snapshot_pending_total_counts_listed_omitted_and_drift', () => {
+    const one = buildSnapshot({ plan: planText(step(), proposed('p0')), requests: requestLine('r-1') }, now)
+    expect(one.queue).toHaveLength(2)
+    expect(one.pendingTotal).toBe(2)
+    const capped = buildSnapshot({ plan: planText(proposed('p0'), proposed('p1')), requests: requestsOf(51) }, now)
+    expect(capped.queue).toHaveLength(50)
+    expect(capped.omittedRequests).toBe(3)
+    expect(capped.pendingTotal).toBe(53)
+  })
+
+  it('build_snapshot_pending_total_is_zero_without_requests', () => {
+    expect(buildSnapshot({ plan: planOf('s1') }, now).pendingTotal).toBe(0)
+  })
+
+  it('build_snapshot_rejected_plan_keeps_pending_total', () => {
+    const snapshot = buildSnapshot({ plan: '{', requests: requestsOf(51) }, now)
+    expect(snapshot.queue).toHaveLength(50)
+    expect(snapshot.omittedRequests).toBe(1)
+    expect(snapshot.pendingTotal).toBe(51)
+  })
 
   it('lists a proposed step after the pending requests, as a detected added_step item', () => {
     const requests = requestLine('r-1')

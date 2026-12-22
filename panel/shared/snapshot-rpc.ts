@@ -41,6 +41,8 @@ const QueuedRequestSchema = z.object({
   options: z.array(z.string()).readonly(),
   blocking: z.boolean(),
   waitingTime: TimeSpentSchema,
+  // #348: additive and optional — true when the snapshot marks the wait as long; the panel colours it from this mark.
+  longWait: z.boolean().optional(),
   origin: z.enum(['request', 'detected']),
 }).readonly()
 
@@ -58,6 +60,8 @@ const SnapshotStepSchema = z.object({
   ranTool: z.boolean(),
   // S22 (epic #213): additive and optional — a step reader that knows no looping reads `undefined`.
   looping: z.boolean().optional(),
+  // #348: additive and optional — absent when no pending item waits on the step.
+  pendingCount: z.number().int().nonnegative().optional(),
 }).readonly()
 
 export const SnapshotSchema = z.object({
@@ -92,6 +96,7 @@ export const SnapshotSchema = z.object({
   omittedUnattachedFacts: z.number().int().nonnegative(),
   queue: z.array(QueuedRequestSchema).readonly(),
   omittedRequests: z.number().int().nonnegative(),
+  pendingTotal: z.number().int().nonnegative().optional(),
   requestsUnreadable: z.boolean(),
   errors: z.array(ContractErrorSchema).readonly(),
 }).readonly()

@@ -58,6 +58,7 @@ const snapshot: Snapshot = {
     },
   ],
   omittedRequests: 3,
+  pendingTotal: 51,
   requestsUnreadable: true,
   errors: [
     { file: 'plan.json', location: 3, field: 'status', message: 'bad' },
@@ -199,6 +200,16 @@ describe('getSnapshotRpc', () => {
   ])('rejects %s of omitted requests', (_, omittedRequests) => {
     const bad = { ...snapshot, omittedRequests }
     expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: bad }).success).toBe(false)
+  })
+
+  it('keeps the pending total, allows it absent and rejects bad values', () => {
+    expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot })).toMatchObject({ snapshot: { pendingTotal: 51 } })
+    const { pendingTotal: _, ...without } = snapshot
+    expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot: without })).toMatchObject({ snapshot: without })
+    for (const pendingTotal of [-1, 1.5, '51', null]) {
+      const bad = { ...snapshot, pendingTotal }
+      expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: bad }).success).toBe(false)
+    }
   })
 
   it('keeps the unreadable-requests flag and rejects a snapshot without it', () => {

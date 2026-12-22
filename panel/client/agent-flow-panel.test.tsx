@@ -893,6 +893,103 @@ describe('AgentFlowPanel step facts', () => {
 describe('AgentFlowPanel to decide queue', () => {
   const waiting = { milliseconds: 38 * 60_000, label: '38 min' }
 
+  it('badge_shows_3_in_amber', async () => {
+    const queue = [queued('r-1', 'First'), queued('r-2', 'Second'), queued('r-3', 'Third')]
+    const panel = await renderPanel(async () => snapshotReply({ queue, pendingTotal: 3 }))
+
+    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '3'])
+    expect(panel.textPropsOf('3').style).toMatchObject({ backgroundColor: '#fa0', color: '#000' })
+    await panel.unmount()
+  })
+
+  it('badge_counts_omitted_and_notice_still_ends_section', async () => {
+    const queue = Array.from({ length: 50 }, (_, index) => queued(`r-${index + 1}`, `Request ${index + 1}`))
+    const panel = await renderPanel(async () => snapshotReply({ steps: [], queue, omittedRequests: 1, pendingTotal: 51 }))
+
+    const section = panel.textsIn('to-decide')
+    expect(section.slice(0, 2)).toEqual(['To decide', '51'])
+    expect(section.at(-1)).toBe('Requests not shown: 1')
+    await panel.unmount()
+  })
+
+  it('badge_shows_0_muted', async () => {
+    const panel = await renderPanel(async () => snapshotReply({ pendingTotal: 0 }))
+
+    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '0'])
+    expect(panel.textPropsOf('0').style).toMatchObject({ backgroundColor: '#333', color: '#aaa' })
+    await panel.unmount()
+  })
+
+  it('badge_drops_after_answer_on_next_poll', async () => {
+    vi.useFakeTimers()
+    try {
+      let answered = false
+      const first = queued('r-1', 'First')
+      const second = queued('r-2', 'Second')
+      const panel = await renderPanel(async () =>
+        snapshotReply({ queue: answered ? [second] : [first, second], pendingTotal: answered ? 1 : 2 }),
+      )
+
+      expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '2'])
+      answered = true
+      await settle(2_000)
+      expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '1'])
+      await panel.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('badge_keeps_snapshot_order', async () => {
+    const queue = [queued('r-b', 'Request r-b'), queued('r-a', 'Request r-a')]
+    const panel = await renderPanel(async () => snapshotReply({ queue, pendingTotal: 2 }))
+
+    const section = panel.textsIn('to-decide')
+    expect(section.slice(0, 2)).toEqual(['To decide', '2'])
+    expect(section.indexOf('Request: Request r-b')).toBeLessThan(section.indexOf('Request: Request r-a'))
+    await panel.unmount()
+  })
+
+  it('step_shows_2_to_decide_and_other_step_no_pill', async () => {
+    const steps = [{ ...step('s4', 'Implement'), pendingCount: 2 }, step('s3', 'Open PR')]
+    const panel = await renderPanel(async () => snapshotReply({ steps, pendingTotal: 2 }))
+
+    const pills = panel.textsIn('plan-steps-row').filter((text) => text.endsWith(' to decide'))
+    expect(pills).toEqual(['2 to decide'])
+    await panel.unmount()
+  })
+
+  it('issue_level_request_badge_1_no_pill', async () => {
+    const item = { ...queued('r-1', 'daemon/src/main.ts'), step: null, type: 'out_of_scope', origin: 'detected' }
+    const panel = await renderPanel(async () => snapshotReply({ queue: [item], pendingTotal: 1 }))
+
+    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '1'])
+    expect(panel.textsIn('plan-steps-row').filter((text) => text.endsWith(' to decide'))).toEqual([])
+    await panel.unmount()
+  })
+
+  it('pill_drops_to_1_after_answer_on_next_poll', async () => {
+    vi.useFakeTimers()
+    try {
+      let answered = false
+      const first = queued('r-1', 'First')
+      const second = queued('r-2', 'Second')
+      const steps = () => [{ ...step('s4', 'Implement'), pendingCount: answered ? 1 : 2 }, step('s3', 'Open PR')]
+      const panel = await renderPanel(async () =>
+        snapshotReply({ steps: steps(), queue: answered ? [second] : [first, second], pendingTotal: answered ? 1 : 2 }),
+      )
+      const pillsOf = () => panel.textsIn('plan-steps-row').filter((text) => text.endsWith(' to decide'))
+
+      expect(pillsOf()).toEqual(['2 to decide'])
+      answered = true
+      await settle(2_000)
+      expect(pillsOf()).toEqual(['1 to decide'])
+      await panel.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('lists a pending request with its text, type, step and waiting time above the plan', async () => {
     const queue = [queued('r-1', 'Is the link valid on two devices?', waiting)]
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue }))
@@ -930,6 +1027,52 @@ describe('AgentFlowPanel to decide queue', () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [queued('r-1', 'No instant')] }))
 
     expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Request: No instant', 'Type: question', 'Step: s4', 'Blocking', 'Send', '#42', 'Add login', 'No steps yet.'])
+    await panel.unmount()
+  })
+
+  const waitItem = (label: string, milliseconds: number, longWait: boolean) => ({
+    ...queued('r-1', 'Which table?', { milliseconds, label }),
+    ...(longWait ? { longWait: true } : {}),
+  })
+
+  it.each([
+    { minutes: 29, color: '#fff', longWait: false },
+    { minutes: 30, color: '#fa0', longWait: true },
+    { minutes: 68, color: '#fa0', longWait: true },
+  ])('waiting_time_amber_from_30_minutes ($minutes min)', async ({ minutes, color, longWait }) => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({ steps: [], queue: [waitItem(`${minutes} min`, minutes * 60_000, longWait)] }),
+    )
+
+    expect(panel.styleOf(`${minutes} min`)?.color).toBe(color)
+    await panel.unmount()
+  })
+
+  it('unreadable_raise_time_no_wait_no_amber', async () => {
+    const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [queued('r-1', 'No instant')] }))
+
+    expect(panel.texts()).toEqual([
+      'No active issues.',
+      'To decide',
+      'Request: No instant',
+      'Type: question',
+      'Step: s4',
+      'Blocking',
+      'Send',
+      '#42',
+      'Add login',
+      'No steps yet.',
+    ])
+    for (const line of panel.textsIn('to-decide')) expect(panel.styleOf(line)?.color).not.toBe('#fa0')
+    await panel.unmount()
+  })
+
+  it('amber_follows_snapshot_marker_not_clock', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({ steps: [], queue: [waitItem('5 min', 5 * 60_000, true)] }),
+    )
+
+    expect(panel.styleOf('5 min')?.color).toBe('#fa0')
     await panel.unmount()
   })
 

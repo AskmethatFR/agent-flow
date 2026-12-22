@@ -36,7 +36,7 @@ type BodyProps = {
 const Body = ({ state, send, theme, compact }: BodyProps) => {
   const answers = useAnswers(send)
   if (state.kind === 'reply' && state.reply.kind === 'snapshot') {
-    const { issue, queue, requestsUnreadable } = state.reply.snapshot
+    const { issue, queue, pendingTotal, requestsUnreadable } = state.reply.snapshot
     // A plan-less workspace with nothing to decide drops the To decide card rather than say so.
     const nothingToShow = issue === null && queue.length === 0 && answers.last === null && !requestsUnreadable
     return (
@@ -50,6 +50,7 @@ const Body = ({ state, send, theme, compact }: BodyProps) => {
               <QueueList
                 queue={queue}
                 omittedRequests={state.reply.snapshot.omittedRequests}
+                pendingTotal={pendingTotal}
                 requestsUnreadable={requestsUnreadable}
                 answers={answers}
                 textColor={theme.colors.foreground}
