@@ -280,7 +280,7 @@ describe('getSnapshot', () => {
       const snapshot = await snapshotOf(worktree)
       expect(snapshot.errors).toEqual([])
       expect(snapshot.steps[0]?.decisions).toEqual([
-        { title: 'Use a Map', why: 'safe keys', rejected: [], role: 'dev-a', confidence: 'high' },
+        { title: 'Use a Map', why: 'safe keys', rejected: [], role: 'dev-a', kind: 'decision', confidence: 'high' },
       ])
       expect(snapshot.steps[0]?.facts).toEqual([
         { origin: 'declared', source: 'decisions.jsonl', label: 'Use a Map' },

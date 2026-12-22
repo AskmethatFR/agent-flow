@@ -21,7 +21,7 @@ const rowOf = (title: string): string => title
 const agentChoice = { workspaceId: 'w7', label: 'Running agent · w7', state: 'running' as const }
 
 const decisionTitle = 'Use SQLite'
-const decisionRole = 'Role: dev-a · Confidence: high'
+const decisionEnd = 'Confidence: high'
 const nextStep = 'Write the store'
 
 Given(
@@ -230,7 +230,7 @@ Then('its decision shows directly under that step', function (this: PanelMobileW
 })
 
 Then('the next step is below the detail', function (this: PanelMobileWorld): void {
-  const detailEndAt = this.texts.indexOf(decisionRole)
+  const detailEndAt = this.texts.indexOf(decisionEnd)
   const nextAt = this.texts.indexOf(rowOf(nextStep))
   assert.ok(detailEndAt > this.texts.indexOf(decisionTitle), JSON.stringify(this.texts))
   assert.ok(nextAt > detailEndAt, JSON.stringify(this.texts))

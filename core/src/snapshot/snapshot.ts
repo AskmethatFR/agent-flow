@@ -3,6 +3,7 @@ import type { AgentDisplayState } from '../agent-state/agent-state'
 import { MAX_TEXT_LENGTH, capErrors } from '../contracts/contract-error'
 import type { ContractError } from '../contracts/contract-error'
 import { readLocatedDecisions } from '../contracts/decisions'
+import type { Decision } from '../contracts/decisions'
 import { firstViolation, readJsonl } from '../contracts/jsonl'
 import type { JsonlContract } from '../contracts/jsonl'
 import type { PlanStep } from '../contracts/plan'
@@ -253,6 +254,7 @@ export type SnapshotDecision = {
   readonly why: string
   readonly rejected: readonly string[]
   readonly role: string
+  readonly kind?: Decision['kind']
   readonly confidence: 'high' | 'medium' | 'low'
 }
 
@@ -451,6 +453,7 @@ const groupDecisions = (
       why: decision.why,
       rejected: decision.rejected ?? [],
       role: decision.role,
+      kind: decision.kind,
       confidence: decision.confidence,
     })
   }

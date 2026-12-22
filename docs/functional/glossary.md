@@ -127,10 +127,8 @@ decided_in:
 
 - [ ] The exact boundary between `decision` and `step_event` is not yet stated
   by a scenario; the definitions above are the working reading. The snapshot
-  sidesteps it (every kind is attached to its step). The step detail (#20)
-  shows every record of the step as a decision, whatever its kind, because the
-  snapshot drops `kind` (`core/src/snapshot/snapshot.ts:136-142`). Showing
-  questions and deviations as distinct kinds is Phase 4. Kept open.
+  attaches every kind to its step and the step detail distinguishes their tags,
+  which does not settle the boundary. Kept open.
 - [ ] The snapshot carries declared facts per step and, since #114, the CI fact
   as an issue-level verified fact. The list of unattached facts (#112) does not
   exist, and no panel displays the CI fact yet. The terms above are settled

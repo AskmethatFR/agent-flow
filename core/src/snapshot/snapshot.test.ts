@@ -481,16 +481,17 @@ describe('buildSnapshot', () => {
     why: 'safe keys',
     rejected: ['object'],
     role: 'dev-a',
+    kind: 'decision',
     confidence: 'high',
   }
 
-  it('gives each step its own decisions with exactly the five fields', () => {
+  it('gives each step its own decisions with exactly the six fields', () => {
     const text = [line(), line({ step: 's2', title: 'Other', why: 'w', rejected: [], role: 'dev-b', confidence: 'low' })].join('\n')
     const snapshot = decisionsOf(text, step(), step({ id: 's2' }))
     expect(snapshot.errors).toEqual([])
     expect(snapshot.steps[0]?.decisions).toEqual([mapDecision])
     expect(snapshot.steps[1]?.decisions).toEqual([
-      { title: 'Other', why: 'w', rejected: [], role: 'dev-b', confidence: 'low' },
+      { title: 'Other', why: 'w', rejected: [], role: 'dev-b', kind: 'decision', confidence: 'low' },
     ])
   })
 
@@ -582,17 +583,29 @@ describe('buildSnapshot', () => {
     ])
   })
 
-  it('copies rejected, defaults an absent one to empty and hides at, kind, model and step', () => {
+  it('copies rejected, defaults an absent one to empty and hides at, model and step', () => {
     const { rejected: _, ...withoutRejected } = JSON.parse(line()) as Record<string, unknown>
     const snapshot = decisionsOf([JSON.stringify(withoutRejected), line()].join('\n'))
     const [first, second] = snapshot.steps[0]?.decisions ?? []
     expect(first).toEqual({ ...mapDecision, rejected: [] })
     expect(second).toEqual(mapDecision)
-    expect(Object.keys(second ?? {}).sort()).toEqual(['confidence', 'rejected', 'role', 'title', 'why'])
+    expect(Object.keys(second ?? {}).sort()).toEqual(['confidence', 'kind', 'rejected', 'role', 'title', 'why'])
   })
 
   it.each(['decision', 'step_event', 'question', 'deviation'])('counts a %s line as a decision', (kind) => {
     expect(decisionsOf(line({ kind })).steps[0]?.decisions).toHaveLength(1)
+  })
+
+  it.each(['decision', 'step_event', 'question', 'deviation'] as const)(
+    'core_carries_the_kind_of_each_decision_line_for_all_four_kinds',
+    (kind) => {
+      expect(decisionsOf(line({ kind })).steps[0]?.decisions[0]).toHaveProperty('kind', kind)
+    },
+  )
+
+  it('core_keeps_the_role_of_the_line_beside_its_kind', () => {
+    const decision = decisionsOf(line({ kind: 'question', role: 'dev-b' })).steps[0]?.decisions[0]
+    expect(decision).toMatchObject({ kind: 'question', role: 'dev-b' })
   })
 
   it('declares a fact for every kept decision with the decisions file as its source', () => {

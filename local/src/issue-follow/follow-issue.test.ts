@@ -167,6 +167,7 @@ describe('standalone issue follow', () => {
                 why: 'Lookups stay direct',
                 rejected: ['Use a list'],
                 role: 'architect',
+                kind: 'decision',
                 confidence: 'high',
               },
             ],
@@ -210,13 +211,13 @@ describe('standalone issue follow', () => {
       why: 'Lookups stay direct',
       rejected: ['Use a list'],
       role: 'architect',
+      kind: 'decision',
       confidence: 'high',
     })
     const lineOf = (title: string) =>
       JSON.stringify({
         at: '2026-12-01T09:30:00.000Z',
         step: 's1',
-        kind: 'decision',
         ...decision(title),
       })
     const firstLine = lineOf('Use a Map')
@@ -290,13 +291,13 @@ describe('standalone issue follow', () => {
       why: 'Lookups stay direct',
       rejected: ['Use a list'],
       role: 'architect',
+      kind: 'decision',
       confidence: 'high',
     })
     const lineOf = (step: string, title: string) =>
       JSON.stringify({
         at: '2026-12-01T09:30:00.000Z',
         step,
-        kind: 'decision',
         ...decision(title),
       })
     const decisionsPath = join(active, '.agent-flow', 'decisions.jsonl')

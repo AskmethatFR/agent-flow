@@ -474,6 +474,7 @@ type DecisionOverrides = Partial<{
   why: string
   rejected: string[]
   role: string
+  kind: 'decision' | 'step_event' | 'question' | 'deviation'
   confidence: string
 }>
 
@@ -482,6 +483,7 @@ const decision = (overrides: DecisionOverrides = {}) => ({
   why: 'one schema for both sides',
   rejected: ['io-ts'],
   role: 'architect',
+  kind: 'decision',
   confidence: 'high',
   ...overrides,
 })
@@ -540,10 +542,55 @@ describe('AgentFlowPanel step detail', () => {
       'Use zod',
       'Why: one schema for both sides',
       'Rejected: io-ts · yup',
-      'Role: architect · Confidence: medium',
+      'Decision',
+      'architect',
+      'Confidence: medium',
       'Implement',
       'Upcoming',
     ])
+    await panel.unmount()
+  })
+
+  it.each([
+    ['decision', 'Decision'],
+    ['step_event', 'Step'],
+    ['question', 'Question'],
+    ['deviation', 'Deviation'],
+  ] as const)('shows_the_tag_label_of_each_kind', async (kind, label) => {
+    const panel = await renderPanel(async () => snapshotReply({ steps: [stepWith('s1', 'Design', [decision({ kind })])] }))
+
+    await panel.press('Design')
+
+    expect(panel.texts()).toContain(label)
+    await panel.unmount()
+  })
+
+  it('draws_the_four_kind_tags_with_pairwise_different_styles', async () => {
+    const kinds = ['decision', 'step_event', 'question', 'deviation'] as const
+    const labels = ['Decision', 'Step', 'Question', 'Deviation'] as const
+    const entries = kinds.map((kind) => decision({ kind, title: kind }))
+    const panel = await renderPanel(async () => snapshotReply({ steps: [stepWith('s1', 'Design', entries)] }))
+
+    await panel.press('Design')
+
+    const styles = labels.map((label) => panel.textPropsOf(label).style)
+    for (const [index, style] of styles.entries()) {
+      for (const other of styles.slice(index + 1)) expect(style).not.toEqual(other)
+    }
+    await panel.unmount()
+  })
+
+  it('shows_the_role_text_right_after_the_kind_tag', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({ steps: [stepWith('s1', 'Design', [decision({ kind: 'question', role: 'dev-a' })])] }),
+    )
+
+    await panel.press('Design')
+
+    const texts = panel.texts()
+    const tagAt = texts.indexOf('Question')
+    expect(tagAt).toBeGreaterThan(-1)
+    expect(texts[tagAt + 1]).toBe('dev-a')
     await panel.unmount()
   })
 
@@ -649,7 +696,8 @@ describe('AgentFlowPanel step detail', () => {
     expect(texts).toContain(`${'t'.repeat(199)}…`)
     expect(texts).toContain(`Why: ${'w'.repeat(199)}…`)
     expect(texts).toContain(`Rejected: ${'a'.repeat(150)} · ${'b'.repeat(46)}…`)
-    expect(texts).toContain(`Role: ${'r'.repeat(199)}… · Confidence: high`)
+    expect(texts).toContain(`${'r'.repeat(199)}…`)
+    expect(texts).toContain('Confidence: high')
     await panel.unmount()
   })
 
@@ -662,9 +710,10 @@ describe('AgentFlowPanel step detail', () => {
 
     expect(panel.styleOf('No decision logged for this step.')?.color).toBe('#fff')
     await panel.press('Design')
-    for (const line of ['Use zod', 'Why: one schema for both sides', 'Rejected: io-ts', 'Role: architect · Confidence: high']) {
+    for (const line of ['Use zod', 'Why: one schema for both sides', 'Rejected: io-ts', 'architect', 'Confidence: high']) {
       expect(panel.styleOf(line)?.color).toBe('#fff')
     }
+    expect(panel.styleOf('Decision')?.color).toBe('#fff')
     await panel.unmount()
   })
 
@@ -731,7 +780,9 @@ describe('AgentFlowPanel step facts', () => {
       'Use zod',
       'Why: one schema for both sides',
       'Rejected: io-ts',
-      'Role: architect · Confidence: high',
+      'Decision',
+      'architect',
+      'Confidence: high',
       'Verified',
       '3 of 5 passing',
       'Source: vitest',

@@ -70,13 +70,13 @@ const loggedDecision = {
   why: 'The adapter must not duplicate capture',
   rejected: ['Write a second record'],
   role: 'dev-a',
+  kind: 'decision' as const,
   confidence: 'high' as const,
 }
 const planText = JSON.stringify(plan)
 const decisionsText = `${JSON.stringify({
   at: '2026-12-20T09:15:00.000Z',
   step: 's1',
-  kind: 'decision',
   ...loggedDecision,
 })}\n`
 const ok = { ok: true, field: null, reason: null }
@@ -122,7 +122,6 @@ const secondDecision = {
 const doneDecisionsText = `${decisionsText}${JSON.stringify({
   at: '2026-12-20T09:45:00.000Z',
   step: 's2',
-  kind: 'decision',
   ...secondDecision,
 })}\n`
 

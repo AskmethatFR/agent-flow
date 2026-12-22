@@ -80,6 +80,7 @@ const loggedDecision = {
   why: 'Lookups stay direct',
   rejected: ['Use a list'],
   role: 'architect',
+  kind: 'decision',
   confidence: 'high',
 }
 
@@ -87,7 +88,6 @@ const decisionLineOf = (title: string): string =>
   JSON.stringify({
     at: '2026-12-01T09:30:00.000Z',
     step: 's1',
-    kind: 'decision',
     ...loggedDecision,
     title,
   })
@@ -98,7 +98,6 @@ const lastDecisionLine = decisionLineOf('Keep valid data')
 const refreshedDecisionLine = JSON.stringify({
   at: '2026-12-01T09:30:00.000Z',
   step: 's2',
-  kind: 'decision',
   ...loggedDecision,
   title: 'Use a Queue',
 })
@@ -132,7 +131,6 @@ Given('the issue has decisions on one step and none on another', function (
     `${JSON.stringify({
       at: '2026-12-01T09:30:00.000Z',
       step: 's1',
-      kind: 'decision',
       ...loggedDecision,
     })}\n`,
   )

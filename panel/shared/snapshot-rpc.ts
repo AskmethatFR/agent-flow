@@ -13,6 +13,8 @@ const SnapshotDecisionSchema = z.object({
   why: z.string(),
   rejected: z.array(z.string()).readonly(),
   role: z.string(),
+  // Additive and optional: a snapshot reader from before #375 carries no kind.
+  kind: z.enum(['decision', 'step_event', 'question', 'deviation']).optional(),
   confidence: z.enum(['high', 'medium', 'low']),
 }).readonly()
 

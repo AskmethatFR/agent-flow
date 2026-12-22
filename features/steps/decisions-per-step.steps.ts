@@ -78,7 +78,7 @@ Then('the decision shows its title, why, rejected options and confidence', funct
   assert.deepEqual(
     // The scenario lays the panel out wide, where the selected step's detail has its own column.
     decisionsBlock(this.panel.textsIn('step-detail')),
-    ['Use zod', 'Why: one schema for both sides', 'Rejected: io-ts · yup', 'Role: architect · Confidence: medium'],
+    ['Use zod', 'Why: one schema for both sides', 'Rejected: io-ts · yup', 'Decision', 'architect', 'Confidence: medium'],
   )
 })
 
