@@ -22,6 +22,25 @@ type QueueListProps = {
 // A drift item is computed by core, not raised by an agent: its row says so.
 const ORIGIN_LABELS: Record<Snapshot['queue'][number]['origin'], string> = { request: 'Request', detected: 'Detected' }
 
+const KIND_LABELS: ReadonlyMap<string, string> = new Map([
+  ['question', 'Question'],
+  ['out_of_spec', 'Out of spec'],
+  ['out_of_scope', 'Out of scope'],
+  ['added_step', 'Added step'],
+])
+
+const cardLineOf = ({
+  type,
+  role,
+  step,
+  stepTitle,
+}: Pick<Snapshot['queue'][number], 'type' | 'role' | 'step' | 'stepTitle'>): string => {
+  const kind = toDisplayText(KIND_LABELS.get(type) ?? type)
+  const roleText = toDisplayText(role)
+  const stepText = step === null ? 'Issue-level' : toDisplayText(stepTitle ?? step)
+  return [kind, roleText, stepText].filter((part) => part.length > 0).join(' · ')
+}
+
 // The snapshot already orders the queue, caps it and computes the waiting label: print them as given.
 // The Blocking marker is text as well as colour, so a reader and a test see it without the colour.
 // "Requests cannot be read" shows whenever the snapshot says so, never from its error rows: drift items can
@@ -91,11 +110,10 @@ export const QueueList = ({
     {pendingTotal === undefined ? null : <QueueBadge pendingTotal={pendingTotal} />}
     {requestsUnreadable ? <Text style={{ color: textColor, fontSize: 14 }}>Requests cannot be read</Text> : null}
     {queue.length === 0 && !requestsUnreadable ? <Text style={{ color: textColor, fontSize: 14 }}>Nothing to decide.</Text> : null}
-    {queue.map(({ id, text, type, step, options, waitingTime, longWait, blocking, origin }) => (
+    {queue.map(({ id, text, type, role, step, stepTitle, options, waitingTime, longWait, blocking, origin }) => (
       <RequestCard key={id} blocking={blocking}>
         <Text style={{ color: textColor, fontSize: 14, fontWeight: '500' }}>{`${ORIGIN_LABELS[origin]}: ${toDisplayText(text)}`}</Text>
-        <Text style={{ color: textColor, fontSize: 12 }}>{`Type: ${toDisplayText(type)}`}</Text>
-        <Text style={{ color: textColor, fontSize: 12 }}>{`Step: ${step === null ? 'Issue-level' : toDisplayText(step)}`}</Text>
+        <Text style={{ color: textColor, fontSize: 12 }}>{cardLineOf({ type, role, step, stepTitle })}</Text>
         {waitingTime === null ? null : <WaitingTime waitingTime={waitingTime} longWait={longWait} textColor={textColor} />}
         {/* The tests pin the accent as its text colour, so the pill is outlined like Current rather than filled. */}
         {blocking === true ? (

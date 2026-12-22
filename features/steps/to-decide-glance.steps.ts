@@ -183,7 +183,7 @@ Then('its waiting time {string} shows in the amber style', function (this: Panel
 
 Then('the request shows no waiting time', function (this: PanelWorld): void {
   const section = this.panel.textsIn('to-decide')
-  const row = ['Request: Question r-1', 'Type: question', 'Step: s4', 'Blocking']
+  const row = ['Request: Question r-1', 'Question · dev-a · Implement', 'Blocking']
   const at = section.indexOf('Request: Question r-1')
   assert.ok(at >= 0, JSON.stringify(section))
   assert.deepEqual(section.slice(at, at + row.length), row, JSON.stringify(section))

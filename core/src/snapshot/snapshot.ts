@@ -139,7 +139,7 @@ export type Queue = {
   readonly errors: readonly ContractError[]
 }
 
-type RawRequest = Omit<QueuedRequest, 'options' | 'waitingTime' | 'longWait' | 'origin'> & {
+type RawRequest = Omit<QueuedRequest, 'options' | 'waitingTime' | 'stepTitle' | 'longWait' | 'origin'> & {
   readonly at: string
   readonly options?: readonly string[]
 }
@@ -237,6 +237,15 @@ const pendingCountsWithDrift = (
     if (step !== null) counts.set(step, (counts.get(step) ?? 0) + 1)
   }
   return counts
+}
+
+// #349: each queue item attached to a plan step carries that step's title; none when it has no such step.
+const withStepTitles = (items: readonly QueuedRequest[], steps: readonly PlanStep[]): readonly QueuedRequest[] => {
+  const titles = new Map(steps.map(({ id, title }) => [id, title]))
+  return items.map((item) => {
+    const stepTitle = item.step === null ? undefined : titles.get(item.step)
+    return stepTitle === undefined ? item : { ...item, stepTitle }
+  })
 }
 
 export type SnapshotDecision = {
@@ -748,7 +757,7 @@ export const buildSnapshot = (
   const steps = perStep.map(({ step, bucket }) =>
     toSnapshotStep(step, now, bucket, verified, ranSteps, looping, pendingCounts),
   )
-  const shownQueue = [...queue, ...shownDrift]
+  const shownQueue = withStepTitles([...queue, ...shownDrift], plan.steps)
   const omitted = omittedRequests + drift.items.length - shownDrift.length
   return {
     issue: plan.issue,

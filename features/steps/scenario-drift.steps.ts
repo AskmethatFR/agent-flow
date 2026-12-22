@@ -259,7 +259,7 @@ const settled = async (world: ScenarioDriftWorld): Promise<string[]> => {
 }
 
 const outOfSpecRows = (rows: readonly string[]): number[] =>
-  rows.flatMap((row, index) => (row === 'Type: out_of_spec' ? [index] : []))
+  rows.flatMap((row, index) => (row === 'Out of spec · Issue-level' ? [index] : []))
 
 Then(
   'the To decide queue lists one out_of_spec item for {string} scenario {string}',
@@ -267,12 +267,11 @@ Then(
     const rows = await settled(this)
     const [typeRow, ...others] = outOfSpecRows(rows)
     assert.ok(typeRow !== undefined && others.length === 0, JSON.stringify(rows))
-    assert.deepEqual(rows.slice(typeRow - 1, typeRow + 2), [
+    assert.deepEqual(rows.slice(typeRow - 1, typeRow + 1), [
       `Detected: ${feature}, scenario ${id}: a step changed`,
-      'Type: out_of_spec',
-      'Step: Issue-level',
+      'Out of spec · Issue-level',
     ])
-    this.itemStepRow = typeRow + 1
+    this.itemStepRow = typeRow
   },
 )
 
@@ -286,10 +285,9 @@ const settledItemOf = async (world: ScenarioDriftWorld, id: string, reason: stri
   const rows = await settled(world)
   const [typeRow, ...others] = outOfSpecRows(rows)
   assert.ok(typeRow !== undefined && others.length === 0, JSON.stringify(rows))
-  assert.deepEqual(rows.slice(typeRow - 1, typeRow + 2), [
+  assert.deepEqual(rows.slice(typeRow - 1, typeRow + 1), [
     `Detected: ${world.feature}, scenario ${id}: ${reason}`,
-    'Type: out_of_spec',
-    'Step: Issue-level',
+    'Out of spec · Issue-level',
   ])
 }
 

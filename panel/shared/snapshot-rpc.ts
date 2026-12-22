@@ -41,6 +41,8 @@ const QueuedRequestSchema = z.object({
   options: z.array(z.string()).readonly(),
   blocking: z.boolean(),
   waitingTime: TimeSpentSchema,
+  // #349: additive and optional — the title of the plan step the item is attached to; absent when it has none.
+  stepTitle: z.string().optional(),
   // #348: additive and optional — true when the snapshot marks the wait as long; the panel colours it from this mark.
   longWait: z.boolean().optional(),
   origin: z.enum(['request', 'detected']),

@@ -23,6 +23,8 @@ export type QueuedRequest = {
   readonly options: readonly string[]
   readonly blocking: boolean
   readonly waitingTime: TimeSpent | null
+  // #349: the title of the plan step the item is attached to; absent when it has none.
+  readonly stepTitle?: string
   // #348: true when the request has waited 30 minutes or more; absent otherwise.
   readonly longWait?: boolean
   // request: a line of requests.jsonl; detected: a drift item core computed, never written.

@@ -91,7 +91,9 @@ When('an answer to {string} is written and the panel polls', async function (thi
 Then(
   'the To decide queue shows {string} with type {string}, step {string} and waiting time {string}',
   function (this: QueueWorld, text: string, type: string, step: string, waiting: string) {
-    assert.deepEqual(queueTexts(this), [`Request: ${text}`, `Type: ${type}`, `Step: ${step}`, waiting, 'Blocking', 'Send'], JSON.stringify(this.texts))
+    const kind = type === 'question' ? 'Question' : type
+    const title = step === 's4' ? 'Implement' : step
+    assert.deepEqual(queueTexts(this), [`Request: ${text}`, `${kind} · dev-a · ${title}`, waiting, 'Blocking', 'Send'], JSON.stringify(this.texts))
   },
 )
 
