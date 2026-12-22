@@ -58,6 +58,8 @@ const SnapshotStepSchema = z.object({
   ranTool: z.boolean(),
   // S22 (epic #213): additive and optional — a step reader that knows no looping reads `undefined`.
   looping: z.boolean().optional(),
+  // #348: additive and optional — absent when no pending item waits on the step.
+  pendingCount: z.number().int().nonnegative().optional(),
 }).readonly()
 
 export const SnapshotSchema = z.object({

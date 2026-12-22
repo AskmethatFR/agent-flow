@@ -950,6 +950,46 @@ describe('AgentFlowPanel to decide queue', () => {
     await panel.unmount()
   })
 
+  it('step_shows_2_to_decide_and_other_step_no_pill', async () => {
+    const steps = [{ ...step('s4', 'Implement'), pendingCount: 2 }, step('s3', 'Open PR')]
+    const panel = await renderPanel(async () => snapshotReply({ steps, pendingTotal: 2 }))
+
+    const pills = panel.textsIn('plan-steps-row').filter((text) => text.endsWith(' to decide'))
+    expect(pills).toEqual(['2 to decide'])
+    await panel.unmount()
+  })
+
+  it('issue_level_request_badge_1_no_pill', async () => {
+    const item = { ...queued('r-1', 'daemon/src/main.ts'), step: null, type: 'out_of_scope', origin: 'detected' }
+    const panel = await renderPanel(async () => snapshotReply({ queue: [item], pendingTotal: 1 }))
+
+    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '1'])
+    expect(panel.textsIn('plan-steps-row').filter((text) => text.endsWith(' to decide'))).toEqual([])
+    await panel.unmount()
+  })
+
+  it('pill_drops_to_1_after_answer_on_next_poll', async () => {
+    vi.useFakeTimers()
+    try {
+      let answered = false
+      const first = queued('r-1', 'First')
+      const second = queued('r-2', 'Second')
+      const steps = () => [{ ...step('s4', 'Implement'), pendingCount: answered ? 1 : 2 }, step('s3', 'Open PR')]
+      const panel = await renderPanel(async () =>
+        snapshotReply({ steps: steps(), queue: answered ? [second] : [first, second], pendingTotal: answered ? 1 : 2 }),
+      )
+      const pillsOf = () => panel.textsIn('plan-steps-row').filter((text) => text.endsWith(' to decide'))
+
+      expect(pillsOf()).toEqual(['2 to decide'])
+      answered = true
+      await settle(2_000)
+      expect(pillsOf()).toEqual(['1 to decide'])
+      await panel.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('lists a pending request with its text, type, step and waiting time above the plan', async () => {
     const queue = [queued('r-1', 'Is the link valid on two devices?', waiting)]
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue }))

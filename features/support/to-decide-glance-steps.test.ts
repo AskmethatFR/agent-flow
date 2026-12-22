@@ -10,6 +10,7 @@ const registered = vi.hoisted(() => [] as string[])
 vi.mock('@cucumber/cucumber', () => ({
   Given: (pattern: unknown) => registered.push(`Given ${String(pattern)}`),
   Then: (pattern: unknown) => registered.push(`Then ${String(pattern)}`),
+  When: (pattern: unknown) => registered.push(`When ${String(pattern)}`),
 }))
 
 // The panel host renders the React Native panel; the registration check needs none of it.
@@ -18,6 +19,7 @@ vi.mock('../support/panel-host.ts', () => ({
   stepOf: () => ({}),
   writePlan: () => {},
   writeRequests: () => {},
+  writeResponses: () => {},
 }))
 
 import '../steps/to-decide-glance.steps'
@@ -41,13 +43,14 @@ const runScenario = (scenario: string): void => {
 
 describe('to-decide-glance step definitions', () => {
   it('registers_the_to_decide_glance_steps', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(5)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(4)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(8)
+    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(1)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(7)
   })
 })
 
 describe('to-decide-glance scenarios', () => {
-  it.each(['S1', 'S2', 'S3', 'S4', 'S5'])('to_decide_glance_scenario_%s_passes', (scenario) => {
+  it.each(['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8'])('to_decide_glance_scenario_%s_passes', (scenario) => {
     runScenario(scenario)
   }, 30_000)
 })

@@ -157,16 +157,19 @@ const answersOf = (responses: AgentFlowFile): Answers => {
   return { ids: responseIdsOf(records), errors }
 }
 
+type QueueReading = Queue & { readonly pendingByStep: ReadonlyMap<string, number> }
+
 // Oldest first: each instant is parsed once, before the sort, never in the comparator. A request whose
 // instant is not readable sorts last, and Infinity - Infinity is NaN, which Array.sort counts as a tie
 // (file order, the sort being stable).
-export const queueOf = (requests: AgentFlowFile, responses: AgentFlowFile, now: Date): Queue => {
+const readQueue = (requests: AgentFlowFile, responses: AgentFlowFile, now: Date): QueueReading => {
   if (typeof requests !== 'string') {
     return {
       queue: [],
       omittedRequests: 0,
       requestsUnreadable: requests.unavailable !== 'missing',
       errors: unavailableErrors(requestsContract.file, requests),
+      pendingByStep: new Map(),
     }
   }
   const { records, errors } = readJsonl(requestsContract, requests)
@@ -194,6 +197,10 @@ export const queueOf = (requests: AgentFlowFile, responses: AgentFlowFile, now: 
     })
     .sort((a, b) => a.sortKey - b.sortKey)
     .map(({ queued }) => queued)
+  const pendingByStep = new Map<string, number>()
+  for (const { step } of pending) {
+    if (step !== null) pendingByStep.set(step, (pendingByStep.get(step) ?? 0) + 1)
+  }
   // The cap comes after the sort and the answers: the oldest pending requests are kept, the rest counted.
   // Each file is capped at MAX_ERRORS + 1: the requests file once its reserved-id errors join its line errors.
   const omittedRequests = Math.max(0, pending.length - MAX_QUEUED_REQUESTS)
@@ -202,7 +209,29 @@ export const queueOf = (requests: AgentFlowFile, responses: AgentFlowFile, now: 
     omittedRequests,
     requestsUnreadable: requests.length > MAX_TEXT_LENGTH,
     errors: [...capErrors(requestsContract.file, [...errors, ...reserved]), ...answers.errors],
+    pendingByStep,
   }
+}
+
+export const queueOf = (requests: AgentFlowFile, responses: AgentFlowFile, now: Date): Queue => {
+  const reading = readQueue(requests, responses, now)
+  return {
+    queue: reading.queue,
+    omittedRequests: reading.omittedRequests,
+    requestsUnreadable: reading.requestsUnreadable,
+    errors: reading.errors,
+  }
+}
+
+const pendingCountsWithDrift = (
+  pendingByStep: ReadonlyMap<string, number>,
+  drift: readonly QueuedRequest[],
+): ReadonlyMap<string, number> => {
+  const counts = new Map(pendingByStep)
+  for (const { step } of drift) {
+    if (step !== null) counts.set(step, (counts.get(step) ?? 0) + 1)
+  }
+  return counts
 }
 
 export type SnapshotDecision = {
@@ -241,6 +270,8 @@ export type SnapshotStep = {
   // S22 (epic #213): true when the same test failed three captured runs in a row on this step with
   // the same fingerprint (drift/loop.ts); the key is absent when the step does not loop.
   readonly looping?: boolean
+  // #348: pending items attached to this step, beyond the queue cap; absent when the count is zero.
+  readonly pendingCount?: number
 }
 
 export type CurrentAgent = {
@@ -305,8 +336,10 @@ const toSnapshotStep = (
   verified: readonly VerifiedFact[],
   ranSteps: ReadonlySet<string>,
   looping: ReadonlySet<string>,
+  pendingByStep: ReadonlyMap<string, number>,
 ): SnapshotStep => {
   const { kept, omitted: omittedFacts } = latestVerifiedFacts(step.id, verified)
+  const pendingCount = pendingByStep.get(step.id)
   return {
     id: step.id,
     title: step.title,
@@ -320,6 +353,7 @@ const toSnapshotStep = (
     omittedFacts,
     ranTool: ranSteps.has(step.id),
     ...(looping.has(step.id) ? { looping: true } : {}),
+    ...(pendingCount === undefined ? {} : { pendingCount }),
   }
 }
 
@@ -665,7 +699,7 @@ export const buildSnapshot = (
   const result = readPlanFile(files.plan)
   const { ci, errors: ciErrors } = readCi(files.ciStatus)
   const unattached = readUnattached(files.unattachedEntries ?? [])
-  const { queue, omittedRequests, requestsUnreadable, errors: queueErrors } = queueOf(
+  const { queue, omittedRequests, requestsUnreadable, errors: queueErrors, pendingByStep } = readQueue(
     files.requests ?? missingFile,
     files.responses ?? missingFile,
     now,
@@ -705,7 +739,10 @@ export const buildSnapshot = (
   ])
   const shownDrift = drift.items.slice(0, MAX_QUEUED_REQUESTS - queue.length)
   const currentAgent = currentAgentOf(current, status)
-  const steps = perStep.map(({ step, bucket }) => toSnapshotStep(step, now, bucket, verified, ranSteps, looping))
+  const pendingCounts = pendingCountsWithDrift(pendingByStep, drift.items)
+  const steps = perStep.map(({ step, bucket }) =>
+    toSnapshotStep(step, now, bucket, verified, ranSteps, looping, pendingCounts),
+  )
   const shownQueue = [...queue, ...shownDrift]
   const omitted = omittedRequests + drift.items.length - shownDrift.length
   return {

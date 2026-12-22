@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict'
-import { Given, Then } from '@cucumber/cucumber'
-import { openPanel, stepOf, writePlan, writeRequests } from '../support/panel-host.ts'
+import { mock } from 'node:test'
+import { act } from 'react'
+import { Given, Then, When } from '@cucumber/cucumber'
+import { buildSnapshot } from '@agent-flow/core/snapshot'
+import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc.ts'
+import { openPanel, stepOf, writePlan, writeRequests, writeResponses } from '../support/panel-host.ts'
 import type { PanelWorld } from '../support/panel-host.ts'
 
 const startedAt = '2026-11-02T09:00:00Z'
+
+const stepTitles = { s4: 'Implement', s3: 'Open PR' } as const
+type StepId = keyof typeof stepTitles
+const isStepId = (value: string): value is StepId => value in stepTitles
 
 const writeQueuePlan = (world: PanelWorld): void => {
   world.now = new Date('2026-11-02T12:00:00Z')
@@ -14,24 +22,43 @@ const writeQueuePlan = (world: PanelWorld): void => {
   })
 }
 
-const requestLine = (id: string, at: string, text = `Question ${id}`): Record<string, unknown> => ({
+const twoStepPlan = (): Record<string, unknown> => ({
+  issue: '#360',
+  title: 'To decide glance',
+  steps: [
+    stepOf('s4', stepTitles.s4, 'in_progress', startedAt),
+    stepOf('s3', stepTitles.s3, 'todo'),
+  ],
+})
+
+const writeTwoStepPlan = (world: PanelWorld): void => {
+  world.now = new Date('2026-11-02T12:00:00Z')
+  writePlan(world, twoStepPlan())
+}
+
+const requestLine = (id: string, at: string, text = `Question ${id}`, step = 's4'): Record<string, unknown> => ({
   id,
   at,
-  step: 's4',
+  step,
   role: 'dev-a',
   type: 'question',
   text,
   blocking: true,
 })
 
-const writeQueue = (world: PanelWorld, count: number): void => {
-  writeQueuePlan(world)
-  writeRequests(
-    world,
-    Array.from({ length: count }, (_, index) =>
-      requestLine(`r-${index + 1}`, new Date(Date.parse('2026-11-02T09:00:00Z') + index * 60_000).toISOString()),
+const requestLines = (step: string, count: number): Record<string, unknown>[] =>
+  Array.from({ length: count }, (_, index) =>
+    requestLine(
+      `r-${index + 1}`,
+      new Date(Date.parse('2026-11-02T09:00:00Z') + index * 60_000).toISOString(),
+      undefined,
+      step,
     ),
   )
+
+const writeQueue = (world: PanelWorld, count: number): void => {
+  writeQueuePlan(world)
+  writeRequests(world, requestLines('s4', count))
 }
 
 const badgeOf = (world: PanelWorld): string => {
@@ -109,4 +136,84 @@ Then('the To decide rows show {string} before {string}', function (this: PanelWo
   const secondAt = section.indexOf(`Request: ${second}`)
   assert.ok(firstAt >= 0 && secondAt >= 0, JSON.stringify(section))
   assert.ok(firstAt < secondAt, JSON.stringify(section))
+})
+
+Given(
+  'step {string} has {int} pending requests and step {string} has none',
+  function (this: PanelWorld, stepId: string, count: number, emptyStepId: string): void {
+    assert.ok(isStepId(stepId), `unknown step ${stepId}`)
+    assert.ok(isStepId(emptyStepId), `unknown step ${emptyStepId}`)
+    writeTwoStepPlan(this)
+    writeRequests(this, requestLines(stepId, count))
+  },
+)
+
+Given('one pending request with no step', function (this: PanelWorld): void {
+  writeTwoStepPlan(this)
+  const featureDiff = [
+    'diff --git a/f.feature b/f.feature',
+    '--- a/f.feature',
+    '+++ b/f.feature',
+    '@@ -1,3 +1,3 @@',
+    ' @scenario:S4',
+    ' Scenario: s',
+    '-  Then old',
+    '+  Then new',
+    '',
+  ].join('\n')
+  const snapshot = buildSnapshot({ plan: JSON.stringify(twoStepPlan()), featureDiff }, this.now as Date)
+  this.daemon = { [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot }) }
+})
+
+Given(
+  'step {string} has {int} pending requests and the panel open',
+  async function (this: PanelWorld, stepId: string, count: number): Promise<void> {
+    assert.ok(isStepId(stepId), `unknown step ${stepId}`)
+    writeTwoStepPlan(this)
+    writeRequests(this, requestLines(stepId, count))
+    await openPanel(this)
+  },
+)
+
+When('an answer to one of them is written and the panel polls', async function (this: PanelWorld): Promise<void> {
+  writeResponses(this, [{ id: 'r-1', at: '2026-11-02T11:00:00Z', answer: 'Use table A' }])
+  await act(async () => {
+    mock.timers.tick(2_000)
+  })
+  this.texts = this.panel.texts()
+})
+
+const pillsByStep = (world: PanelWorld): ReadonlyMap<string, string> => {
+  const row = world.panel.textsIn('plan-steps-row')
+  const positions = Object.entries(stepTitles)
+    .map(([id, title]) => ({ id, title, at: row.indexOf(title) }))
+    .filter(({ at }) => at >= 0)
+    .sort((left, right) => left.at - right.at)
+  const pills = new Map<string, string>()
+  for (const [index, current] of positions.entries()) {
+    const end = positions[index + 1]?.at ?? row.length
+    const pill = row.slice(current.at, end).find((text) => text.endsWith(' to decide'))
+    if (pill !== undefined) pills.set(current.id, pill)
+  }
+  return pills
+}
+
+const assertStepRowHas = (world: PanelWorld, stepId: string): StepId => {
+  assert.ok(isStepId(stepId), `unknown step ${stepId}`)
+  assert.ok(world.panel.textsIn('plan-steps-row').includes(stepTitles[stepId]), JSON.stringify(world.texts))
+  return stepId
+}
+
+Then('step {string} shows the pill {string}', function (this: PanelWorld, stepId: string, expected: string): void {
+  assertStepRowHas(this, stepId)
+  assert.equal(pillsByStep(this).get(stepId), expected, JSON.stringify(this.texts))
+})
+
+Then('step {string} shows no pill', function (this: PanelWorld, stepId: string): void {
+  assertStepRowHas(this, stepId)
+  assert.equal(pillsByStep(this).has(stepId), false, JSON.stringify(this.texts))
+})
+
+Then('no step shows a pill', function (this: PanelWorld): void {
+  assert.deepEqual([...pillsByStep(this).entries()], [], JSON.stringify(this.texts))
 })
