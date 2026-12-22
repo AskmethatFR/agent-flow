@@ -3,7 +3,7 @@ import { isPlanLess } from '@agent-flow/core/active-issues'
 import type { ContractError } from '@agent-flow/core/contracts'
 import { scopeRecordOf } from '@agent-flow/core/drift'
 import { buildSnapshot } from '@agent-flow/core/snapshot'
-import type { Snapshot, SnapshotFiles } from '@agent-flow/core/snapshot'
+import type { OffsetMinutesAt, Snapshot, SnapshotFiles } from '@agent-flow/core/snapshot'
 import { agentReadingOf, statusOfReading } from './agent-status'
 import type { AgentReading, AgentSource } from './agent-status'
 import { ciStatusErrorOf, ciStatusOf } from './ci-status'
@@ -36,6 +36,8 @@ export type GetSnapshotDeps = {
   readonly env?: Readonly<Record<string, string | undefined>>
   // Lists the paths changed since the merge-base of HEAD and the recorded target ref, and the untracked ones; without it none is listed.
   readonly gitChanges?: GitChangesSource
+  // The host's offset from UTC in minutes at an instant; without it no journal entry shows a time.
+  readonly offsetMinutesAt?: OffsetMinutesAt
 }
 
 export type TimelineRefetchOptions = {
@@ -170,11 +172,13 @@ const filesOf = (
   observed: readonly TimelineEntry[] | undefined,
   ci: CiStatusRead,
   git: GitChangesRead | null,
+  offsetMinutesAt: OffsetMinutesAt | undefined,
 ): SnapshotFiles => ({
   ...inputs,
   ...(observed === undefined ? {} : { observed }),
   ...('status' in ci ? { ciStatus: ci.status } : {}),
   ...gitFilesOf(git),
+  ...(offsetMinutesAt === undefined ? {} : { offsetMinutesAt }),
 })
 
 const hostErrorsOf = (ci: CiStatusRead, git: GitChangesRead | null): ContractError[] => [
@@ -191,8 +195,10 @@ const gitErrorsOf = (git: GitChangesRead | null): ContractError[] => {
   return git.featureError === undefined ? [] : [git.featureError]
 }
 
+export const hostOffsetMinutesAt = (instant: number): number => 0 - new Date(instant).getTimezoneOffset()
+
 export const createGetSnapshot =
-  ({ io, now, ciStatus, home, env, gitChanges }: GetSnapshotDeps) =>
+  ({ io, now, ciStatus, home, env, gitChanges, offsetMinutesAt }: GetSnapshotDeps) =>
   async (
     request: unknown,
     workspaces: WorkspaceSource,
@@ -210,7 +216,7 @@ export const createGetSnapshot =
       readChanges(gitChanges, realWorktree, record),
     ])
     const observed = isPlanLess(snapshotInputs.plan) ? await timelineOf(agents, agentReading) : undefined
-    const files = filesOf(snapshotInputs, observed, ci, git)
+    const files = filesOf(snapshotInputs, observed, ci, git, offsetMinutesAt)
     const snapshot = buildSnapshot(files, now(), statusOfReading(agentReading))
     return {
       kind: 'snapshot',

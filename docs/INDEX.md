@@ -125,7 +125,7 @@
 - `features/phase-2/agent-state-rpc.feature` — #41 Agent state in the snapshot: running, host failure keeps the rest, stopped, other worktree ignored (S1-S4)
 - `features/phase-2/time-spent.feature` — #19 Plan rail: time spent per step and the current step marked (S1-S3)
 - `features/phase-2/decisions-per-step.feature` — #20 Step detail: only the selected step's decisions listed with their reasoning, a step without decision says so, a step over the cap shows the first decisions and one overflow marker (S1-S5)
-- `features/phase-9/decision-journal.feature` — #375 Step detail: every journal entry keeps its kind, with pairwise-distinct kind tags and the logging role next to its tag (S1-S3)
+- `features/phase-9/decision-journal.feature` — #375, #376 Step detail: every journal entry keeps its kind, with pairwise-distinct kind tags and the logging role next to its tag, and shows its local time from the host offset or no time (S1-S6)
 - `features/phase-2/agent-state.feature` — #21 Agent state: the step in progress shows its agent and whether it is running or stopped, refreshed by polling (S1-S3)
 - `features/phase-3/verified-facts-spike.feature` — #108 Verified facts spike, read against the decision record (`@manual`): each source's format, writer and location, attachment on a real run, unmatched report, separator, no-tools step, timebox result (S1-S6)
 - `features/phase-3/facts-display.feature` — #113 Step detail: the selected step's verified and declared facts shown apart, each with its badge, its label as the snapshot carries it and its source, an unfinished step without facts shows nothing, a completed step that ran no tool says so (S1-S6)

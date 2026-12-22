@@ -56,7 +56,7 @@ type StepDetailProps = {
   textColor: string
 }
 
-const DecisionBlock = ({ decision: { title, why, rejected, role, kind = 'decision', confidence }, textColor }: { decision: Decision; textColor: string }) => {
+const DecisionBlock = ({ decision: { at, title, why, rejected, role, kind = 'decision', confidence }, textColor }: { decision: Decision; textColor: string }) => {
   const colors = useThemeColors()
   return (
     <View style={blockStyle(colors)}>
@@ -66,6 +66,9 @@ const DecisionBlock = ({ decision: { title, why, rejected, role, kind = 'decisio
         <Text style={{ color: textColor, fontSize: 13 }}>{`Rejected: ${toDisplayText(rejected.join(' · '))}`}</Text>
       )}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        {at === null || at === undefined ? null : (
+          <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(at)}</Text>
+        )}
         <Text style={{ ...pillStyle, ...kindTagBordersOf(colors)[kind], borderWidth: 1, color: textColor }}>{KIND_LABELS[kind]}</Text>
         <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(role)}</Text>
         <Text style={{ color: textColor, fontSize: 12 }}>{`Confidence: ${confidence}`}</Text>

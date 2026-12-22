@@ -42,6 +42,8 @@ export const MAX_QUEUED_REQUESTS = 50
 
 export type { AgentFlowFile, FileUnavailable }
 
+export type OffsetMinutesAt = (instant: number) => number | null
+
 export type AgentStatusUnavailable = { readonly unavailable: 'host-error' }
 
 type StepReport = {
@@ -81,6 +83,8 @@ export type SnapshotFiles = {
   readonly featureDiff?: string
   // The Paseo timeline entries read for a plan-less workspace, passed untouched: only sub-agent launches become steps.
   readonly observed?: readonly ObservedEntry[]
+  // The host's offset from UTC in minutes at an instant, positive east of UTC; without it no entry shows a time.
+  readonly offsetMinutesAt?: OffsetMinutesAt
 }
 
 export type FactEntries = {
@@ -256,6 +260,7 @@ export type SnapshotDecision = {
   readonly role: string
   readonly kind?: Decision['kind']
   readonly confidence: 'high' | 'medium' | 'low'
+  readonly at?: string | null
 }
 
 export type SnapshotFact = {
@@ -425,9 +430,26 @@ type GroupedDecisions = {
   readonly errors: readonly ContractError[]
 }
 
+const localClockOf = (instant: number, offsetMinutes: number): string => {
+  const shifted = new Date(instant + offsetMinutes * 60_000)
+  const hours = String(shifted.getUTCHours()).padStart(2, '0')
+  const minutes = String(shifted.getUTCMinutes()).padStart(2, '0')
+  return `${hours}:${minutes}`
+}
+
+const localTimeOf = (at: string, offsetMinutesAt: OffsetMinutesAt | undefined): string | null => {
+  if (offsetMinutesAt === undefined) return null
+  const instant = instantOf(at)
+  if (instant === null) return null
+  const offsetMinutes = offsetMinutesAt(instant)
+  if (offsetMinutes === null || !Number.isInteger(offsetMinutes) || Math.abs(offsetMinutes) > 1440) return null
+  return localClockOf(instant, offsetMinutes)
+}
+
 const groupDecisions = (
   steps: readonly PlanStep[],
   file: AgentFlowFile | undefined,
+  offsetMinutesAt: OffsetMinutesAt | undefined,
 ): GroupedDecisions => {
   const buckets = steps.map((step) => ({ step, bucket: emptyStepDecisions() }))
   const grouped = new Map(buckets.map(({ step, bucket }) => [step.id, bucket] as const))
@@ -455,6 +477,7 @@ const groupDecisions = (
       role: decision.role,
       kind: decision.kind,
       confidence: decision.confidence,
+      at: localTimeOf(decision.at, offsetMinutesAt),
     })
   }
   return {
@@ -732,7 +755,7 @@ export const buildSnapshot = (
     })
   }
   const { plan } = result
-  const { perStep, models, errors } = groupDecisions(plan.steps, files.decisions)
+  const { perStep, models, errors } = groupDecisions(plan.steps, files.decisions, files.offsetMinutesAt)
   const testReports = readReports(testReportFile, readTestReportFact, plan.steps, files.testReports ?? [])
   const mutationReports = readReports(mutationReportFile, readMutationReportFact, plan.steps, files.mutationReports ?? [])
   const factLines = readReports(verifiedFactEntryLabel, readFactLineFact, plan.steps, files.verifiedFacts?.entries ?? [])

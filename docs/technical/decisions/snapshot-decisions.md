@@ -3,7 +3,7 @@ id: "snapshot-decisions"
 type: "technical"
 owner: "architect"
 status: "current"
-updated: "2026-11-09"
+updated: "2026-12-22"
 relations:
   depends-on: ["snapshot-contract", "decisions-jsonl-schema"]
   related: ["snapshot-rpc", "host-adapter-boundary", "glossary"]
@@ -39,9 +39,10 @@ Corrected here, not edited there (closed records):
 | Concern | Decision | Rationale |
 |---|---|---|
 | Placement | one additive per-step field `decisions`, no top-level field | a step reader needs no lookup; additive under `snapshot-contract.md:38`, and no frozen field moves |
-| Frozen fields | per decision: `title`, `why`, `rejected`, `role`, `kind`, `confidence`. A `rejected` that the file omits is `[]`, never `null` or omitted. A step with no decision has `[]` | the step-detail fields; an absent and an empty `rejected` mean the same, so there is one representation |
+| Frozen fields | per decision: `title`, `why`, `rejected`, `role`, `kind`, `confidence`, `at`. A `rejected` that the file omits is `[]`, never `null` or omitted. A step with no decision has `[]` | the step-detail fields; an absent and an empty `rejected` mean the same, so there is one representation |
+| Entry time | `at` is the entry's local time as `HH:MM`, or `null` when it cannot be shown. Core reads the line's own `at` instant with the strict whole-ISO instant rule, asks `offsetMinutesAt(instant)` for that entry's instant (minutes east of UTC, covering DST), and refuses a `null`, non-integer or over-a-day (`|offset| > 1440`) offset. Without an offset source the value is `null`; the panel renders no time text for `null` and shows a non-null time before the kind tag | the panel never computes and the host zone is not the same at every instant; showing no time beats showing a wrong one (#376 S4-S6) |
 | Cap per step | a step keeps its first `MAX_DECISIONS_PER_STEP` (50) decisions in file order. The other lines of that step are dropped from `decisions` and counted in one additive per-step field `omittedDecisions` (a number, `0` when nothing was dropped, never omitted or `null`). The cap is per step: an over-cap step never shortens another step | Security S1 of #20 (CWE-770, A04): thousands of records for one step rendered thousands of nodes on every poll. Core counts, so the panel renders one marker and computes nothing. Same idea as `MAX_ERRORS` in `capErrors` |
-| Not exposed | `at`, `model`, `step` | no placeholder ships before its slice (`snapshot-contract.md:38`); adding one later is additive |
+| Not exposed | `model`, `step` | no placeholder ships before its slice (`snapshot-contract.md:38`); adding one later is additive |
 | Membership | every schema-valid line is a decision, whatever its `kind` | "one line per decision" (`docs/plan.md:67`); the `decision`/`step_event` boundary is still open in [[glossary]] |
 | Order | file (append) order within a step | `at` is format-free (`decisions-jsonl-schema.md:39`); append order is write order |
 | Bad line | the reader's own per-line `ContractError` (1-based line, cap, flood guard) goes into `snapshot.errors`; valid lines are still grouped | the [[decisions-jsonl-schema]] reader applies unchanged |
@@ -78,12 +79,13 @@ Corrected here, not edited there (closed records):
 
 ## Consequences / Constraints
 
-- **MUST**: `steps[].decisions` and its six fields fall under the additive-only rule of [[snapshot-contract]]. Exposing `at`, `model` or `step` later is additive.
+- **MUST**: `steps[].decisions` and its seven fields fall under the additive-only rule of [[snapshot-contract]]. Exposing `model` or `step` later is additive.
 - **MUST**: `steps[].omittedDecisions` falls under the additive-only rule of [[snapshot-contract]] too.
 - **MUST**: every decision line ends up in exactly one step's `decisions`, in exactly one step's `omittedDecisions` count, or in exactly one `ContractError` or its list's single cap marker, never neither. A step's listed decisions plus its `omittedDecisions` equal the valid lines naming that step.
 - **MUST**: a missing `decisions.jsonl` is never an error; any other read failure of it is exactly one error and keeps the plan steps.
-- **MUST** (every consumer, #20 first): every decision field is agent-written display text; `snapshot-contract.md:66` (Security S2) applies.
-- **Out of scope**: rendering a step's decisions (#20), agent state (#40), an `at` format (still #24, `decisions-jsonl-schema.md:70`).
+- **MUST** (every consumer, #20 first): every decision field is agent-written display text; `snapshot-contract.md:66` (Security S2) applies. `at` carries only the core-formatted `HH:MM` or `null`, never raw agent text.
+- **MUST**: a host adapter that shows entry time passes its own UTC offset source per instant (`-new Date(instant).getTimezoneOffset()` in the Node daemon); a host without one passes none and the snapshot carries `at: null`.
+- **Out of scope**: rendering a step's decisions (#20), agent state (#40), the `at` format of `decisions.jsonl` itself (still #24, `decisions-jsonl-schema.md:70`).
 
 ## Open questions / Gaps
 

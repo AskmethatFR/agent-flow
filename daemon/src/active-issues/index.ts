@@ -1,5 +1,6 @@
 import * as fs from 'node:fs'
 import { homedir } from 'node:os'
+import { hostOffsetMinutesAt } from '../snapshot/get-snapshot'
 import { createGetActiveIssues } from './get-active-issues'
 
 export type {
@@ -17,4 +18,5 @@ export const getActiveIssues = createGetActiveIssues({
   now: () => new Date(),
   home: homedir(),
   env: process.env,
+  offsetMinutesAt: hostOffsetMinutesAt,
 })

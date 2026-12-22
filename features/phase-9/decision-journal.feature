@@ -28,3 +28,33 @@ Feature: Decision journal
     Given a step with an entry logged by role "dev-a"
     When I select the step
     Then the entry shows the role "dev-a" next to its kind tag
+
+  @scenario:S4
+  Scenario Outline: A journal entry shows its time in the host's local time
+    Given a step with an entry logged at "<logged>"
+    And the host is <offset> minutes from UTC at that instant
+    When I select the step
+    Then the entry shows the time "<shown>"
+
+    Examples:
+      | logged               | offset | shown |
+      | 2026-11-07T14:01:44Z |      0 | 14:01 |
+      | 2026-11-07T14:01:44Z |    120 | 16:01 |
+      | 2026-11-07T14:01:44Z |   -300 | 09:01 |
+      | 2026-11-07T14:01:44Z |    330 | 19:31 |
+      | 2026-11-07T23:30:00Z |    600 | 09:30 |
+
+  @scenario:S5
+  Scenario: An entry whose time cannot be read is still listed
+    Given a step with an entry whose logged time is not a readable instant
+    When I select the step
+    Then the entry is listed with its title
+    And the entry shows no time
+
+  @scenario:S6
+  Scenario: Without a host offset an entry shows no time rather than a wrong one
+    Given a step with an entry logged at "2026-11-07T14:01:44Z"
+    And the host gives no offset from UTC
+    When I select the step
+    Then the entry is listed with its title
+    And the entry shows no time

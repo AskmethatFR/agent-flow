@@ -1,11 +1,42 @@
 import assert from 'node:assert/strict'
+import * as fs from 'node:fs'
+import { join } from 'node:path'
 import { Given, Then, When } from '@cucumber/cucumber'
+import { createGetSnapshot } from '@agent-flow/daemon/snapshot'
+import type { AgentSource, WorkspaceSource } from '@agent-flow/daemon/snapshot'
+import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc.ts'
 import { decisionOf, openPanel, selectStep, stepOf, writeDecisions, writePlan } from '../support/panel-host.ts'
-import type { PanelWorld } from '../support/panel-host.ts'
+import type { Handler, PanelWorld } from '../support/panel-host.ts'
+import { passingCiOf } from './passing-ci'
 
 const stepTitle = 'Design'
 const kinds = ['decision', 'step_event', 'question', 'deviation'] as const
 const labels = ['Decision', 'Step', 'Question', 'Deviation'] as const
+
+type TimedWorld = PanelWorld & { offsetMinutes?: number }
+
+const writeTimedEntry = (world: PanelWorld, at: string): void => {
+  world.expectedStep = stepTitle
+  writePlan(world, {
+    issue: '#376',
+    title: 'Decision journal time',
+    steps: [stepOf('s1', stepTitle)],
+  })
+  writeDecisions(world, [{ ...decisionOf('s1', 'Entry 1', 'because entry 1'), at }])
+}
+
+const daemonWithOffset = (world: PanelWorld, offsetMinutes?: number): void => {
+  const getSnapshot = createGetSnapshot({
+    io: fs,
+    now: () => new Date('2026-11-07T14:01:44Z'),
+    ciStatus: passingCiOf('678b2c7355d66c094c072c5dcc2cb8ec26d70c68'),
+    home: join(world.root, 'home'),
+    ...(offsetMinutes === undefined ? {} : { offsetMinutesAt: () => offsetMinutes }),
+  })
+  const handler: Handler = (input, { paseo }) =>
+    getSnapshot(input, paseo.workspaces as WorkspaceSource, paseo.agents as AgentSource)
+  world.daemon = { [getSnapshotRpc.name]: handler }
+}
 
 const writeEntries = (world: PanelWorld, entries: readonly { kind: string; role?: string }[]): void => {
   world.expectedStep = stepTitle
@@ -57,4 +88,38 @@ Then('the entry shows the role {string} next to its kind tag', function (this: P
   const tagAt = detail.indexOf('Decision')
   assert.ok(tagAt >= 0, JSON.stringify(detail))
   assert.equal(detail[tagAt + 1], role, JSON.stringify(detail))
+})
+
+Given('a step with an entry logged at {string}', function (this: TimedWorld, logged: string) {
+  writeTimedEntry(this, logged)
+})
+
+Given('the host is {int} minutes from UTC at that instant', function (this: TimedWorld, offset: number) {
+  this.offsetMinutes = offset
+  daemonWithOffset(this, offset)
+})
+
+Given('a step with an entry whose logged time is not a readable instant', function (this: TimedWorld) {
+  writeTimedEntry(this, 'not-a-readable-instant')
+  daemonWithOffset(this, 0)
+})
+
+Given('the host gives no offset from UTC', function (this: TimedWorld) {
+  daemonWithOffset(this)
+})
+
+Then('the entry shows the time {string}', function (this: PanelWorld, shown: string) {
+  const detail = this.panel.textsIn('step-detail')
+  assert.ok(detail.includes(shown), JSON.stringify(detail))
+})
+
+Then('the entry is listed with its title', function (this: PanelWorld) {
+  const detail = this.panel.textsIn('step-detail')
+  assert.ok(detail.includes('Entry 1'), JSON.stringify(detail))
+})
+
+Then('the entry shows no time', function (this: PanelWorld) {
+  const detail = this.panel.textsIn('step-detail')
+  assert.equal(detail.some((text) => /^\d{2}:\d{2}$/.test(text)), false, JSON.stringify(detail))
+  assert.equal(detail.includes('null'), false, JSON.stringify(detail))
 })

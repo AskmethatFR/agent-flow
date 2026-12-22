@@ -73,6 +73,7 @@ const loggedDecision = {
   kind: 'decision' as const,
   confidence: 'high' as const,
 }
+const shownDecision = { ...loggedDecision, at: null }
 const planText = JSON.stringify(plan)
 const decisionsText = `${JSON.stringify({
   at: '2026-12-20T09:15:00.000Z',
@@ -119,6 +120,7 @@ const secondDecision = {
   title: 'Keep records in the adapter',
   why: 'The adapter reads the run records as written',
 }
+const shownSecondDecision = { ...secondDecision, at: null }
 const doneDecisionsText = `${decisionsText}${JSON.stringify({
   at: '2026-12-20T09:45:00.000Z',
   step: 's2',
@@ -138,7 +140,7 @@ const followReply = (): FollowIssueReply => ({
         title: 'Capture',
         status: 'done',
         timeSpent: { label: '30 min', milliseconds: 1_800_000 },
-        decisions: [loggedDecision],
+        decisions: [shownDecision],
       },
       {
         id: 's2',
@@ -241,7 +243,7 @@ describe('standalone real issue proof', () => {
       { label: '30 min', milliseconds: 1_800_000 },
       { label: '15 min', milliseconds: 900_000 },
     ])
-    expect(reply.detail.steps.flatMap(({ decisions }) => decisions)).toEqual([loggedDecision, secondDecision])
+    expect(reply.detail.steps.flatMap(({ decisions }) => decisions)).toEqual([shownDecision, shownSecondDecision])
     expect(reply.detail.currentStepId).toBeNull()
     expect(JSON.parse(readFileSync(join(current.evidence, 'verdict.json'), 'utf8')) as unknown).toEqual({
       mode: 'done',
@@ -272,14 +274,14 @@ describe('standalone real issue proof', () => {
             title: 'Capture',
             status: 'done',
             timeSpent: { label: '30 min', milliseconds: 1_800_000 },
-            decisions: [loggedDecision],
+            decisions: [shownDecision],
           },
           {
             id: 's2',
             title: 'Follow',
             status: 'done',
             timeSpent: { label: '30 min', milliseconds: 1_800_000 },
-            decisions: [secondDecision],
+            decisions: [shownSecondDecision],
           },
           {
             id: 's3',

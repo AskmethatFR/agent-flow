@@ -476,6 +476,7 @@ type DecisionOverrides = Partial<{
   role: string
   kind: 'decision' | 'step_event' | 'question' | 'deviation'
   confidence: string
+  at: string | null
 }>
 
 const decision = (overrides: DecisionOverrides = {}) => ({
@@ -485,6 +486,7 @@ const decision = (overrides: DecisionOverrides = {}) => ({
   role: 'architect',
   kind: 'decision',
   confidence: 'high',
+  at: null,
   ...overrides,
 })
 
@@ -591,6 +593,35 @@ describe('AgentFlowPanel step detail', () => {
     const tagAt = texts.indexOf('Question')
     expect(tagAt).toBeGreaterThan(-1)
     expect(texts[tagAt + 1]).toBe('dev-a')
+    await panel.unmount()
+  })
+
+  it('shows_the_time_before_the_kind_tag', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({ steps: [stepWith('s1', 'Design', [decision({ at: '14:01', kind: 'question', role: 'dev-a' })])] }),
+    )
+
+    await panel.press('Design')
+
+    const texts = panel.texts()
+    const timeAt = texts.indexOf('14:01')
+    const tagAt = texts.indexOf('Question')
+    expect(timeAt).toBeGreaterThan(-1)
+    expect(tagAt).toBe(timeAt + 1)
+    await panel.unmount()
+  })
+
+  it('renders_no_time_text_when_at_is_null', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({ steps: [stepWith('s1', 'Design', [decision({ at: null, kind: 'question' })])] }),
+    )
+
+    await panel.press('Design')
+
+    const texts = panel.texts()
+    expect(texts).toContain('Use zod')
+    expect(texts.indexOf('Question')).toBeGreaterThan(texts.indexOf('Use zod'))
+    expect(texts.some((text) => /^\d{2}:\d{2}$/.test(text) || text === 'null')).toBe(false)
     await panel.unmount()
   })
 

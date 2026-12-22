@@ -50,6 +50,18 @@ const planOf = (issue: string, status: 'todo' | 'in_progress' | 'done'): unknown
   ],
 })
 
+const decisionLine = (step: string, at: string): string =>
+  JSON.stringify({
+    at,
+    step,
+    role: 'dev-a',
+    kind: 'decision',
+    title: 'Use a Map',
+    why: 'safe keys',
+    rejected: [],
+    confidence: 'high',
+  })
+
 const descriptorOf = (
   id: string,
   projectId: string,
@@ -792,5 +804,60 @@ describe('getActiveIssues', () => {
         },
       ],
     })
+  })
+
+  it('listed_entry_decisions_carry_the_local_time', async () => {
+    const current = worktreeOf('current')
+    const visible = worktreeOf('visible-time', planOf('#42', 'in_progress'), (agentFlow) => {
+      writeFileSync(join(agentFlow, 'decisions.jsonl'), `${decisionLine('s1', '2026-12-01T09:10:00.000Z')}\n`)
+    })
+    const source = sourceOf(currentDescriptor(current), [
+      descriptorOf('w-42', currentProjectId, 'running', visible),
+    ])
+    const reply = await createGetActiveIssues({
+      io: fs,
+      now: () => now,
+      home: join(root, 'home'),
+      offsetMinutesAt: () => 120,
+    })({ workspaceId: currentWorkspaceId }, source, noAgents)
+    if (reply.kind !== 'active-issues') throw new Error('expected an active-issues reply')
+    const entry = reply.entries.find(({ workspaceId }) => workspaceId === 'w-42')
+    expect(entry?.snapshot.steps[0]?.decisions[0]?.at).toBe('11:10')
+  })
+
+  it('current_workspace_fallback_carries_the_local_time', async () => {
+    const current = worktreeOf('current-time', planOf('#42', 'in_progress'), (agentFlow) => {
+      writeFileSync(join(agentFlow, 'decisions.jsonl'), `${decisionLine('s1', '2026-12-01T09:10:00.000Z')}\n`)
+    })
+    const source: ActiveIssueSource = {
+      ref: () => ({ refresh: async () => currentDescriptor(current) }),
+      list: async () => Promise.reject(new Error('permission denied')),
+    }
+    const reply = await createGetActiveIssues({
+      io: fs,
+      now: () => now,
+      home: join(root, 'home'),
+      offsetMinutesAt: () => 120,
+    })({ workspaceId: currentWorkspaceId }, source, noAgents)
+    if (reply.kind !== 'active-issues') throw new Error('expected an active-issues reply')
+    expect(reply.entries[0]?.snapshot.steps[0]?.decisions[0]?.at).toBe('11:10')
+  })
+
+  it('no_offset_source_gives_no_time', async () => {
+    const current = worktreeOf('current')
+    const visible = worktreeOf('visible-no-offset', planOf('#42', 'in_progress'), (agentFlow) => {
+      writeFileSync(join(agentFlow, 'decisions.jsonl'), `${decisionLine('s1', '2026-12-01T09:10:00.000Z')}\n`)
+    })
+    const source = sourceOf(currentDescriptor(current), [
+      descriptorOf('w-42', currentProjectId, 'running', visible),
+    ])
+    const reply = await createGetActiveIssues({ io: fs, now: () => now, home: join(root, 'home') })(
+      { workspaceId: currentWorkspaceId },
+      source,
+      noAgents,
+    )
+    if (reply.kind !== 'active-issues') throw new Error('expected an active-issues reply')
+    const entry = reply.entries.find(({ workspaceId }) => workspaceId === 'w-42')
+    expect(entry?.snapshot.steps[0]?.decisions[0]?.at).toBeNull()
   })
 })

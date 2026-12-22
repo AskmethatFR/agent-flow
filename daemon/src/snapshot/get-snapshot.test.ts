@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { digestOf } from '@agent-flow/core/drift'
 import { createGetSnapshot } from './get-snapshot'
+import { hostOffsetMinutesAt } from './get-snapshot'
 import type { AgentEntry, AgentListOptions, AgentSource } from './agent-status'
 import type { SnapshotAgentSource, WorkspaceReading, WorkspaceSource } from './get-snapshot'
 import { createGhRunner } from './ci-status'
@@ -164,6 +165,31 @@ const at = (worktreeRoot: string | null | undefined): WorkspaceReading => ({
 
 const refused = { kind: 'refused', reason: 'unknown-worktree' }
 
+describe('hostOffsetMinutesAt', () => {
+  it('follows the host zone at the entry instant, DST included', () => {
+    const original = process.env.TZ
+    try {
+      process.env.TZ = 'Europe/Paris'
+      expect(hostOffsetMinutesAt(Date.parse('2026-01-15T12:00:00Z'))).toBe(60)
+      expect(hostOffsetMinutesAt(Date.parse('2026-07-15T12:00:00Z'))).toBe(120)
+    } finally {
+      if (original === undefined) delete process.env.TZ
+      else process.env.TZ = original
+    }
+  })
+
+  it('gives zero in a UTC host', () => {
+    const original = process.env.TZ
+    try {
+      process.env.TZ = 'UTC'
+      expect(hostOffsetMinutesAt(Date.parse('2026-07-15T12:00:00Z'))).toBe(0)
+    } finally {
+      if (original === undefined) delete process.env.TZ
+      else process.env.TZ = original
+    }
+  })
+})
+
 describe('getSnapshot', () => {
   it('returns the snapshot built from the worktree plan', async () => {
     const worktree = worktreeWith('a', planWith('#1', 'in_progress'))
@@ -280,11 +306,33 @@ describe('getSnapshot', () => {
       const snapshot = await snapshotOf(worktree)
       expect(snapshot.errors).toEqual([])
       expect(snapshot.steps[0]?.decisions).toEqual([
-        { title: 'Use a Map', why: 'safe keys', rejected: [], role: 'dev-a', kind: 'decision', confidence: 'high' },
+        { title: 'Use a Map', why: 'safe keys', rejected: [], role: 'dev-a', kind: 'decision', confidence: 'high', at: null },
       ])
       expect(snapshot.steps[0]?.facts).toEqual([
         { origin: 'declared', source: 'decisions.jsonl', label: 'Use a Map' },
       ])
+    })
+
+    it('daemon_hands_its_offset_source_to_the_snapshot', async () => {
+      const worktree = worktreeWith('a', planWith('#1', 'todo'))
+      writeFileSync(join(worktree, '.agent-flow', 'decisions.jsonl'), `${decisionLine('s1')}\n`)
+      const withOffset = createGetSnapshot({
+        io,
+        now: () => now,
+        ciStatus,
+        home: homeOf(),
+        offsetMinutesAt: () => 120,
+      })
+      const reply = await withOffset({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }), noAgents)
+      if (reply.kind !== 'snapshot') throw new Error('expected a snapshot')
+      expect(reply.snapshot.steps[0]?.decisions[0]?.at).toBe('11:10')
+    })
+
+    it('daemon_without_an_offset_source_shows_no_time', async () => {
+      const worktree = worktreeWith('a', planWith('#1', 'todo'))
+      writeFileSync(join(worktree, '.agent-flow', 'decisions.jsonl'), `${decisionLine('s1')}\n`)
+      const snapshot = await snapshotOf(worktree)
+      expect(snapshot.steps[0]?.decisions[0]?.at).toBeNull()
     })
 
     it('gives no decision and no error when decisions.jsonl is missing', async () => {

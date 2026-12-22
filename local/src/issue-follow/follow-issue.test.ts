@@ -169,6 +169,7 @@ describe('standalone issue follow', () => {
                 role: 'architect',
                 kind: 'decision',
                 confidence: 'high',
+                at: null,
               },
             ],
           },
@@ -213,12 +214,13 @@ describe('standalone issue follow', () => {
       role: 'architect',
       kind: 'decision',
       confidence: 'high',
+      at: null,
     })
     const lineOf = (title: string) =>
       JSON.stringify({
-        at: '2026-12-01T09:30:00.000Z',
         step: 's1',
         ...decision(title),
+        at: '2026-12-01T09:30:00.000Z',
       })
     const firstLine = lineOf('Use a Map')
     const replacedLine = lineOf('Replace this line')
@@ -293,12 +295,13 @@ describe('standalone issue follow', () => {
       role: 'architect',
       kind: 'decision',
       confidence: 'high',
+      at: null,
     })
     const lineOf = (step: string, title: string) =>
       JSON.stringify({
-        at: '2026-12-01T09:30:00.000Z',
         step,
         ...decision(title),
+        at: '2026-12-01T09:30:00.000Z',
       })
     const decisionsPath = join(active, '.agent-flow', 'decisions.jsonl')
     writeFileSync(decisionsPath, `${lineOf('s1', 'Use a Map')}\n`)

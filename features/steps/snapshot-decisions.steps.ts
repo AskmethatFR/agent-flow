@@ -99,8 +99,8 @@ Then(
   function (this: DecisionsWorld, id: string, logged: string): void {
     assert.equal(id, logged)
     assert.deepEqual(stepNamed(this, id).decisions, [
-      { title: 'a', why: 'because a', rejected: ['not a'], role: 'dev-a', kind: 'decision', confidence: 'high' },
-      { title: 'c', why: 'because c', rejected: ['not c'], role: 'dev-a', kind: 'decision', confidence: 'high' },
+      { title: 'a', why: 'because a', rejected: ['not a'], role: 'dev-a', kind: 'decision', confidence: 'high', at: null },
+      { title: 'c', why: 'because c', rejected: ['not c'], role: 'dev-a', kind: 'decision', confidence: 'high', at: null },
     ])
   },
 )

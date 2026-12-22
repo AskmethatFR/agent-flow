@@ -83,6 +83,7 @@ const loggedDecision = {
   kind: 'decision',
   confidence: 'high',
 }
+const shownDecision = { ...loggedDecision, at: null }
 
 const decisionLineOf = (title: string): string =>
   JSON.stringify({
@@ -185,7 +186,7 @@ Given('the operator follows an issue with a current step and a logged decision',
   if (this.reply.kind !== 'issue-follow') return
   assert.equal(this.reply.detail.currentStepId, 's2')
   assert.deepEqual(this.reply.detail.steps[1]?.timeSpent, { label: '1 h', milliseconds: 3_600_000 })
-  assert.deepEqual(this.reply.detail.steps[0]?.decisions, [loggedDecision])
+  assert.deepEqual(this.reply.detail.steps[0]?.decisions, [shownDecision])
 })
 
 Given(
@@ -320,7 +321,7 @@ Then(
             title: 'Write tests',
             status: 'done',
             timeSpent: { label: '30 min', milliseconds: 1_800_000 },
-            decisions: [loggedDecision],
+            decisions: [shownDecision],
           },
           {
             id: 's2',
@@ -351,7 +352,7 @@ Then(
         title: 'Write tests',
         status: 'done',
         timeSpent: { label: '30 min', milliseconds: 1_800_000 },
-        decisions: [loggedDecision, { ...loggedDecision, title: 'Keep valid data' }],
+        decisions: [shownDecision, { ...shownDecision, title: 'Keep valid data' }],
       },
       {
         id: 's2',
@@ -384,14 +385,14 @@ Then('without reselection its current step, time spent and decisions are updated
           title: 'Write tests',
           status: 'done',
           timeSpent: { label: '30 min', milliseconds: 1_800_000 },
-          decisions: [loggedDecision],
+          decisions: [shownDecision],
         },
         {
           id: 's2',
           title: 'Implement',
           status: 'done',
           timeSpent: { label: '30 min', milliseconds: 1_800_000 },
-          decisions: [{ ...loggedDecision, title: 'Use a Queue' }],
+          decisions: [{ ...shownDecision, title: 'Use a Queue' }],
         },
         {
           id: 's3',

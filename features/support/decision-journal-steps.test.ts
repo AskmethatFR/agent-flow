@@ -42,4 +42,19 @@ describe('decision-journal scenarios', () => {
     expect(report).toContain('"name": "@scenario:S3"')
     expect(report).toContain('"status": "passed"')
   }, 120_000)
+  it('shows_the_entry_local_time', () => {
+    const report = runScenario('S4')
+    expect(report).toContain('"name": "@scenario:S4"')
+    expect(report).toContain('"status": "passed"')
+  }, 120_000)
+  it('lists_an_entry_with_an_unreadable_time_without_time', () => {
+    const report = runScenario('S5')
+    expect(report).toContain('"name": "@scenario:S5"')
+    expect(report).toContain('"status": "passed"')
+  }, 120_000)
+  it('shows_no_time_without_a_host_offset', () => {
+    const report = runScenario('S6')
+    expect(report).toContain('"name": "@scenario:S6"')
+    expect(report).toContain('"status": "passed"')
+  }, 120_000)
 })

@@ -74,11 +74,16 @@ When('I select its step', async function (this: PanelWorld) {
   await selectExpectedStep(this)
 })
 
+const hostTimeOf = (instant: string): string => {
+  const date = new Date(instant)
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
 Then('the decision shows its title, why, rejected options and confidence', function (this: PanelWorld) {
   assert.deepEqual(
     // The scenario lays the panel out wide, where the selected step's detail has its own column.
     decisionsBlock(this.panel.textsIn('step-detail')),
-    ['Use zod', 'Why: one schema for both sides', 'Rejected: io-ts · yup', 'Decision', 'architect', 'Confidence: medium'],
+    ['Use zod', 'Why: one schema for both sides', 'Rejected: io-ts · yup', hostTimeOf('2026-10-22T10:00:00Z'), 'Decision', 'architect', 'Confidence: medium'],
   )
 })
 
