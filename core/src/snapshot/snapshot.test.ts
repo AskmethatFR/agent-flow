@@ -70,6 +70,7 @@ describe('buildSnapshot', () => {
           blocking: false,
           waitingTime: null,
           origin: 'detected',
+          stepTitle: 'Build',
         },
       ],
       omittedRequests: 0,
@@ -2109,7 +2110,7 @@ describe('buildSnapshot with a queue', () => {
   const requestLine = (id: string, at = '2026-10-22T10:00:00Z'): string =>
     JSON.stringify({ id, at, step: 's1', role: 'dev-a', type: 'question', text: 'Which table?', blocking: true })
 
-  const queued = (id: string) => ({
+  const queued = (id: string, stepTitle?: string) => ({
     id,
     step: 's1',
     role: 'dev-a',
@@ -2120,11 +2121,74 @@ describe('buildSnapshot with a queue', () => {
     waitingTime: { milliseconds: 38 * 60_000, label: '38 min' },
     longWait: true,
     origin: 'request',
+    ...(stepTitle === undefined ? {} : { stepTitle }),
+  })
+
+  it('queue_item_carries_title_of_its_plan_step', () => {
+    const plan = planText(
+      step({ id: 's4', title: 'Implementation' }),
+      step({ id: 's5', title: 'Refactor the logger', origin: 'proposed' }),
+    )
+    const request = JSON.stringify({
+      id: 'r-1',
+      at: '2026-10-22T10:00:00Z',
+      step: 's4',
+      role: 'dev-b',
+      type: 'question',
+      text: 'Which table?',
+      blocking: true,
+    })
+    const snapshot = buildSnapshot({ plan, requests: request }, now)
+    expect(snapshot.queue.map(({ step: stepId, stepTitle }) => [stepId, stepTitle])).toStrictEqual([
+      ['s4', 'Implementation'],
+      ['s5', 'Refactor the logger'],
+    ])
+  })
+
+  it('issue_level_item_carries_no_step_title', () => {
+    const featureDiff = [
+      'diff --git a/f.feature b/f.feature',
+      '--- a/f.feature',
+      '+++ b/f.feature',
+      '@@ -1,3 +1,3 @@',
+      ' @scenario:S4',
+      ' Scenario: s',
+      '-  Then old',
+      '+  Then new',
+      '',
+    ].join('\n')
+    const snapshot = buildSnapshot({ plan: planOf('s1'), featureDiff }, now)
+    const [item] = snapshot.queue
+    expect(item?.step).toBeNull()
+    expect(item).not.toHaveProperty('stepTitle')
+  })
+
+  it('request_on_step_missing_from_plan_carries_no_step_title', () => {
+    const request = JSON.stringify({
+      id: 'r-1',
+      at: '2026-10-22T10:00:00Z',
+      step: 'x9',
+      role: 'dev-a',
+      type: 'question',
+      text: 'Which table?',
+      blocking: true,
+    })
+    const snapshot = buildSnapshot({ plan: planOf('s1'), requests: request }, now)
+    const [item] = snapshot.queue
+    expect(item?.step).toBe('x9')
+    expect(item).not.toHaveProperty('stepTitle')
+  })
+
+  it('rejected_plan_keeps_queue_without_step_titles', () => {
+    const snapshot = buildSnapshot({ plan: '{', requests: requestLine('r-1') }, now)
+    const [item] = snapshot.queue
+    expect(item?.step).toBe('s1')
+    expect(item).not.toHaveProperty('stepTitle')
   })
 
   it('carries the pending requests of the requests file with their waiting time and no error', () => {
     const snapshot = buildSnapshot({ plan: planOf('s1'), requests: requestLine('r-1') }, now)
-    expect(snapshot.queue).toStrictEqual([queued('r-1')])
+    expect(snapshot.queue).toStrictEqual([queued('r-1', 'Design')])
     expect(snapshot.omittedRequests).toBe(0)
     expect(snapshot.errors).toStrictEqual([])
   })
@@ -2133,7 +2197,7 @@ describe('buildSnapshot with a queue', () => {
     const responses = JSON.stringify({ id: 'r-1', at: '2026-10-22T10:10:00Z', answer: 'The orders table.' })
     const requests = `${requestLine('r-1')}\n${requestLine('r-2')}`
     const snapshot = buildSnapshot({ plan: planOf('s1'), requests, responses }, now)
-    expect(snapshot.queue).toStrictEqual([queued('r-2')])
+    expect(snapshot.queue).toStrictEqual([queued('r-2', 'Design')])
     expect(snapshot.errors).toStrictEqual([])
   })
 
@@ -2320,6 +2384,7 @@ describe('buildSnapshot with drift items', () => {
       blocking: false,
       waitingTime: null,
       origin: 'detected',
+      stepTitle: 'Refactor the logger',
     })
     expect(snapshot.omittedRequests).toBe(0)
     expect(snapshot.errors).toStrictEqual([])

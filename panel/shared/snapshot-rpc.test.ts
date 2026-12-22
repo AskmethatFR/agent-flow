@@ -194,6 +194,19 @@ describe('getSnapshotRpc', () => {
     expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: withoutQueue }).success).toBe(false)
   })
 
+  it('wire_schema_keeps_step_title_and_mirrors_core_type', () => {
+    const titled = { ...snapshot.queue[0], stepTitle: 'Implementation' }
+    const withTitle = { ...snapshot, queue: [titled] }
+    expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot: withTitle })).toEqual({
+      kind: 'snapshot',
+      snapshot: withTitle,
+    })
+    const { stepTitle: _, ...withoutTitle } = titled
+    expect(
+      getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot: { ...snapshot, queue: [withoutTitle] } }),
+    ).toMatchObject({ snapshot: { queue: [{ id: 'r-1' }] } })
+  })
+
   it.each([
     ['a negative count', -1],
     ['a fractional count', 1.5],

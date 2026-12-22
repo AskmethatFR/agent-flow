@@ -326,8 +326,7 @@ describe('AgentFlowPanel agent text', () => {
 
     const texts = panel.texts()
     expect(texts).toContain('Request: qevil')
-    expect(texts).toContain('Type: tevil')
-    expect(texts).toContain('Step: pevil')
+    expect(texts).toContain('tevil · dev-a · pevil')
     expect(texts).toContain('wevil')
     expect(texts).toContain(`Request: ${'y'.repeat(199)}…`)
     expect(texts).toContain('#evil')
@@ -998,8 +997,7 @@ describe('AgentFlowPanel to decide queue', () => {
       'No active issues.',
       'To decide',
       'Request: Is the link valid on two devices?',
-      'Type: question',
-      'Step: s4',
+      'Question · dev-a · s4',
       '38 min',
       'Blocking',
       'Send',
@@ -1026,7 +1024,7 @@ describe('AgentFlowPanel to decide queue', () => {
   it('shows no waiting line for a request with no waiting time', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [queued('r-1', 'No instant')] }))
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Request: No instant', 'Type: question', 'Step: s4', 'Blocking', 'Send', '#42', 'Add login', 'No steps yet.'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Request: No instant', 'Question · dev-a · s4', 'Blocking', 'Send', '#42', 'Add login', 'No steps yet.'])
     await panel.unmount()
   })
 
@@ -1055,8 +1053,7 @@ describe('AgentFlowPanel to decide queue', () => {
       'No active issues.',
       'To decide',
       'Request: No instant',
-      'Type: question',
-      'Step: s4',
+      'Question · dev-a · s4',
       'Blocking',
       'Send',
       '#42',
@@ -1080,7 +1077,7 @@ describe('AgentFlowPanel to decide queue', () => {
     const item = { ...queued('drift:added_step:00', 'Refactor the logger'), type: 'added_step', step: 's3', options: ['Approve', 'Reject'], blocking: false, origin: 'detected' }
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [item] }))
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Detected: Refactor the logger', 'Type: added_step', 'Step: s3', 'Approve', 'Reject', 'Send', '#42', 'Add login', 'No steps yet.'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Detected: Refactor the logger', 'added_step · dev-a · s3', 'Approve', 'Reject', 'Send', '#42', 'Add login', 'No steps yet.'])
     await panel.unmount()
   })
 
@@ -1089,7 +1086,7 @@ describe('AgentFlowPanel to decide queue', () => {
     const item = { ...queued('drift:out_of_scope:00', 'daemon/‮main.ts'), type: 'out_of_scope', step: null, role: '', options: ['Approve', 'Reject'], blocking: false, origin: 'detected' }
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [item] }))
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Detected: daemon/main.ts', 'Type: out_of_scope', 'Step: Issue-level', 'Approve', 'Reject', 'Send', '#42', 'Add login', 'No steps yet.'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Detected: daemon/main.ts', 'out_of_scope · Issue-level', 'Approve', 'Reject', 'Send', '#42', 'Add login', 'No steps yet.'])
     await panel.unmount()
   })
 
@@ -1128,8 +1125,7 @@ describe('AgentFlowPanel to decide queue', () => {
       'To decide',
       'Requests cannot be read',
       'Detected: Refactor the logger',
-      'Type: added_step',
-      'Step: s3',
+      'added_step · dev-a · s3',
       'Approve',
       'Reject',
       'Send',
@@ -1147,7 +1143,7 @@ describe('AgentFlowPanel to decide queue', () => {
     await empty.unmount()
 
     const panel = await renderPanel(async () => snapshotReply({ queue: [queued('r-1', 'Which table?', waiting)] }))
-    for (const line of ['Request: Which table?', 'Type: question', 'Step: s4', '38 min']) {
+    for (const line of ['Request: Which table?', 'Question · dev-a · s4', '38 min']) {
       expect(panel.styleOf(line)?.color).toBe('#fff')
     }
     await panel.unmount()
@@ -1169,8 +1165,7 @@ describe('AgentFlowPanel to decide queue', () => {
       'No active issues.',
       'To decide',
       'Request: Which table?',
-      'Type: question',
-      'Step: s4',
+      'Question · dev-a · s4',
       '38 min',
       'Blocking',
       'Send',
@@ -1192,14 +1187,12 @@ describe('AgentFlowPanel to decide queue', () => {
       'No active issues.',
       'To decide',
       'Request: Approve the rollout?',
-      'Type: question',
-      'Step: s4',
+      'Question · dev-a · s4',
       '38 min',
       'Blocking',
       'Send',
       'Request: FYI only',
-      'Type: question',
-      'Step: s4',
+      'Question · dev-a · s4',
       'Send',
     ])
     expect(panel.styleOf('Blocking')?.color).toBe('#08f')
@@ -1224,8 +1217,7 @@ describe('AgentFlowPanel to decide queue', () => {
       'No active issues.',
       'To decide',
       'Request: Which table?',
-      'Type: question',
-      'Step: s4',
+      'Question · dev-a · s4',
       '38 min',
       'Blocking',
       'Send',
@@ -1704,8 +1696,7 @@ describe('AgentFlowPanel answer form', () => {
         'No active issues.',
         'To decide',
         'Request: Which port?',
-        'Type: question',
-        'Step: s4',
+        'Question · dev-a · s4',
         'Blocking',
         'Send',
         'Last answer to: Which database?',
