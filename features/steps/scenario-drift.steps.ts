@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
-import { act } from 'react-test-renderer'
+import { act } from 'react'
 import { After, Before, Given, Then } from '@cucumber/cucumber'
 import { createGetSnapshot, createGhRunner, createGitRunner, resolveOnPath } from '@agent-flow/daemon/snapshot'
 import type { AgentSource, WorkspaceSource } from '@agent-flow/daemon/snapshot'

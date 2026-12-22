@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { mock } from 'node:test'
-import { act } from 'react-test-renderer'
+import { act } from 'react'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Given, Then, When } from '@cucumber/cucumber'

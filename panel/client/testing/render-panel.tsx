@@ -1,5 +1,6 @@
-import { act, create } from 'react-test-renderer'
-import type { ReactTestInstance, ReactTestRendererJSON } from 'react-test-renderer'
+import { act } from 'react'
+import { renderElement } from './render-element'
+import type { JsonElement, TestInstance } from './render-element'
 import { PluginClientStateProvider, PluginRpcProvider } from '@getpaseo/plugin/client/host'
 import type { PluginClientStateSource } from '@getpaseo/plugin/client/host'
 import type { PluginWorkspaceSnapshot } from '@getpaseo/plugin'
@@ -84,7 +85,7 @@ export const workspaceSourceOf = (): WorkspaceSource => {
   }
 }
 
-const textsOf = (node: ReactTestRendererJSON | ReactTestRendererJSON[] | null): string[] => {
+const textsOf = (node: JsonElement | JsonElement[] | null): string[] => {
   if (node === null) return []
   if (Array.isArray(node)) return node.flatMap((child) => textsOf(child))
   const children = node.children ?? []
@@ -92,7 +93,7 @@ const textsOf = (node: ReactTestRendererJSON | ReactTestRendererJSON[] | null): 
   return children.flatMap((child) => (typeof child === 'string' ? [] : textsOf(child)))
 }
 
-const findText = (node: ReactTestRendererJSON | ReactTestRendererJSON[] | null, content: string): ReactTestRendererJSON | undefined => {
+const findText = (node: JsonElement | JsonElement[] | null, content: string): JsonElement | undefined => {
   if (node === null) return undefined
   if (Array.isArray(node)) return node.map((child) => findText(child, content)).find((found) => found !== undefined)
   const children = node.children ?? []
@@ -144,27 +145,24 @@ export const renderPanel = async (
       </PluginRpcProvider>
     </PluginClientStateProvider>
   )
-  let renderer!: ReturnType<typeof create>
-  await act(async () => {
-    renderer = create(element(options.workspaceId ?? 'w1'))
-  })
-  const hostType = (node: ReactTestInstance) => node.type as string
-  const pressableHolding = (content: string): ReactTestInstance => {
-    const holdsContent = (node: ReactTestInstance) =>
-      node.findAll((child) => hostType(child) === 'Text' && child.children.join('') === content).length > 0
-    const pressable = renderer.root.findAll((node) => hostType(node) === 'Pressable' && holdsContent(node))[0]
+  const renderer = await renderElement(element(options.workspaceId ?? 'w1'))
+  const hostType = (node: TestInstance) => node.type as string
+  const pressableHolding = (content: string): TestInstance => {
+    const holdsContent = (node: TestInstance) =>
+      node.queryAll((child) => hostType(child) === 'Text' && child.children.join('') === content).length > 0
+    const pressable = renderer.findAll((node) => hostType(node) === 'Pressable' && holdsContent(node))[0]
     if (pressable === undefined) throw new Error(`no pressable holds "${content}"`)
     return pressable
   }
   return {
-    texts: () => textsOf(renderer.toJSON() as ReactTestRendererJSON | ReactTestRendererJSON[] | null),
+    texts: () => textsOf(renderer.json()),
     styleOf: (content) =>
-      findText(renderer.toJSON() as ReactTestRendererJSON | ReactTestRendererJSON[] | null, content)?.props.style as
+      findText(renderer.json(), content)?.props.style as
         | { color?: string }
         | undefined,
-    surface: () => ((renderer.toJSON() as ReactTestRendererJSON).props.style as { backgroundColor?: unknown }).backgroundColor,
+    surface: () => ((renderer.json() as JsonElement).props.style as { backgroundColor?: unknown }).backgroundColor,
     rootPadding: () => {
-      const root = renderer.toJSON() as ReactTestRendererJSON
+      const root = renderer.json() as JsonElement
       const style = root.props.contentContainerStyle as { padding?: unknown } | undefined
       return style?.padding
     },
@@ -177,9 +175,9 @@ export const renderPanel = async (
     pressableStyleOf: (content) => (pressableHolding(content).props.style ?? {}) as Record<string, unknown>,
     pressablePropsOf: (content) => pressableHolding(content).props as Record<string, unknown>,
     textPropsOf: (content) =>
-      findText(renderer.toJSON() as ReactTestRendererJSON | ReactTestRendererJSON[] | null, content)?.props ?? {},
+      findText(renderer.json(), content)?.props ?? {},
     hostStyles: () =>
-      renderer.root
+      renderer
         .findAll((node) => typeof node.type === 'string')
         .map((node) => ({
           type: hostType(node),
@@ -187,37 +185,37 @@ export const renderPanel = async (
           style: { ...(node.props.style ?? {}), ...(node.props.contentContainerStyle ?? {}) },
         })),
     changeText: async (testID, text) => {
-      const field = renderer.root.find((node) => (node.type as string) === 'TextInput' && node.props.testID === testID)
+      const field = renderer.find((node) => (node.type as string) === 'TextInput' && node.props.testID === testID)
       await act(async () => {
         ;(field.props.onChangeText as (text: string) => void)(text)
       })
     },
     valueOf: (testID) =>
-      renderer.root.find((node) => (node.type as string) === 'TextInput' && node.props.testID === testID).props.value as string,
+      renderer.find((node) => (node.type as string) === 'TextInput' && node.props.testID === testID).props.value as string,
     pressId: async (testID) => {
-      const pressable = renderer.root.find((node) => (node.type as string) === 'Pressable' && node.props.testID === testID)
+      const pressable = renderer.find((node) => (node.type as string) === 'Pressable' && node.props.testID === testID)
       await act(async () => {
         ;(pressable.props.onPress as () => void)()
       })
     },
     pressIdTwice: async (testID) => {
-      const onPress = renderer.root.find((node) => (node.type as string) === 'Pressable' && node.props.testID === testID).props
+      const onPress = renderer.find((node) => (node.type as string) === 'Pressable' && node.props.testID === testID).props
         .onPress as () => void
       await act(async () => {
         onPress()
         onPress()
       })
     },
-    propsOf: (testID) => renderer.root.find((node) => node.props.testID === testID && typeof node.type === 'string').props,
+    propsOf: (testID) => renderer.find((node) => node.props.testID === testID && typeof node.type === 'string').props,
     textsIn: (testID) =>
-      renderer.root
+      renderer
         .findAll((node) => node.props.testID === testID && typeof node.type === 'string')
-        .flatMap((holder) => holder.findAll((node) => hostType(node) === 'Text'))
+        .flatMap((holder) => holder.queryAll((node) => hostType(node) === 'Text'))
         .map((text) => text.children.join('')),
     textGroupsIn: (testID) =>
-      renderer.root
+      renderer
         .findAll((node) => node.props.testID === testID && typeof node.type === 'string')
-        .map((holder) => holder.findAll((node) => hostType(node) === 'Text').map((text) => text.children.join(''))),
+        .map((holder) => holder.queryAll((node) => hostType(node) === 'Text').map((text) => text.children.join(''))),
     update: async (workspaceId) => {
       await act(async () => {
         renderer.update(element(workspaceId))

@@ -1,8 +1,9 @@
-import { act, create } from 'react-test-renderer'
-import type { ReactTestRendererJSON } from 'react-test-renderer'
+import { act } from 'react'
 import { describe, expect, it } from 'vitest'
 import { PlanRail } from './plan-rail'
 import type { SnapshotReply } from './use-snapshot-polling'
+import { renderElement } from './testing/render-element'
+import type { JsonElement } from './testing/render-element'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -24,7 +25,7 @@ const snapshotOf = (errors: SnapshotError[]): Snapshot => ({
   errors,
 })
 
-const textsOf = (node: ReactTestRendererJSON | ReactTestRendererJSON[] | null): string[] => {
+const textsOf = (node: JsonElement | JsonElement[] | null): string[] => {
   if (node === null) return []
   if (Array.isArray(node)) return node.flatMap((child) => textsOf(child))
   const children = node.children ?? []
@@ -32,15 +33,8 @@ const textsOf = (node: ReactTestRendererJSON | ReactTestRendererJSON[] | null): 
   return children.flatMap((child) => (typeof child === 'string' ? [] : textsOf(child)))
 }
 
-const renderRail = async (snapshot: Snapshot) => {
-  let renderer!: ReturnType<typeof create>
-  await act(async () => {
-    renderer = create(
-      <PlanRail snapshot={snapshot} toDecide={null} compact textColor="#fff" errorColor="#f00" accentColor="#08f" />,
-    )
-  })
-  return renderer
-}
+const renderRail = (snapshot: Snapshot) =>
+  renderElement(<PlanRail snapshot={snapshot} toDecide={null} compact textColor="#fff" errorColor="#f00" accentColor="#08f" />)
 
 describe('PlanRail', () => {
   it('shows each snapshot error as one display line with every part that is set', async () => {
@@ -51,7 +45,7 @@ describe('PlanRail', () => {
       ]),
     )
 
-    expect(textsOf(renderer.toJSON())).toEqual([
+    expect(textsOf(renderer.json())).toEqual([
       '#42',
       'Add login',
       'No steps yet.',
@@ -69,7 +63,7 @@ describe('PlanRail', () => {
       snapshotOf([{ file: `f${hostile}`, location: null, field: null, message: `${long}${hostile}` }]),
     )
 
-    const texts = textsOf(renderer.toJSON())
+    const texts = textsOf(renderer.json())
     const error = texts.find((text) => text.startsWith('fevil'))
     expect(Array.from(error ?? '')).toHaveLength(200)
     expect(error ?? '').toContain('fevil')
@@ -86,7 +80,7 @@ describe('PlanRail', () => {
       stepSource: 'observed',
     })
 
-    expect(textsOf(renderer.toJSON())).toEqual(['No steps observed'])
+    expect(textsOf(renderer.json())).toEqual(['No steps observed'])
     await act(async () => renderer.unmount())
   })
 
@@ -105,7 +99,7 @@ describe('PlanRail', () => {
       ],
     })
 
-    expect(textsOf(renderer.toJSON())).toEqual([
+    expect(textsOf(renderer.json())).toEqual([
       'No steps observed',
       'Observed',
       'Question: Which table? - Answer: orders - 10:02 UTC',
@@ -138,7 +132,7 @@ describe('PlanRail', () => {
       currentStepId: 'observed-1',
     })
 
-    expect(textsOf(renderer.toJSON())).toEqual([
+    expect(textsOf(renderer.json())).toEqual([
       'agentic-team:dev-mid',
       'Dev lane T1 #1391',
       'in_progress',
