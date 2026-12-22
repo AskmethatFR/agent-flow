@@ -6,17 +6,51 @@ const inputOf = (overrides: Partial<VerdictInput> = {}): VerdictInput => ({
   steps: Array.from({ length: 7 }, (_, index) => ({
     id: `s${index + 1}`,
     title: index === 3 ? 'Implementation' : `Step ${index + 1}`,
+    status: index === 3 ? 'in_progress' : 'todo',
+    origin: 'planned',
     timeSpent: index === 3 ? { milliseconds: 2_280_000, label: '38 min' } : null,
   })),
   currentStepId: 's4',
   queue: [],
   omittedRequests: 0,
+  requestsUnreadable: false,
   ...overrides,
 })
 
 describe('verdictOf', () => {
   it('verdict_reads_step_position_title_and_minutes', () => {
     expect(verdictOf(inputOf())).toContain('Step 4 of 7, Implementation for 38 min.')
+  })
+
+  it('step_awaiting_approval_left_out_of_position_and_total', () => {
+    const input = inputOf()
+    const planned = input.steps.slice(0, 6)
+    const awaiting = {
+      id: 'p1',
+      title: 'Proposed',
+      status: 'todo' as const,
+      origin: 'proposed' as const,
+      timeSpent: null,
+    }
+    const steps = [...planned.slice(0, 3), awaiting, ...planned.slice(3)]
+    expect(verdictOf({ ...input, steps }).startsWith('Step 4 of 6, Implementation for 38 min.')).toBe(true)
+  })
+
+  it('current_step_awaiting_approval_gives_no_position', () => {
+    const input = inputOf()
+    const steps = input.steps.map((step) =>
+      step.id === 's4' ? { ...step, status: 'todo' as const, origin: 'proposed' as const, timeSpent: null } : step,
+    )
+    const verdict = () => verdictOf({ ...input, steps })
+    expect(verdict).not.toThrow()
+    expect(verdict()).not.toContain('Step ')
+  })
+
+  it('no_step_in_progress_gives_only_the_waiting_part', () => {
+    const verdict = verdictOf(
+      inputOf({ currentStepId: null, queue: [{ waitingTime: { milliseconds: 720_000, label: 'ignored' } }] }),
+    )
+    expect(verdict).toBe('1 decision is waiting for you, the oldest for 12 min.')
   })
 
   it.each([
@@ -61,6 +95,12 @@ describe('verdictOf', () => {
     ]
     const verdict = verdictOf(inputOf({ queue, omittedRequests: 2 }))
     expect(verdict.endsWith('4 decisions are waiting for you, the oldest for 68 min.')).toBe(true)
+  })
+
+  it('unreadable_raised_times_drop_the_oldest_part', () => {
+    const verdict = verdictOf(inputOf({ queue: [{ waitingTime: null }, { waitingTime: null }] }))
+    expect(verdict.endsWith('2 decisions are waiting for you.')).toBe(true)
+    expect(verdict).not.toContain('oldest')
   })
 
   it('verdict_says_nothing_is_waiting_on_an_empty_queue', () => {

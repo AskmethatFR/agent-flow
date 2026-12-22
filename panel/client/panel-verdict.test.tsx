@@ -21,6 +21,58 @@ const planOf = (): string =>
     })),
   })
 
+const planWithProposedOf = (): string => {
+  const planned = Array.from({ length: 6 }, (_, index) => ({
+    id: `s${index + 1}`,
+    title: index === 3 ? 'Implementation' : `Step ${index + 1}`,
+    role: 'dev-a',
+    status: index === 3 ? 'in_progress' : 'todo',
+    origin: 'planned',
+    startedAt: index === 3 ? STARTED_AT : null,
+    endedAt: null,
+  }))
+  const proposed = {
+    id: 'p1',
+    title: 'Proposed',
+    role: 'dev-a',
+    status: 'todo',
+    origin: 'proposed',
+    startedAt: null,
+    endedAt: null,
+  }
+  return JSON.stringify({
+    issue: '#363',
+    title: 'Read the verdict',
+    steps: [...planned.slice(0, 3), proposed, ...planned.slice(3)],
+  })
+}
+
+const planWithoutCurrentOf = (): string =>
+  JSON.stringify({
+    issue: '#363',
+    title: 'Read the verdict',
+    steps: [
+      {
+        id: 's1',
+        title: 'Done',
+        role: 'dev-a',
+        status: 'done',
+        origin: 'planned',
+        startedAt: STARTED_AT,
+        endedAt: '2026-10-22T10:30:00Z',
+      },
+      {
+        id: 's2',
+        title: 'Not started',
+        role: 'dev-a',
+        status: 'todo',
+        origin: 'planned',
+        startedAt: null,
+        endedAt: null,
+      },
+    ],
+  })
+
 const renderReply = async (reply: unknown) =>
   renderPanel(async (method) => {
     if (method === 'get-active-issues') {
@@ -47,6 +99,19 @@ const requestsOf = (count: number, wait: number): string => {
     }),
   ).join('\n')
 }
+
+const unreadableRequestsOf = (count: number): string =>
+  Array.from({ length: count }, (_, index) =>
+    JSON.stringify({
+      id: `r-${index + 1}`,
+      at: 'yesterday',
+      step: 's4',
+      role: 'dev-a',
+      type: 'question',
+      text: `Question ${index + 1}`,
+      blocking: true,
+    }),
+  ).join('\n')
 
 type StepOptions = {
   readonly status: 'todo' | 'in_progress' | 'done'
@@ -180,6 +245,35 @@ describe('panel verdict', () => {
     const panel = await renderSnapshot({ plan: planOf() })
     const [verdict = ''] = panel.textsIn('panel-verdict')
     expect(verdict.startsWith('Step 4 of 7, Implementation for 38 min.')).toBe(true)
+    await panel.unmount()
+  })
+
+  it('bdd_panel_verdict_s5_through_panel', async () => {
+    const panel = await renderSnapshot({ plan: planWithProposedOf() })
+    const [verdict = ''] = panel.textsIn('panel-verdict')
+    expect(verdict.startsWith('Step 4 of 6')).toBe(true)
+    await panel.unmount()
+  })
+
+  it('bdd_panel_verdict_s6_through_panel', async () => {
+    const panel = await renderSnapshot({ plan: planWithoutCurrentOf() })
+    const [verdict = ''] = panel.textsIn('panel-verdict')
+    expect(verdict).not.toMatch(/Step \d+ of \d+/)
+    expect(verdict.endsWith('Nothing is waiting for you.')).toBe(true)
+    await panel.unmount()
+  })
+
+  it('bdd_panel_verdict_s7_through_panel', async () => {
+    const panel = await renderSnapshot({ plan: { unavailable: 'missing' } })
+    expect(panel.textsIn('panel-verdict')).toEqual([])
+    await panel.unmount()
+  })
+
+  it('bdd_panel_verdict_s8_through_panel', async () => {
+    const panel = await renderSnapshot({ plan: planOf(), requests: unreadableRequestsOf(2) })
+    const [verdict = ''] = panel.textsIn('panel-verdict')
+    expect(verdict.endsWith('2 decisions are waiting for you.')).toBe(true)
+    expect(verdict).not.toContain('oldest')
     await panel.unmount()
   })
 

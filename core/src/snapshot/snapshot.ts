@@ -628,8 +628,16 @@ const verdictFieldsOf = (
   current: PlanStep | null,
   queue: readonly QueuedRequest[],
   omitted: number,
-): { readonly verdict?: string } =>
-  current === null ? {} : { verdict: verdictOf({ steps, currentStepId: current.id, queue, omittedRequests: omitted }) }
+  requestsUnreadable: boolean,
+): { readonly verdict: string } => ({
+  verdict: verdictOf({
+    steps,
+    currentStepId: current?.id ?? null,
+    queue,
+    omittedRequests: omitted,
+    requestsUnreadable,
+  }),
+})
 
 // The queue is read before the drift items join it: detected drift never pauses a role.
 // shortcut: past the cap of 50 requests, an omitted blocking request pauses nothing; count omitted ones if that shows.
@@ -701,7 +709,7 @@ export const buildSnapshot = (
   return {
     issue: plan.issue,
     title: plan.title,
-    ...verdictFieldsOf(steps, current, shownQueue, omitted),
+    ...verdictFieldsOf(steps, current, shownQueue, omitted, requestsUnreadable),
     steps,
     currentStepId: current?.id ?? null,
     currentAgent,

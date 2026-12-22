@@ -47,6 +47,7 @@ describe('buildSnapshot', () => {
     expect(buildSnapshot({ plan: text }, now)).toEqual({
       issue: '#38',
       title: 'Core snapshot',
+      verdict: '1 decision is waiting for you.',
       steps: [
         { id: 's1', title: 'Design', role: 'architect', status: 'todo', origin: 'planned', timeSpent: null, decisions: [], omittedDecisions: 0, facts: [], omittedFacts: 0, ranTool: false },
         { id: 's2', title: 'Build', role: 'dev-a', status: 'todo', origin: 'proposed', timeSpent: null, decisions: [], omittedDecisions: 0, facts: [], omittedFacts: 0, ranTool: false },
@@ -105,6 +106,13 @@ describe('buildSnapshot', () => {
     expect(snapshot.steps).toEqual([])
     expect(snapshot.errors).toEqual([])
   })
+
+  it.each([{ unavailable: 'missing' }, { unavailable: 'unreadable' }] as const)(
+    'unreadable_or_planless_plan_gives_null_verdict',
+    (plan) => {
+      expect(buildSnapshot({ plan }, now).verdict).toBeUndefined()
+    },
+  )
 
   it.each([
     ['unreadable', 'cannot be read'],
@@ -2149,6 +2157,12 @@ describe('buildSnapshot with a queue', () => {
 
   it('flags an unreadable queue on a plan rejected too', () => {
     expect(buildSnapshot({ plan: '{', requests: { unavailable: 'unreadable' } }, now).requestsUnreadable).toBe(true)
+  })
+
+  it('unreadable_requests_file_drops_the_waiting_part', () => {
+    const plan = planText(step({ status: 'in_progress', startedAt: '2026-10-22T10:00:00Z' }))
+    const snapshot = buildSnapshot({ plan, requests: { unavailable: 'unreadable' } }, now)
+    expect(snapshot.verdict).toBe('Step 1 of 1, Design for 38 min.')
   })
 
   const badRequestError = { file: 'requests.jsonl', location: 2, field: null, message: 'is not valid JSON' }

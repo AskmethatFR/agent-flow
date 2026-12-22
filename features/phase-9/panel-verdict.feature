@@ -1,5 +1,5 @@
 # context: Panel display
-# origin: #347, #358, #361
+# origin: #347, #358, #361, #363
 @feature:panel-verdict
 Feature: Read the verdict and the step status in words
 
@@ -37,3 +37,27 @@ Feature: Read the verdict and the step status in words
       | done with no verified fact     | Done                                  |
       | done with a verified fact      | Done · verified                       |
       | proposed by an agent           | Proposed · waiting for your approval  |
+
+  @scenario:S5
+  Scenario: A proposed step is not counted in the verdict
+    Given a plan of 6 planned steps and 1 proposed step, the 4th planned step in progress
+    When the operator opens the Agent Flow panel
+    Then the verdict starts with "Step 4 of 6"
+
+  @scenario:S6
+  Scenario: With no step in progress the verdict has no step position
+    Given a plan whose steps are all done or not started
+    When the operator opens the Agent Flow panel
+    Then the verdict shows no "Step N of M" part and still says what waits on the operator
+
+  @scenario:S7
+  Scenario: A workspace with no plan shows no verdict
+    Given a workspace with no readable plan
+    When the operator opens the Agent Flow panel
+    Then no verdict sentence shows
+
+  @scenario:S8
+  Scenario: A waiting time that cannot be read is left out
+    Given 2 pending requests whose raised time cannot be read
+    When the operator opens the Agent Flow panel
+    Then the verdict ends with "2 decisions are waiting for you." with no "oldest" part

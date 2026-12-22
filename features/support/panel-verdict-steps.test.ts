@@ -49,4 +49,20 @@ describe('panel-verdict scenarios', () => {
   it.each(['S1', 'S2', 'S3', 'S4'])('panel_verdict_scenario_%s_passes', (scenario) => {
     runScenario(scenario)
   }, 30_000)
+
+  it('panel_verdict_scenario_S5_passes', () => {
+    runScenario('S5')
+  }, 30_000)
+
+  it('panel_verdict_scenario_S6_passes', () => {
+    runScenario('S6')
+  }, 30_000)
+
+  it('panel_verdict_scenario_S7_passes', () => {
+    runScenario('S7')
+  }, 30_000)
+
+  it('panel_verdict_scenario_S8_passes', () => {
+    runScenario('S8')
+  }, 30_000)
 })
