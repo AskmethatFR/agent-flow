@@ -37,6 +37,11 @@ const PlanHeader = ({ snapshot, compact, textColor }: { snapshot: Snapshot; comp
     {snapshot.title === null ? null : (
       <Text style={{ color: textColor, fontSize: compact ? 22 : 26, fontWeight: '600' }}>{toDisplayText(snapshot.title)}</Text>
     )}
+    {snapshot.verdict === undefined ? null : (
+      <View testID="panel-verdict">
+        <Text style={{ color: textColor, fontSize: 14 }}>{toDisplayText(snapshot.verdict)}</Text>
+      </View>
+    )}
     {snapshot.steps.length === 0 ? (
       <Text style={{ color: textColor, fontSize: 14 }}>{emptyStepsCopyOf(snapshot.stepSource)}</Text>
     ) : null}

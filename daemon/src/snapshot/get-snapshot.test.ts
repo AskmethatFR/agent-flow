@@ -173,6 +173,7 @@ describe('getSnapshot', () => {
       snapshot: {
         issue: '#1',
         title: 'Plan #1',
+        verdict: 'Step 1 of 1, Implementation for 60 min. Nothing is waiting for you.',
         steps: [
           {
             id: 's1',

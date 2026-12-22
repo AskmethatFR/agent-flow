@@ -10,6 +10,8 @@ export {
 export { readTestReport } from './test-report'
 export { readMutationReport } from './mutation-report'
 export { observedStepsOf } from './observed'
+export { verdictOf } from './verdict'
+export type { VerdictInput } from './verdict'
 export type { ObservedEntry, ObservedSteps } from './observed'
 export type {
   AgentFlowFile,

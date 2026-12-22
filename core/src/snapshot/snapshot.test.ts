@@ -428,6 +428,7 @@ describe('buildSnapshot', () => {
     expectTypeOf<keyof Snapshot>().toEqualTypeOf<
       | 'issue'
       | 'title'
+      | 'verdict'
       | 'steps'
       | 'stepSource'
       | 'currentStepId'
