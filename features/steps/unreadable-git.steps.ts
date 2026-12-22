@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
-import { act } from 'react-test-renderer'
+import { act } from 'react'
 import { After, Before, Given, Then } from '@cucumber/cucumber'
 import { validateRequests } from '@agent-flow/core/contracts'
 import { createGetSnapshot, createGhRunner, createGitRunner, resolveOnPath } from '@agent-flow/daemon/snapshot'

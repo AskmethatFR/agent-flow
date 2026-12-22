@@ -11,9 +11,13 @@ vi.mock('@cucumber/cucumber', () => ({ After: () => {}, Before: () => {}, Given:
 vi.mock('../support/panel-host', () => ({}))
 
 // The step files of the panel features that read the step rows, the step detail or the To decide rows.
+import '../steps/agent-state.steps'
+import '../steps/answer-request.steps'
 import '../steps/decisions-per-step.steps'
+import '../steps/drift-approval.steps'
 import '../steps/facts-display.steps'
 import '../steps/out-of-scope.steps'
+import '../steps/plan-rail.steps'
 import '../steps/proposed-step-drift.steps'
 import '../steps/scenario-drift.steps'
 import '../steps/to-decide-queue.steps'
@@ -22,10 +26,13 @@ import '../steps/unreadable-git.steps'
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 const features = [
+  'phase-2/agent-state',
   'phase-2/decisions-per-step',
+  'phase-2/plan-rail',
   'phase-3/facts-display',
   'phase-4/answer-request',
   'phase-4/to-decide-queue',
+  'phase-5/drift-approval',
   'phase-5/out-of-scope',
   'phase-5/proposed-step-drift',
   'phase-5/scenario-drift',

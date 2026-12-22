@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mock } from 'node:test'
 import { Given, Then, When } from '@cucumber/cucumber'
-import { act } from 'react-test-renderer'
+import { act } from 'react'
 import { getRunningAgentsRpc, selectAgentRpc } from '../../panel/shared/agent-selection-rpc'
 import { getActiveIssuesRpc } from '../../panel/shared/active-issues-rpc'
 import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc'

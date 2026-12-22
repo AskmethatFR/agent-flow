@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { mock } from 'node:test'
-import { act } from 'react-test-renderer'
+import { act } from 'react'
 import { Given, Then, When } from '@cucumber/cucumber'
 import { openPanel, stepOf, writePlan } from '../support/panel-host.ts'
 import type { PanelWorld } from '../support/panel-host.ts'

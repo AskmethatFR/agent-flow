@@ -6,7 +6,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmS
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
-import { act } from 'react-test-renderer'
+import { act } from 'react'
 import { After, Before, Given, Then } from '@cucumber/cucumber'
 import { digestOf, scopeRecordOf } from '@agent-flow/core/drift'
 import { createAnswerRequest } from '@agent-flow/daemon/answer'
