@@ -31,6 +31,7 @@ import { readTestReport } from './test-report'
 import type { ParsedTestReport } from './test-report'
 import { instantOf, timeSpentOf, waitingTimeFrom } from './time-spent'
 import type { TimeSpent } from './time-spent'
+import { verdictOf } from './verdict'
 
 export const MAX_DECISIONS_PER_STEP = 50
 export const MAX_REPORTS_PER_BUILD = 200
@@ -250,6 +251,7 @@ export type CurrentAgent = {
 export type Snapshot = {
   readonly issue: string | null
   readonly title: string | null
+  readonly verdict?: string
   readonly steps: readonly SnapshotStep[]
   readonly stepSource?: 'observed'
   readonly currentStepId: string | null
@@ -621,6 +623,22 @@ const planlessSnapshotOf = (files: SnapshotFiles, parts: PlanlessParts): Snapsho
   }
 }
 
+const verdictFieldsOf = (
+  steps: readonly SnapshotStep[],
+  current: PlanStep | null,
+  queue: readonly QueuedRequest[],
+  omitted: number,
+  requestsUnreadable: boolean,
+): { readonly verdict: string } => ({
+  verdict: verdictOf({
+    steps,
+    currentStepId: current?.id ?? null,
+    queue,
+    omittedRequests: omitted,
+    requestsUnreadable,
+  }),
+})
+
 // The queue is read before the drift items join it: detected drift never pauses a role.
 // shortcut: past the cap of 50 requests, an omitted blocking request pauses nothing; count omitted ones if that shows.
 const roleContextOf = (
@@ -685,18 +703,22 @@ export const buildSnapshot = (
   ])
   const shownDrift = drift.items.slice(0, MAX_QUEUED_REQUESTS - queue.length)
   const currentAgent = currentAgentOf(current, status)
+  const steps = perStep.map(({ step, bucket }) => toSnapshotStep(step, now, bucket, verified, ranSteps, looping))
+  const shownQueue = [...queue, ...shownDrift]
+  const omitted = omittedRequests + drift.items.length - shownDrift.length
   return {
     issue: plan.issue,
     title: plan.title,
-    steps: perStep.map(({ step, bucket }) => toSnapshotStep(step, now, bucket, verified, ranSteps, looping)),
+    ...verdictFieldsOf(steps, current, shownQueue, omitted, requestsUnreadable),
+    steps,
     currentStepId: current?.id ?? null,
     currentAgent,
     agents: agentsOf(plan.steps, roleContextOf(queue, currentAgent, current, looping), models),
     ci,
     unattachedFacts: unattached.facts,
     omittedUnattachedFacts: unattached.omitted,
-    queue: [...queue, ...shownDrift],
-    omittedRequests: omittedRequests + drift.items.length - shownDrift.length,
+    queue: shownQueue,
+    omittedRequests: omitted,
     requestsUnreadable,
     errors: [
       ...standard.errors,

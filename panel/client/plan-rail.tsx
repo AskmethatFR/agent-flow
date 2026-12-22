@@ -20,6 +20,18 @@ type PlanRailProps = {
 }
 type RailStep = Snapshot['steps'][number]
 
+const STATUS_WORDS: Record<RailStep['status'], string> = {
+  todo: 'Upcoming',
+  in_progress: 'In progress',
+  done: 'Done',
+}
+
+const statusWordOf = (step: RailStep): string => {
+  if (step.origin === 'proposed' && step.status === 'todo') return 'Proposed · waiting for your approval'
+  if (step.status === 'done' && step.facts.some((fact) => fact.origin === 'verified')) return 'Done · verified'
+  return STATUS_WORDS[step.status]
+}
+
 const emptyStepsCopyOf = (stepSource: Snapshot['stepSource']): string =>
   stepSource === 'observed' ? 'No steps observed' : 'No steps yet.'
 
@@ -36,6 +48,11 @@ const PlanHeader = ({ snapshot, compact, textColor }: { snapshot: Snapshot; comp
     {snapshot.issue === null ? null : <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(snapshot.issue)}</Text>}
     {snapshot.title === null ? null : (
       <Text style={{ color: textColor, fontSize: compact ? 22 : 26, fontWeight: '600' }}>{toDisplayText(snapshot.title)}</Text>
+    )}
+    {snapshot.verdict === undefined ? null : (
+      <View testID="panel-verdict">
+        <Text style={{ color: textColor, fontSize: 14 }}>{toDisplayText(snapshot.verdict)}</Text>
+      </View>
     )}
     {snapshot.steps.length === 0 ? (
       <Text style={{ color: textColor, fontSize: 14 }}>{emptyStepsCopyOf(snapshot.stepSource)}</Text>
@@ -87,7 +104,7 @@ const StepSummary = ({ step, snapshot, textColor, accentColor }: StepSummaryProp
     <Text style={{ color: textColor, fontSize: 14, fontWeight: step.id === snapshot.currentStepId ? '600' : '500' }}>
       {titleOf(step)}
     </Text>
-    <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(step.status)}</Text>
+    <Text style={{ color: textColor, fontSize: 12 }}>{statusWordOf(step)}</Text>
     {step.timeSpent === null ? null : (
       <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(step.timeSpent.label)}</Text>
     )}

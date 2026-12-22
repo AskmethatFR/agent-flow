@@ -57,13 +57,13 @@ Given(
 
 Then('each step shows its title, then its status, as two texts', function (this: PanelWorld): void {
   const row = this.panel.textsIn('plan-steps-row')
-  assert.deepEqual(row.slice(0, 2), ['Design', 'done'], JSON.stringify(row))
+  assert.deepEqual(row.slice(0, 2), ['Design', 'Done'], JSON.stringify(row))
   assert.equal(this.texts.some((text) => text.includes('(')), false, JSON.stringify(this.texts))
 })
 
 Then('the step with a blank title shows {string}', function (this: PanelWorld, title: string): void {
   const row = this.panel.textsIn('plan-steps-row')
-  assert.deepEqual(row.slice(2), [title, 'todo'], JSON.stringify(row))
+  assert.deepEqual(row.slice(2), [title, 'Upcoming'], JSON.stringify(row))
 })
 
 Given(
