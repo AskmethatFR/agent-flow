@@ -97,8 +97,11 @@ Then(
     const rows = queueRows(this)
     const first = rows.indexOf(`${origin}: ${text}`)
     assert.ok(first >= 0, JSON.stringify(rows))
-    assert.deepEqual(rows.slice(first, first + 3), [`${origin}: ${text}`, `Type: ${type}`, `Step: ${step}`])
-    this.itemStepRow = first + 2
+    const attached = this.steps.find((candidate) => candidate.id === step)
+    const kind = type === 'added_step' ? 'Added step' : type
+    const title = String(attached?.title ?? step)
+    assert.deepEqual(rows.slice(first, first + 2), [`${origin}: ${text}`, `${kind} · dev-a · ${title}`])
+    this.itemStepRow = first + 1
   },
 )
 
@@ -118,7 +121,7 @@ Then('requests.jsonl is unchanged', function (this: DriftWorld) {
 
 Then('the To decide queue lists no added_step item', function (this: DriftWorld) {
   const rows = queueRows(this)
-  assert.ok(!rows.includes('Type: added_step'), JSON.stringify(rows))
+  assert.ok(!rows.some((row) => row.startsWith('Added step ·')), JSON.stringify(rows))
   assert.deepEqual(rows, ['Nothing to decide.'])
 })
 

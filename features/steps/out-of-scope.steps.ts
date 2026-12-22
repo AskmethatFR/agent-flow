@@ -245,16 +245,15 @@ Then(
   'the To decide queue lists one item saying the recorded base was lost, offering the single option {string}',
   async function (this: OutOfScopeWorld, option: string) {
     const rows = await settled(this)
-    const types = rows.flatMap((row, index) => (row === 'Type: lost_base' ? [index] : []))
+    const types = rows.flatMap((row, index) => (row === 'lost_base · Issue-level' ? [index] : []))
     assert.equal(types.length, 1, JSON.stringify(rows))
     const [typeRow] = types as [number]
-    assert.deepEqual(rows.slice(typeRow - 1, typeRow + 3), [
+    assert.deepEqual(rows.slice(typeRow - 1, typeRow + 2), [
       'Detected: The recorded base is no longer an ancestor of HEAD: changes outside the scope are not listed',
-      'Type: lost_base',
-      'Step: Issue-level',
+      'lost_base · Issue-level',
       option,
     ])
-    assert.notEqual(rows[typeRow + 3], 'Reject', JSON.stringify(rows))
+    assert.notEqual(rows[typeRow + 2], 'Reject', JSON.stringify(rows))
   },
 )
 
@@ -287,7 +286,7 @@ Then('the daemon diffs from the merge-base of HEAD and the recorded target ref',
 })
 
 const outOfScopeRows = (rows: readonly string[]): number[] =>
-  rows.flatMap((row, index) => (row === 'Type: out_of_scope' ? [index] : []))
+  rows.flatMap((row, index) => (row === 'Out of scope · Issue-level' ? [index] : []))
 
 Then(
   'the To decide queue lists one out_of_scope item for {string} with origin {string} and no step, shown as {string}',
@@ -295,8 +294,8 @@ Then(
     const rows = await settled(this)
     const [typeRow, ...others] = outOfScopeRows(rows)
     assert.ok(typeRow !== undefined && others.length === 0, JSON.stringify(rows))
-    assert.deepEqual(rows.slice(typeRow - 1, typeRow + 2), [`${origin}: ${path}`, 'Type: out_of_scope', `Step: ${step}`])
-    this.itemStepRow = typeRow + 1
+    assert.deepEqual(rows.slice(typeRow - 1, typeRow + 1), [`${origin}: ${path}`, `Out of scope · ${step}`])
+    this.itemStepRow = typeRow
   },
 )
 
@@ -324,11 +323,11 @@ Then(
   'the To decide queue lists one tamper item for scope.json offering the single option {string}',
   async function (this: OutOfScopeWorld, option: string) {
     const rows = await settled(this)
-    const types = rows.flatMap((row, index) => (row === 'Type: scope_tamper' ? [index] : []))
+    const types = rows.flatMap((row, index) => (row === 'scope_tamper · Issue-level' ? [index] : []))
     assert.equal(types.length, 1, JSON.stringify(rows))
     const [typeRow] = types as [number]
-    assert.deepEqual(rows.slice(typeRow - 1, typeRow + 3), ['Detected: scope.json', 'Type: scope_tamper', 'Step: Issue-level', option])
-    assert.notEqual(rows[typeRow + 3], 'Reject', JSON.stringify(rows))
+    assert.deepEqual(rows.slice(typeRow - 1, typeRow + 2), ['Detected: scope.json', 'scope_tamper · Issue-level', option])
+    assert.notEqual(rows[typeRow + 2], 'Reject', JSON.stringify(rows))
   },
 )
 
@@ -457,16 +456,15 @@ Given('a later writer run recorded the entry {string} only', function (this: Out
 })
 
 const wideningRows = (rows: readonly string[]): number[] =>
-  rows.flatMap((row, index) => (row === 'Type: widening' ? [index] : []))
+  rows.flatMap((row, index) => (row === 'widening · Issue-level' ? [index] : []))
 
 Then('the To decide queue lists one widening item for the entry {string}', async function (this: OutOfScopeWorld, entry: string) {
   const rows = await settled(this)
   const typeRows = wideningRows(rows)
   assert.equal(typeRows.length, 1, JSON.stringify(rows))
-  assert.deepEqual(rows.slice((typeRows[0] as number) - 1, (typeRows[0] as number) + 2), [
+  assert.deepEqual(rows.slice((typeRows[0] as number) - 1, (typeRows[0] as number) + 1), [
     `Detected: ${entry}`,
-    'Type: widening',
-    'Step: Issue-level',
+    'widening · Issue-level',
   ])
 })
 
