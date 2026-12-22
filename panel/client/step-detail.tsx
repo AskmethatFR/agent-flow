@@ -82,7 +82,7 @@ const DecisionBlock = ({ decision: { at, title, why, rejected, role, model, kind
 
 export const StepDetail = ({ status, ranTool, decisions, omittedDecisions, facts, textColor }: StepDetailProps) => (
   <View>
-    {decisions.length === 0 ? <Text style={{ color: textColor, fontSize: 14 }}>No decision logged for this step.</Text> : null}
+    {decisions.length === 0 ? <Text style={{ color: textColor, fontSize: 14 }}>No decisions yet.</Text> : null}
     {decisions.map((decision) => (
       <DecisionBlock key={`${decision.role}-${decision.title}-${decision.why}`} decision={decision} textColor={textColor} />
     ))}

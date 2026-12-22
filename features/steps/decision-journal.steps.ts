@@ -80,6 +80,11 @@ When('I select the step', async function (this: PanelWorld) {
   await selectStep(this, this.expectedStep)
 })
 
+Then('the step detail shows {string}', function (this: PanelWorld, copy: string) {
+  const detail = this.panel.textsIn('step-detail')
+  assert.ok(detail.includes(copy), JSON.stringify(detail))
+})
+
 Then('the entry shows the tag {string}', function (this: PanelWorld, label: string) {
   assert.ok(this.panel.textsIn('step-detail').includes(label), JSON.stringify(this.texts))
 })

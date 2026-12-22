@@ -11,7 +11,7 @@ const decisionTitlesByStep: Record<string, readonly string[]> = {
   Architecture: ['Use hexagonal layers', 'Keep core pure'],
   Implementation: ['Ship behind a flag'],
 }
-const noDecisionCopy = 'No decision logged for this step.'
+const noDecisionCopy = 'No decisions yet.'
 
 const decisionsBlock = (texts: readonly string[]): string[] => {
   const factsStart = texts.findIndex((text) => text === 'Verified' || text === 'Declared')

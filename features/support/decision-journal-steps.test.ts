@@ -67,4 +67,9 @@ describe('decision-journal scenarios', () => {
     expect(report).toContain('"name": "@scenario:S8"')
     expect(report).toContain('"status": "passed"')
   }, 120_000)
+  it('says_no_decisions_yet_for_a_step_without_decisions', () => {
+    const report = runScenario('S9')
+    expect(report).toContain('"name": "@scenario:S9"')
+    expect(report).toContain('"status": "passed"')
+  }, 120_000)
 })

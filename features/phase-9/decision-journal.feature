@@ -70,3 +70,9 @@ Feature: Decision journal
     Given a step with an entry that names no model
     When I select the step
     Then the entry shows no model and no placeholder in its place
+
+  @scenario:S9
+  Scenario: A step without decisions says "No decisions yet."
+    Given a step with no decision
+    When I select the step
+    Then the step detail shows "No decisions yet."
