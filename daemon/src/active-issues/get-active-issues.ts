@@ -8,7 +8,7 @@ import {
 } from '@agent-flow/core/active-issues'
 import type { AttentionRefresh, IssueAttention, WorktreeCandidate } from '@agent-flow/core/active-issues'
 import { buildSnapshot } from '@agent-flow/core/snapshot'
-import type { Snapshot } from '@agent-flow/core/snapshot'
+import type { OffsetMinutesAt, Snapshot } from '@agent-flow/core/snapshot'
 import { agentStatusOf } from '../snapshot/agent-status'
 import type { AgentSource } from '../snapshot/agent-status'
 import { readAgentFlowFile } from '../snapshot/read-agent-flow-file'
@@ -54,6 +54,8 @@ export type GetActiveIssuesDeps = {
   readonly home: string
   readonly env?: Readonly<Record<string, string | undefined>>
   readonly clock?: () => number
+  // The host's offset from UTC in minutes at an instant; without it no journal entry shows a time.
+  readonly offsetMinutesAt?: OffsetMinutesAt
 }
 
 const input = z.strictObject({ workspaceId: z.string().min(1).max(256) })
@@ -122,13 +124,16 @@ const candidatesOf = async (
 }
 
 const currentWorkspaceFallbackOf = (
-  { io, now, home, env }: GetActiveIssuesDeps,
+  { io, now, home, env, offsetMinutesAt }: GetActiveIssuesDeps,
   workspaceId: string,
   realWorktree: string,
   hostStatus: string,
   elapsed: () => number,
 ): ActiveIssuesReply => {
-  const snapshot = buildSnapshot(readSnapshotFiles({ io, home, env }, realWorktree), now())
+  const snapshot = buildSnapshot(
+    { ...readSnapshotFiles({ io, home, env }, realWorktree), ...(offsetMinutesAt === undefined ? {} : { offsetMinutesAt }) },
+    now(),
+  )
   const attentionRefresh = attentionRefreshOf({ elapsedMs: elapsed(), omittedActiveIssues: 0 })
   if (snapshot.issue === null) {
     return {
@@ -149,7 +154,7 @@ const currentWorkspaceFallbackOf = (
 }
 
 export const createGetActiveIssues =
-  ({ io, now, home, env, clock = Date.now }: GetActiveIssuesDeps) =>
+  ({ io, now, home, env, clock = Date.now, offsetMinutesAt }: GetActiveIssuesDeps) =>
   async (request: unknown, source: ActiveIssueSource, agents?: AgentSource): Promise<ActiveIssuesReply> => {
     const startedAt = clock()
     const elapsed = () => clock() - startedAt
@@ -166,7 +171,7 @@ export const createGetActiveIssues =
     const listed = await listedOf(source, projectId)
     if (listed === null) {
       return currentWorkspaceFallbackOf(
-        { io, now, home, env },
+        { io, now, home, env, ...(offsetMinutesAt === undefined ? {} : { offsetMinutesAt }) },
         parsed.data.workspaceId,
         realWorktree,
         projectedCurrent.status,
@@ -177,7 +182,10 @@ export const createGetActiveIssues =
     const { kept, omitted } = activeWorktreesOf(candidates, projectId)
     const entries = kept.map(
       ({ workspaceId, projectId: candidateProjectId, realWorktree, plan, hostStatus, agentStatus }) => {
-        const snapshot = buildSnapshot(readSnapshotFiles({ io, home, env }, realWorktree, plan), now())
+        const snapshot = buildSnapshot(
+          { ...readSnapshotFiles({ io, home, env }, realWorktree, plan), ...(offsetMinutesAt === undefined ? {} : { offsetMinutesAt }) },
+          now(),
+        )
         const runningAgent = runningAgentChoiceOf(
           { workspaceId, projectId: candidateProjectId, agentStatus: agentStatus ?? '', plan },
           projectId,

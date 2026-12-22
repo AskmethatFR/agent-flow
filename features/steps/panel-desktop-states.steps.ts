@@ -7,7 +7,7 @@ import type { Handler, PanelWorld } from '../support/panel-host.ts'
 type PanelStatesWorld = PanelWorld & { stepRows?: readonly string[] }
 
 const decisionTitle = 'Use SQLite'
-const decisionRole = 'Role: dev-a · Confidence: high'
+const decisionEnd = 'Confidence: high'
 
 // Each poll state as the daemon gives it: no reply yet, a refusal, or a failed call.
 const pollReplies: Record<string, Handler> = {
@@ -44,7 +44,7 @@ Then('a selected step opens its detail directly under it', async function (this:
   await selectStep(this, first)
   const rowAt = this.texts.indexOf(first)
   const decisionAt = this.texts.indexOf(decisionTitle)
-  const detailEndAt = this.texts.indexOf(decisionRole)
+  const detailEndAt = this.texts.indexOf(decisionEnd)
   const nextAt = this.texts.indexOf(this.stepRows?.[1] ?? '')
   assert.ok(second.length > 0 && rowAt >= 0 && decisionAt > rowAt, JSON.stringify(this.texts))
   assert.equal(

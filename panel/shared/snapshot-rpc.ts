@@ -13,7 +13,12 @@ const SnapshotDecisionSchema = z.object({
   why: z.string(),
   rejected: z.array(z.string()).readonly(),
   role: z.string(),
+  model: z.string().nullable().optional(),
+  // Additive and optional: a snapshot reader from before #375 carries no kind.
+  kind: z.enum(['decision', 'step_event', 'question', 'deviation']).optional(),
   confidence: z.enum(['high', 'medium', 'low']),
+  // Additive and optional: the entry's local time HH:MM, or null when the host gives no offset.
+  at: z.string().nullable().optional(),
 }).readonly()
 
 const SnapshotFactSchema = z.object({

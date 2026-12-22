@@ -405,7 +405,7 @@ describe('AgentFlowPanel time spent', () => {
   it('shows the time label of the step in progress and marks it as current in the accent colour', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [inProgress], currentStepId: 's1' }))
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decision logged for this step.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current'])
     expect(panel.styleOf('Current')?.color).toBe('#08f')
     expect(panel.styleOf('38 min')?.color).toBe('#fff')
     await panel.unmount()
@@ -474,7 +474,10 @@ type DecisionOverrides = Partial<{
   why: string
   rejected: string[]
   role: string
+  model: string | null
+  kind: 'decision' | 'step_event' | 'question' | 'deviation'
   confidence: string
+  at: string | null
 }>
 
 const decision = (overrides: DecisionOverrides = {}) => ({
@@ -482,7 +485,9 @@ const decision = (overrides: DecisionOverrides = {}) => ({
   why: 'one schema for both sides',
   rejected: ['io-ts'],
   role: 'architect',
+  kind: 'decision',
   confidence: 'high',
+  at: null,
   ...overrides,
 })
 
@@ -540,10 +545,114 @@ describe('AgentFlowPanel step detail', () => {
       'Use zod',
       'Why: one schema for both sides',
       'Rejected: io-ts · yup',
-      'Role: architect · Confidence: medium',
+      'Decision',
+      'architect',
+      'Confidence: medium',
       'Implement',
       'Upcoming',
     ])
+    await panel.unmount()
+  })
+
+  it.each([
+    ['decision', 'Decision'],
+    ['step_event', 'Step'],
+    ['question', 'Question'],
+    ['deviation', 'Deviation'],
+  ] as const)('shows_the_tag_label_of_each_kind', async (kind, label) => {
+    const panel = await renderPanel(async () => snapshotReply({ steps: [stepWith('s1', 'Design', [decision({ kind })])] }))
+
+    await panel.press('Design')
+
+    expect(panel.texts()).toContain(label)
+    await panel.unmount()
+  })
+
+  it('draws_the_four_kind_tags_with_pairwise_different_styles', async () => {
+    const kinds = ['decision', 'step_event', 'question', 'deviation'] as const
+    const labels = ['Decision', 'Step', 'Question', 'Deviation'] as const
+    const entries = kinds.map((kind) => decision({ kind, title: kind }))
+    const panel = await renderPanel(async () => snapshotReply({ steps: [stepWith('s1', 'Design', entries)] }))
+
+    await panel.press('Design')
+
+    const styles = labels.map((label) => panel.textPropsOf(label).style)
+    for (const [index, style] of styles.entries()) {
+      for (const other of styles.slice(index + 1)) expect(style).not.toEqual(other)
+    }
+    await panel.unmount()
+  })
+
+  it('shows_the_role_text_right_after_the_kind_tag', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({ steps: [stepWith('s1', 'Design', [decision({ kind: 'question', role: 'dev-a' })])] }),
+    )
+
+    await panel.press('Design')
+
+    const texts = panel.texts()
+    const tagAt = texts.indexOf('Question')
+    expect(tagAt).toBeGreaterThan(-1)
+    expect(texts[tagAt + 1]).toBe('dev-a')
+    await panel.unmount()
+  })
+
+  it('shows_the_model_text_after_the_role', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({ steps: [stepWith('s1', 'Design', [decision({ role: 'dev-a', model: 'sonnet' })])] }),
+    )
+
+    await panel.press('Design')
+
+    const texts = panel.texts()
+    const roleAt = texts.indexOf('dev-a')
+    expect(roleAt).toBeGreaterThan(-1)
+    expect(texts[roleAt + 1]).toBe('sonnet')
+    await panel.unmount()
+  })
+
+  it('renders_no_model_text_and_no_placeholder_for_null', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({ steps: [stepWith('s1', 'Design', [decision({ role: 'dev-a', model: null })])] }),
+    )
+
+    await panel.press('Design')
+
+    const texts = panel.texts()
+    const roleAt = texts.indexOf('dev-a')
+    expect(roleAt).toBeGreaterThan(-1)
+    expect(texts[roleAt + 1]).toBe('Confidence: high')
+    expect(texts).not.toContain('null')
+    expect(texts).not.toContain('')
+    await panel.unmount()
+  })
+
+  it('shows_the_time_before_the_kind_tag', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({ steps: [stepWith('s1', 'Design', [decision({ at: '14:01', kind: 'question', role: 'dev-a' })])] }),
+    )
+
+    await panel.press('Design')
+
+    const texts = panel.texts()
+    const timeAt = texts.indexOf('14:01')
+    const tagAt = texts.indexOf('Question')
+    expect(timeAt).toBeGreaterThan(-1)
+    expect(tagAt).toBe(timeAt + 1)
+    await panel.unmount()
+  })
+
+  it('renders_no_time_text_when_at_is_null', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({ steps: [stepWith('s1', 'Design', [decision({ at: null, kind: 'question' })])] }),
+    )
+
+    await panel.press('Design')
+
+    const texts = panel.texts()
+    expect(texts).toContain('Use zod')
+    expect(texts.indexOf('Question')).toBeGreaterThan(texts.indexOf('Use zod'))
+    expect(texts.some((text) => /^\d{2}:\d{2}$/.test(text) || text === 'null')).toBe(false)
     await panel.unmount()
   })
 
@@ -575,7 +684,7 @@ describe('AgentFlowPanel step detail', () => {
     await panel.press('Open PR')
 
     const texts = panel.texts()
-    expect(texts).toContain('No decision logged for this step.')
+    expect(texts).toContain('No decisions yet.')
     expect(texts).not.toContain('Use vitest')
     await panel.unmount()
   })
@@ -606,7 +715,7 @@ describe('AgentFlowPanel step detail', () => {
 
     await panel.press('Write tests')
 
-    expect(panel.texts()).not.toContain('No decision logged for this step.')
+    expect(panel.texts()).not.toContain('No decisions yet.')
     await panel.unmount()
   })
 
@@ -649,7 +758,8 @@ describe('AgentFlowPanel step detail', () => {
     expect(texts).toContain(`${'t'.repeat(199)}…`)
     expect(texts).toContain(`Why: ${'w'.repeat(199)}…`)
     expect(texts).toContain(`Rejected: ${'a'.repeat(150)} · ${'b'.repeat(46)}…`)
-    expect(texts).toContain(`Role: ${'r'.repeat(199)}… · Confidence: high`)
+    expect(texts).toContain(`${'r'.repeat(199)}…`)
+    expect(texts).toContain('Confidence: high')
     await panel.unmount()
   })
 
@@ -660,11 +770,12 @@ describe('AgentFlowPanel step detail', () => {
     await panel.press('Design')
     await panel.press('Open PR')
 
-    expect(panel.styleOf('No decision logged for this step.')?.color).toBe('#fff')
+    expect(panel.styleOf('No decisions yet.')?.color).toBe('#fff')
     await panel.press('Design')
-    for (const line of ['Use zod', 'Why: one schema for both sides', 'Rejected: io-ts', 'Role: architect · Confidence: high']) {
+    for (const line of ['Use zod', 'Why: one schema for both sides', 'Rejected: io-ts', 'architect', 'Confidence: high']) {
       expect(panel.styleOf(line)?.color).toBe('#fff')
     }
+    expect(panel.styleOf('Decision')?.color).toBe('#fff')
     await panel.unmount()
   })
 
@@ -731,7 +842,9 @@ describe('AgentFlowPanel step facts', () => {
       'Use zod',
       'Why: one schema for both sides',
       'Rejected: io-ts',
-      'Role: architect · Confidence: high',
+      'Decision',
+      'architect',
+      'Confidence: high',
       'Verified',
       '3 of 5 passing',
       'Source: vitest',
@@ -761,7 +874,7 @@ describe('AgentFlowPanel step facts', () => {
 
     await panel.press('Design')
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decision logged for this step.', '#42', 'Add login', 'Design', 'Upcoming'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Design', 'Upcoming'])
     await panel.unmount()
   })
 
@@ -775,7 +888,7 @@ describe('AgentFlowPanel step facts', () => {
       'No active issues.',
       'To decide',
       'Nothing to decide.',
-      'No decision logged for this step.',
+      'No decisions yet.',
       'No test or mutation tool ran in this step, so it has no verified fact.',
       '#42',
       'Add login',
@@ -795,7 +908,7 @@ describe('AgentFlowPanel step facts', () => {
       'No active issues.',
       'To decide',
       'Nothing to decide.',
-      'No decision logged for this step.',
+      'No decisions yet.',
       'Declared',
       'scenario 4 is almost done',
       'Source: decisions.jsonl',
@@ -817,7 +930,7 @@ describe('AgentFlowPanel step facts', () => {
 
     await panel.press('Design')
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decision logged for this step.', '#42', 'Add login', 'Design', expected])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Design', expected])
     await panel.unmount()
   })
 
@@ -827,7 +940,7 @@ describe('AgentFlowPanel step facts', () => {
 
     await panel.press('Design')
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decision logged for this step.', '#42', 'Add login', 'Design', 'Done'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Design', 'Done'])
     await panel.unmount()
   })
 
@@ -841,7 +954,7 @@ describe('AgentFlowPanel step facts', () => {
       'No active issues.',
       'To decide',
       'Nothing to decide.',
-      'No decision logged for this step.',
+      'No decisions yet.',
       'Verified',
       '3 of 5 passing',
       'Source: vitest',
@@ -1347,14 +1460,14 @@ describe('AgentFlowPanel current agent', () => {
   it.each(['running', 'stopped', 'unknown'])('shows the role and the %s state right after the Current marker', async (state) => {
     const panel = await renderPanel(async () => withAgent(agentOf(state)))
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decision logged for this step.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current', 'Agent: dev-a', state])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current', 'Agent: dev-a', state])
     await panel.unmount()
   })
 
   it('shows no agent line and keeps the row intact when the snapshot has no current agent', async () => {
     const panel = await renderPanel(async () => withAgent(null))
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decision logged for this step.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current'])
     await panel.unmount()
   })
 

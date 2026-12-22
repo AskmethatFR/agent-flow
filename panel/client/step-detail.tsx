@@ -11,6 +11,13 @@ type Fact = Snapshot['steps'][number]['facts'][number]
 
 const BADGE: Record<Fact['origin'], string> = { verified: 'Verified', declared: 'Declared', observed: 'Observed' }
 
+const KIND_LABELS: Record<NonNullable<Decision['kind']>, string> = {
+  decision: 'Decision',
+  step_event: 'Step',
+  question: 'Question',
+  deviation: 'Deviation',
+}
+
 // The origin pill: a verified fact is outlined solid, a declared one dashed and muted, an observed one in the accent.
 const badgeBordersOf = (colors: ThemeColors) =>
   ({
@@ -18,6 +25,14 @@ const badgeBordersOf = (colors: ThemeColors) =>
     declared: { borderColor: colors.foregroundMuted, borderStyle: 'dashed' },
     observed: { borderColor: colors.accent },
   }) as const satisfies Record<Fact['origin'], object>
+
+const kindTagBordersOf = (colors: ThemeColors) =>
+  ({
+    decision: { borderColor: colors.accent },
+    step_event: { borderColor: colors.statusSuccess },
+    question: { borderColor: colors.statusWarning },
+    deviation: { borderColor: colors.statusDanger },
+  }) as const satisfies Record<NonNullable<Decision['kind']>, object>
 
 const blockStyle = (colors: ThemeColors) => ({ borderTopWidth: 1, borderColor: colors.border, paddingVertical: 12, gap: 4 })
 
@@ -41,20 +56,33 @@ type StepDetailProps = {
   textColor: string
 }
 
-const DecisionBlock = ({ decision: { title, why, rejected, role, confidence }, textColor }: { decision: Decision; textColor: string }) => (
-  <View style={blockStyle(useThemeColors())}>
-    <Text style={{ color: textColor, fontSize: 14, fontWeight: '500' }}>{toDisplayText(title)}</Text>
-    <Text style={{ color: textColor, fontSize: 13 }}>{`Why: ${toDisplayText(why)}`}</Text>
-    {rejected.length === 0 ? null : (
-      <Text style={{ color: textColor, fontSize: 13 }}>{`Rejected: ${toDisplayText(rejected.join(' · '))}`}</Text>
-    )}
-    <Text style={{ color: textColor, fontSize: 12 }}>{`Role: ${toDisplayText(role)} · Confidence: ${confidence}`}</Text>
-  </View>
-)
+const DecisionBlock = ({ decision: { at, title, why, rejected, role, model, kind = 'decision', confidence }, textColor }: { decision: Decision; textColor: string }) => {
+  const colors = useThemeColors()
+  return (
+    <View style={blockStyle(colors)}>
+      <Text style={{ color: textColor, fontSize: 14, fontWeight: '500' }}>{toDisplayText(title)}</Text>
+      <Text style={{ color: textColor, fontSize: 13 }}>{`Why: ${toDisplayText(why)}`}</Text>
+      {rejected.length === 0 ? null : (
+        <Text style={{ color: textColor, fontSize: 13 }}>{`Rejected: ${toDisplayText(rejected.join(' · '))}`}</Text>
+      )}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        {at === null || at === undefined ? null : (
+          <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(at)}</Text>
+        )}
+        <Text style={{ ...pillStyle, ...kindTagBordersOf(colors)[kind], borderWidth: 1, color: textColor }}>{KIND_LABELS[kind]}</Text>
+        <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(role)}</Text>
+        {typeof model !== 'string' ? null : (
+          <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(model)}</Text>
+        )}
+        <Text style={{ color: textColor, fontSize: 12 }}>{`Confidence: ${confidence}`}</Text>
+      </View>
+    </View>
+  )
+}
 
 export const StepDetail = ({ status, ranTool, decisions, omittedDecisions, facts, textColor }: StepDetailProps) => (
   <View>
-    {decisions.length === 0 ? <Text style={{ color: textColor, fontSize: 14 }}>No decision logged for this step.</Text> : null}
+    {decisions.length === 0 ? <Text style={{ color: textColor, fontSize: 14 }}>No decisions yet.</Text> : null}
     {decisions.map((decision) => (
       <DecisionBlock key={`${decision.role}-${decision.title}-${decision.why}`} decision={decision} textColor={textColor} />
     ))}

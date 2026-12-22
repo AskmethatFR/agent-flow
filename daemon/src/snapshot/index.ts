@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import * as fs from 'node:fs'
 import { homedir } from 'node:os'
 import { createGhRunner, resolveGh, resolveOnPath } from './ci-status'
-import { createGetSnapshot } from './get-snapshot'
+import { createGetSnapshot, hostOffsetMinutesAt } from './get-snapshot'
 import type { SnapshotAgentSource, SnapshotReply, WorkspaceSource } from './get-snapshot'
 import { createGitRunner } from './git-changes'
 import { createObservationStore } from './observation-store'
@@ -16,7 +16,7 @@ export type { ReadIo } from './read-agent-flow-file'
 export { readAgentFlowFile } from './read-agent-flow-file'
 export { readSnapshotFiles } from './snapshot-inputs'
 export { realPathOf } from './worktree-root'
-export { createGetSnapshot, createGhRunner, createGitRunner, resolveOnPath }
+export { createGetSnapshot, createGhRunner, createGitRunner, hostOffsetMinutesAt, resolveOnPath }
 
 const now = (): Date => new Date()
 
@@ -27,6 +27,7 @@ const snapshot = createGetSnapshot({
   home: homedir(),
   env: process.env,
   gitChanges: createGitRunner(execFile, resolveOnPath(process.env, 'git')),
+  offsetMinutesAt: hostOffsetMinutesAt,
 })
 
 const observations = createObservationStore({ now })

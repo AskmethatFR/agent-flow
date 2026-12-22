@@ -167,7 +167,10 @@ describe('standalone issue follow', () => {
                 why: 'Lookups stay direct',
                 rejected: ['Use a list'],
                 role: 'architect',
+                model: null,
+                kind: 'decision',
                 confidence: 'high',
+                at: null,
               },
             ],
           },
@@ -210,14 +213,16 @@ describe('standalone issue follow', () => {
       why: 'Lookups stay direct',
       rejected: ['Use a list'],
       role: 'architect',
+      kind: 'decision',
       confidence: 'high',
+      at: null,
     })
+    const shownDecision = (title: string) => ({ ...decision(title), model: null })
     const lineOf = (title: string) =>
       JSON.stringify({
-        at: '2026-12-01T09:30:00.000Z',
         step: 's1',
-        kind: 'decision',
         ...decision(title),
+        at: '2026-12-01T09:30:00.000Z',
       })
     const firstLine = lineOf('Use a Map')
     const replacedLine = lineOf('Replace this line')
@@ -246,7 +251,7 @@ describe('standalone issue follow', () => {
             title: 'Design',
             status: 'done',
             timeSpent: null,
-            decisions: [decision('Use a Map'), decision('Keep valid data')],
+            decisions: [shownDecision('Use a Map'), shownDecision('Keep valid data')],
           },
           { id: 's2', title: 'Implement', status: 'todo', timeSpent: null, decisions: [] },
         ],
@@ -290,14 +295,16 @@ describe('standalone issue follow', () => {
       why: 'Lookups stay direct',
       rejected: ['Use a list'],
       role: 'architect',
+      kind: 'decision',
       confidence: 'high',
+      at: null,
     })
+    const shownDecision = (title: string) => ({ ...decision(title), model: null })
     const lineOf = (step: string, title: string) =>
       JSON.stringify({
-        at: '2026-12-01T09:30:00.000Z',
         step,
-        kind: 'decision',
         ...decision(title),
+        at: '2026-12-01T09:30:00.000Z',
       })
     const decisionsPath = join(active, '.agent-flow', 'decisions.jsonl')
     writeFileSync(decisionsPath, `${lineOf('s1', 'Use a Map')}\n`)
@@ -312,7 +319,7 @@ describe('standalone issue follow', () => {
     if (initialReply.kind !== 'issue-follow') return
     expect(initialReply.detail.currentStepId).toBe('s1')
     expect(initialReply.detail.steps[0]?.timeSpent).toEqual({ label: '1 h', milliseconds: 3_600_000 })
-    expect(initialReply.detail.steps[0]?.decisions).toEqual([decision('Use a Map')])
+    expect(initialReply.detail.steps[0]?.decisions).toEqual([shownDecision('Use a Map')])
     writeFileSync(
       join(active, '.agent-flow', 'plan.json'),
       JSON.stringify({
@@ -357,14 +364,14 @@ describe('standalone issue follow', () => {
             title: 'Design',
             status: 'done',
             timeSpent: { label: '30 min', milliseconds: 1_800_000 },
-            decisions: [decision('Use a Map')],
+            decisions: [shownDecision('Use a Map')],
           },
           {
             id: 's2',
             title: 'Implement',
             status: 'in_progress',
             timeSpent: { label: '30 min', milliseconds: 1_800_000 },
-            decisions: [decision('Use a Queue')],
+            decisions: [shownDecision('Use a Queue')],
           },
         ],
         currentStepId: 's2',

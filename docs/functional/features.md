@@ -483,14 +483,16 @@ the snapshot attached; it groups and filters nothing.
 | Situation | Behaviour | Outcome |
 |---|---|---|
 | Decisions exist for several steps | Only the selected step's decisions are listed. | Decisions of other steps never appear. |
-| A decision is shown | Its title, why, rejected options, role and confidence are displayed. | The reasoning is readable without opening the log. |
+| A decision is shown | Its title, why, rejected options, role and confidence are displayed, with a kind tag beside the role. When the host gives its offset from UTC at the entry's instant, its local `HH:MM` time appears before the tag. | The reasoning, the entry's kind and when it was logged are readable without opening the log. |
+| A decision shows no time | An unreadable logged instant, an invalid offset or no host offset from UTC shows no time text; the entry keeps its title. | No time is shown rather than a wrong one. |
 | The selected step has no decision | The detail says no decision was logged for it. | An explicit statement, never a blank area. |
 
-Every record of the step is shown as a decision, whatever its kind: the snapshot
-drops `kind`, so the panel cannot tell a decision from a question or a deviation
-(see Open questions).
+Every record of the step keeps its `kind` and its local time in the snapshot. The
+panel gives each kind its own label and tag styling, places the logging role next
+to that tag, and shows the time before the tag when the snapshot carries one.
 
-Acceptance: `decisions-per-step` S1-S3 (`features/phase-2/decisions-per-step.feature`).
+Acceptance: `decisions-per-step` S1-S5 (`features/phase-2/decisions-per-step.feature`),
+`decision-journal` S1-S6 (`features/phase-9/decision-journal.feature`).
 
 ### Capability: display state of the agent on the current step
 
@@ -656,9 +658,6 @@ hosts the panel is issue #299, open; the 0.13.0 desktop-only ruling stays in
 
 ## Open questions / Gaps
 
-- [ ] The step detail (#20) lists every record of a step as a decision, whatever
-  its kind, because the snapshot drops `kind` (`core/src/snapshot/snapshot.ts:136-142`).
-  Showing questions and deviations as distinct kinds is Phase 4. Kept open.
 - [ ] Serializer acceptance (valid → one line; invalid → no line and an error)
   has no Gherkin scenario; it is covered by unit tests only.
 - [ ] Schema refusals are not pinned at scenario level: a missing required

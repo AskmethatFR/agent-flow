@@ -481,16 +481,19 @@ describe('buildSnapshot', () => {
     why: 'safe keys',
     rejected: ['object'],
     role: 'dev-a',
+    model: 'm',
+    kind: 'decision',
     confidence: 'high',
+    at: null,
   }
 
-  it('gives each step its own decisions with exactly the five fields', () => {
+  it('gives each step its own decisions with exactly the eight fields', () => {
     const text = [line(), line({ step: 's2', title: 'Other', why: 'w', rejected: [], role: 'dev-b', confidence: 'low' })].join('\n')
     const snapshot = decisionsOf(text, step(), step({ id: 's2' }))
     expect(snapshot.errors).toEqual([])
     expect(snapshot.steps[0]?.decisions).toEqual([mapDecision])
     expect(snapshot.steps[1]?.decisions).toEqual([
-      { title: 'Other', why: 'w', rejected: [], role: 'dev-b', confidence: 'low' },
+      { title: 'Other', why: 'w', rejected: [], role: 'dev-b', model: 'm', kind: 'decision', confidence: 'low', at: null },
     ])
   })
 
@@ -582,17 +585,117 @@ describe('buildSnapshot', () => {
     ])
   })
 
-  it('copies rejected, defaults an absent one to empty and hides at, kind, model and step', () => {
+  it('copies rejected, defaults an absent one to empty and hides step', () => {
     const { rejected: _, ...withoutRejected } = JSON.parse(line()) as Record<string, unknown>
     const snapshot = decisionsOf([JSON.stringify(withoutRejected), line()].join('\n'))
     const [first, second] = snapshot.steps[0]?.decisions ?? []
     expect(first).toEqual({ ...mapDecision, rejected: [] })
     expect(second).toEqual(mapDecision)
-    expect(Object.keys(second ?? {}).sort()).toEqual(['confidence', 'rejected', 'role', 'title', 'why'])
+    expect(Object.keys(second ?? {}).sort()).toEqual(['at', 'confidence', 'kind', 'model', 'rejected', 'role', 'title', 'why'])
   })
 
   it.each(['decision', 'step_event', 'question', 'deviation'])('counts a %s line as a decision', (kind) => {
     expect(decisionsOf(line({ kind })).steps[0]?.decisions).toHaveLength(1)
+  })
+
+  it.each(['decision', 'step_event', 'question', 'deviation'] as const)(
+    'core_carries_the_kind_of_each_decision_line_for_all_four_kinds',
+    (kind) => {
+      expect(decisionsOf(line({ kind })).steps[0]?.decisions[0]).toHaveProperty('kind', kind)
+    },
+  )
+
+  it('core_keeps_the_role_of_the_line_beside_its_kind', () => {
+    const decision = decisionsOf(line({ kind: 'question', role: 'dev-b' })).steps[0]?.decisions[0]
+    expect(decision).toMatchObject({ kind: 'question', role: 'dev-b' })
+  })
+
+  it('core_carries_the_model_of_the_line', () => {
+    const decision = decisionsOf(line({ model: 'sonnet' })).steps[0]?.decisions[0]
+    expect(decision).toHaveProperty('model', 'sonnet')
+  })
+
+  it('core_gives_null_model_when_the_line_names_none', () => {
+    const decision = decisionsOf(line({ model: undefined })).steps[0]?.decisions[0]
+    expect(decision).toHaveProperty('model', null)
+  })
+
+  it.each([
+    ['2026-11-07T14:01:44Z', 0, '14:01'],
+    ['2026-11-07T14:01:44Z', 120, '16:01'],
+    ['2026-11-07T14:01:44Z', -300, '09:01'],
+    ['2026-11-07T14:01:44Z', 330, '19:31'],
+    ['2026-11-07T23:30:00Z', 600, '09:30'],
+  ])('core_shows_local_hh_mm_for_the_offset_of_the_entry_instant', (at, offset, shown) => {
+    const snapshot = buildSnapshot(
+      { plan: planText(step()), decisions: line({ at }), offsetMinutesAt: () => offset },
+      now,
+    )
+    expect(snapshot.steps[0]?.decisions[0]?.at).toBe(shown)
+  })
+
+  it('core_asks_the_offset_for_each_entry_own_instant', () => {
+    const asked: number[] = []
+    const winter = '2026-01-15T10:00:00Z'
+    const summer = '2026-07-15T10:00:00Z'
+    const offsetMinutesAt = (instant: number) => {
+      asked.push(instant)
+      return instant === Date.parse(summer) ? 120 : 60
+    }
+    const snapshot = buildSnapshot(
+      {
+        plan: planText(step()),
+        decisions: [line({ at: winter, title: 'winter' }), line({ at: summer, title: 'summer' })].join('\n'),
+        offsetMinutesAt,
+      },
+      now,
+    )
+    expect(asked).toEqual([Date.parse(winter), Date.parse(summer)])
+    expect(snapshot.steps[0]?.decisions.map(({ at }) => at)).toEqual(['11:00', '12:00'])
+  })
+
+  it.each([
+    ['an offset-less instant', '2026-11-07T14:01:44'],
+    ['a date without a time', '2026-11-07'],
+    ['text after the instant', '2026-11-07T14:01:44Z trailing'],
+    ['a legacy date format', 'Thu Oct 22 2026 10:00:00 GMT+02:00'],
+    ['plain prose', 'yesterday'],
+  ])('core_gives_no_time_when_at_is_not_a_whole_instant: %s', (_, at) => {
+    const snapshot = buildSnapshot(
+      { plan: planText(step()), decisions: line({ at }), offsetMinutesAt: () => 120 },
+      now,
+    )
+    expect(snapshot.steps[0]?.decisions[0]?.at).toBeNull()
+  })
+
+  it('core_gives_no_time_without_an_offset_source', () => {
+    const snapshot = buildSnapshot(
+      { plan: planText(step()), decisions: line({ at: '2026-11-07T14:01:44Z' }) },
+      now,
+    )
+    expect(snapshot.steps[0]?.decisions[0]?.at).toBeNull()
+  })
+
+  it.each([
+    ['a fractional offset', 90.5],
+    ['an offset over a day', 1441],
+    ['a negative offset under minus a day', -1441],
+    ['a NaN offset', Number.NaN],
+    ['an infinite offset', Number.POSITIVE_INFINITY],
+  ])('core_gives_no_time_for_a_non_integer_or_over_a_day_offset: %s', (_, offset) => {
+    const snapshot = buildSnapshot(
+      { plan: planText(step()), decisions: line({ at: '2026-11-07T14:01:44Z' }), offsetMinutesAt: () => offset },
+      now,
+    )
+    expect(snapshot.steps[0]?.decisions[0]?.at).toBeNull()
+  })
+
+  it.each([1440, -1440])('core_keeps_a_whole_day_offset_within_bounds', (offset) => {
+    const snapshot = buildSnapshot(
+      { plan: planText(step()), decisions: line({ at: '2026-11-07T14:01:44Z' }), offsetMinutesAt: () => offset },
+      now,
+    )
+    expect(snapshot.steps[0]?.decisions[0]?.at).toBe('14:01')
   })
 
   it('declares a fact for every kept decision with the decisions file as its source', () => {

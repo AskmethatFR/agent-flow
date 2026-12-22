@@ -20,6 +20,7 @@ export type {
   CurrentAgent,
   FileUnavailable,
   MutationReport,
+  OffsetMinutesAt,
   Queue,
   QueuedRequest,
   Snapshot,
