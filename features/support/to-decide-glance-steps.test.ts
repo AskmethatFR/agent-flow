@@ -43,14 +43,14 @@ const runScenario = (scenario: string): void => {
 
 describe('to-decide-glance step definitions', () => {
   it('registers_the_to_decide_glance_steps', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(8)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(11)
     expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(1)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(7)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(11)
   })
 })
 
 describe('to-decide-glance scenarios', () => {
-  it.each(['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8'])('to_decide_glance_scenario_%s_passes', (scenario) => {
+  it.each(['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10', 'S11'])('to_decide_glance_scenario_%s_passes', (scenario) => {
     runScenario(scenario)
   }, 30_000)
 })

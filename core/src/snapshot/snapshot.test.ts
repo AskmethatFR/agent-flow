@@ -2118,6 +2118,7 @@ describe('buildSnapshot with a queue', () => {
     options: [],
     blocking: true,
     waitingTime: { milliseconds: 38 * 60_000, label: '38 min' },
+    longWait: true,
     origin: 'request',
   })
 

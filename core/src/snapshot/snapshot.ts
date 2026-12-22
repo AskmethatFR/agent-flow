@@ -22,6 +22,7 @@ import type { AgentFlowFile, FileUnavailable } from './agent-flow-file'
 import { readCiStatus } from './ci-status'
 import type { CiState } from './ci-status'
 import { readFactLine } from './fact-line'
+import { isLongWait, waitingLabelOf } from './queued-request'
 import type { QueuedRequest } from './queued-request'
 import { mutationLabelOf, readMutationReport } from './mutation-report'
 import type { ParsedMutationReport } from './mutation-report'
@@ -138,7 +139,7 @@ export type Queue = {
   readonly errors: readonly ContractError[]
 }
 
-type RawRequest = Omit<QueuedRequest, 'options' | 'waitingTime' | 'origin'> & {
+type RawRequest = Omit<QueuedRequest, 'options' | 'waitingTime' | 'longWait' | 'origin'> & {
   readonly at: string
   readonly options?: readonly string[]
 }
@@ -187,10 +188,14 @@ const readQueue = (requests: AgentFlowFile, responses: AgentFlowFile, now: Date)
     .map(({ record }) => {
       const { at, options, ...request } = record as RawRequest
       const raisedAt = instantOf(at)
+      const waited = waitingTimeFrom(raisedAt, now)
+      const waitingTime: TimeSpent | null =
+        waited === null ? null : { milliseconds: waited.milliseconds, label: waitingLabelOf(waited.milliseconds) }
       const queued: QueuedRequest = {
         ...request,
         options: options ?? [],
-        waitingTime: waitingTimeFrom(raisedAt, now),
+        waitingTime,
+        ...(isLongWait(waitingTime) ? { longWait: true } : {}),
         origin: 'request',
       }
       return { queued, sortKey: raisedAt ?? Number.POSITIVE_INFINITY }

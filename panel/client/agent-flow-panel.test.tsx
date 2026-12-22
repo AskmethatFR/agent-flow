@@ -1030,6 +1030,52 @@ describe('AgentFlowPanel to decide queue', () => {
     await panel.unmount()
   })
 
+  const waitItem = (label: string, milliseconds: number, longWait: boolean) => ({
+    ...queued('r-1', 'Which table?', { milliseconds, label }),
+    ...(longWait ? { longWait: true } : {}),
+  })
+
+  it.each([
+    { minutes: 29, color: '#fff', longWait: false },
+    { minutes: 30, color: '#fa0', longWait: true },
+    { minutes: 68, color: '#fa0', longWait: true },
+  ])('waiting_time_amber_from_30_minutes ($minutes min)', async ({ minutes, color, longWait }) => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({ steps: [], queue: [waitItem(`${minutes} min`, minutes * 60_000, longWait)] }),
+    )
+
+    expect(panel.styleOf(`${minutes} min`)?.color).toBe(color)
+    await panel.unmount()
+  })
+
+  it('unreadable_raise_time_no_wait_no_amber', async () => {
+    const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [queued('r-1', 'No instant')] }))
+
+    expect(panel.texts()).toEqual([
+      'No active issues.',
+      'To decide',
+      'Request: No instant',
+      'Type: question',
+      'Step: s4',
+      'Blocking',
+      'Send',
+      '#42',
+      'Add login',
+      'No steps yet.',
+    ])
+    for (const line of panel.textsIn('to-decide')) expect(panel.styleOf(line)?.color).not.toBe('#fa0')
+    await panel.unmount()
+  })
+
+  it('amber_follows_snapshot_marker_not_clock', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({ steps: [], queue: [waitItem('5 min', 5 * 60_000, true)] }),
+    )
+
+    expect(panel.styleOf('5 min')?.color).toBe('#fa0')
+    await panel.unmount()
+  })
+
   it('labels a detected drift item Detected, with its options and no Blocking marker', async () => {
     const item = { ...queued('drift:added_step:00', 'Refactor the logger'), type: 'added_step', step: 's3', options: ['Approve', 'Reject'], blocking: false, origin: 'detected' }
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [item] }))

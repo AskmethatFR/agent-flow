@@ -40,6 +40,23 @@ const RequestCard = ({ blocking, children }: { blocking: boolean | undefined; ch
   <View style={requestCardStyle(blocking, useThemeColors())}>{children}</View>
 )
 
+const WaitingTime = ({
+  waitingTime,
+  longWait,
+  textColor,
+}: {
+  waitingTime: NonNullable<Snapshot['queue'][number]['waitingTime']>
+  longWait: boolean | undefined
+  textColor: string
+}) => {
+  const colors = useThemeColors()
+  return (
+    <Text style={{ color: longWait === true ? colors.statusWarning : textColor, fontSize: 13, fontWeight: '600' }}>
+      {toDisplayText(waitingTime.label)}
+    </Text>
+  )
+}
+
 const QueueBadge = ({ pendingTotal }: { pendingTotal: number }) => {
   const colors = useThemeColors()
   return (
@@ -74,14 +91,12 @@ export const QueueList = ({
     {pendingTotal === undefined ? null : <QueueBadge pendingTotal={pendingTotal} />}
     {requestsUnreadable ? <Text style={{ color: textColor, fontSize: 14 }}>Requests cannot be read</Text> : null}
     {queue.length === 0 && !requestsUnreadable ? <Text style={{ color: textColor, fontSize: 14 }}>Nothing to decide.</Text> : null}
-    {queue.map(({ id, text, type, step, options, waitingTime, blocking, origin }) => (
+    {queue.map(({ id, text, type, step, options, waitingTime, longWait, blocking, origin }) => (
       <RequestCard key={id} blocking={blocking}>
         <Text style={{ color: textColor, fontSize: 14, fontWeight: '500' }}>{`${ORIGIN_LABELS[origin]}: ${toDisplayText(text)}`}</Text>
         <Text style={{ color: textColor, fontSize: 12 }}>{`Type: ${toDisplayText(type)}`}</Text>
         <Text style={{ color: textColor, fontSize: 12 }}>{`Step: ${step === null ? 'Issue-level' : toDisplayText(step)}`}</Text>
-        {waitingTime === null ? null : (
-          <Text style={{ color: textColor, fontSize: 13, fontWeight: '600' }}>{toDisplayText(waitingTime.label)}</Text>
-        )}
+        {waitingTime === null ? null : <WaitingTime waitingTime={waitingTime} longWait={longWait} textColor={textColor} />}
         {/* The tests pin the accent as its text colour, so the pill is outlined like Current rather than filled. */}
         {blocking === true ? (
           <Text style={{ ...pillStyle, color: accentColor, borderWidth: 1, borderColor: accentColor }}>Blocking</Text>

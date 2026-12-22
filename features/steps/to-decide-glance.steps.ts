@@ -85,6 +85,50 @@ Given('no pending request', function (this: PanelWorld): void {
   writeQueue(this, 0)
 })
 
+Given('a pending request waiting {int} minutes', function (this: PanelWorld, minutes: number): void {
+  writeQueuePlan(this)
+  const at = new Date((this.now as Date).getTime() - minutes * 60_000).toISOString()
+  writeRequests(this, [requestLine('r-1', at)])
+})
+
+Given('a pending request whose raise time cannot be read', function (this: PanelWorld): void {
+  writeQueuePlan(this)
+  writeRequests(this, [requestLine('r-1', 'yesterday')])
+})
+
+Given(
+  'a snapshot whose request is marked as a long wait and carries the label {string}',
+  function (this: PanelWorld, label: string): void {
+    writeQueuePlan(this)
+    const now = this.now as Date
+    const plan = JSON.stringify({
+      issue: '#360',
+      title: 'To decide glance',
+      steps: [stepOf('s4', 'Implement', 'in_progress', startedAt)],
+    })
+    const snapshot = buildSnapshot({ plan }, now)
+    const marked = {
+      ...snapshot,
+      queue: [
+        {
+          id: 'r-1',
+          step: 's4',
+          role: 'dev-a',
+          type: 'question',
+          text: 'Question r-1',
+          options: [],
+          blocking: false,
+          waitingTime: { milliseconds: 5 * 60_000, label },
+          longWait: true,
+          origin: 'request' as const,
+        },
+      ],
+      pendingTotal: 1,
+    }
+    this.daemon = { [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot: marked }) }
+  },
+)
+
 Given(
   '2 pending requests {string} and {string} and the panel open',
   async function (this: PanelWorld, first: string, second: string): Promise<void> {
@@ -121,6 +165,35 @@ Then(
     assert.equal(rendered.color, expectedStyle.color, JSON.stringify(this.texts))
   },
 )
+
+const waitColors = { plain: '#fff', amber: '#fa0' } as const
+
+Then(
+  'its waiting time shows {string} in the {word} style',
+  function (this: PanelWorld, expected: string, style: 'plain' | 'amber'): void {
+    const color = waitColors[style]
+    assert.ok(color !== undefined, `unknown style ${style}`)
+    assert.equal(this.panel.styleOf(expected)?.color, color, JSON.stringify(this.texts))
+  },
+)
+
+Then('its waiting time {string} shows in the amber style', function (this: PanelWorld, expected: string): void {
+  assert.equal(this.panel.styleOf(expected)?.color, waitColors.amber, JSON.stringify(this.texts))
+})
+
+Then('the request shows no waiting time', function (this: PanelWorld): void {
+  const section = this.panel.textsIn('to-decide')
+  const row = ['Request: Question r-1', 'Type: question', 'Step: s4', 'Blocking']
+  const at = section.indexOf('Request: Question r-1')
+  assert.ok(at >= 0, JSON.stringify(section))
+  assert.deepEqual(section.slice(at, at + row.length), row, JSON.stringify(section))
+})
+
+Then('nothing on it is amber because of a wait', function (this: PanelWorld): void {
+  for (const text of this.panel.textsIn('to-decide')) {
+    assert.notEqual(this.panel.styleOf(text)?.color, '#fa0', JSON.stringify(this.texts))
+  }
+})
 
 Then(
   '"Requests not shown: {int}" still ends the section',

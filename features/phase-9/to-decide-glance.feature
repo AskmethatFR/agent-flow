@@ -53,3 +53,27 @@ Feature: See at a glance what waits for a decision
     Given step "s4" has 2 pending requests and the panel open
     When an answer to one of them is written and the panel polls
     Then step "s4" shows the pill "1 to decide"
+
+  @scenario:S9
+  Scenario Outline: A request that waited 30 minutes or more shows its wait in amber
+    Given a pending request waiting <minutes> minutes
+    When the operator opens the Agent Flow panel
+    Then its waiting time shows "<minutes> min" in the <style> style
+    Examples:
+      | minutes | style |
+      | 29      | plain |
+      | 30      | amber |
+      | 68      | amber |
+
+  @scenario:S10
+  Scenario: A request with no readable raise time shows no wait and no amber
+    Given a pending request whose raise time cannot be read
+    When the operator opens the Agent Flow panel
+    Then the request shows no waiting time
+    And nothing on it is amber because of a wait
+
+  @scenario:S11
+  Scenario: The wait colour follows the snapshot, not the panel clock
+    Given a snapshot whose request is marked as a long wait and carries the label "5 min"
+    When the operator opens the Agent Flow panel
+    Then its waiting time "5 min" shows in the amber style
