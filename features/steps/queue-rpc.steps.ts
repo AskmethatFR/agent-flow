@@ -35,7 +35,7 @@ Given('the plan of that worktree is text that is not JSON', function (this: Queu
 Then(
   'the snapshot queue lists {string} with its type, text, step, role, options and blocking',
   function (this: QueueRpcWorld, id: string): void {
-    const { waitingTime: _, ...listed } = queuedNamed(this, id)
+    const { waitingTime: _, longWait: __, ...listed } = queuedNamed(this, id)
     assert.deepEqual(listed, {
       id,
       step: 's1',
