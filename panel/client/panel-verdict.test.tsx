@@ -21,17 +21,17 @@ const planOf = (): string =>
     })),
   })
 
-const renderSnapshot = async (files: SnapshotFiles) => {
-  const snapshot = buildSnapshot(files, NOW)
-  return renderPanel(async (method) => {
+const renderReply = async (reply: unknown) =>
+  renderPanel(async (method) => {
     if (method === 'get-active-issues') {
       return { kind: 'active-issues', scope: 'current-project', entries: [], omittedActiveIssues: 0, attentionRefresh: 'poll' }
     }
     if (method === 'get-running-agents') return { kind: 'running-agents', choices: [] }
-    if (method === 'get-snapshot') return { kind: 'snapshot', snapshot }
+    if (method === 'get-snapshot') return reply
     throw new Error(`unexpected RPC ${method}`)
   })
-}
+
+const renderSnapshot = (files: SnapshotFiles) => renderReply({ kind: 'snapshot', snapshot: buildSnapshot(files, NOW) })
 
 const requestsOf = (count: number, wait: number): string => {
   const at = new Date(NOW.getTime() - wait * 60_000).toISOString()
@@ -48,7 +48,134 @@ const requestsOf = (count: number, wait: number): string => {
   ).join('\n')
 }
 
+type StepOptions = {
+  readonly status: 'todo' | 'in_progress' | 'done'
+  readonly origin?: 'planned' | 'proposed' | 'observed'
+  readonly facts?: readonly { readonly origin: 'verified' | 'declared' | 'observed'; readonly source: string; readonly label: string }[]
+  readonly id?: string
+  readonly title?: string
+}
+
+const renderStep = async ({ status, origin = 'planned', facts = [], id = 's1', title = 'Status step' }: StepOptions) =>
+  renderReply({
+    kind: 'snapshot',
+    snapshot: {
+      issue: origin === 'observed' ? null : '#361',
+      title: origin === 'observed' ? null : 'Status words',
+      steps: [
+        {
+          id,
+          title,
+          role: 'dev-a',
+          status,
+          origin,
+          timeSpent: null,
+          decisions: [],
+          omittedDecisions: 0,
+          facts,
+          omittedFacts: 0,
+          ranTool: facts.some((fact) => fact.origin === 'verified'),
+        },
+      ],
+      ...(origin === 'observed' ? { stepSource: 'observed' } : {}),
+      currentStepId: null,
+      currentAgent: null,
+      ci: null,
+      unattachedFacts: [],
+      omittedUnattachedFacts: 0,
+      queue: [],
+      omittedRequests: 0,
+      requestsUnreadable: false,
+      errors: [],
+    },
+  })
+
+const statusAfter = (texts: readonly string[], title = 'Status step'): string | undefined => texts[texts.indexOf(title) + 1]
+
 describe('panel verdict', () => {
+  it.each([
+    ['todo', 'Upcoming'],
+    ['in_progress', 'In progress'],
+    ['done', 'Done'],
+  ] as const)('step_status_words_upcoming_in_progress_done', async (status, expected) => {
+    const panel = await renderStep({ status })
+    expect(statusAfter(panel.texts())).toBe(expected)
+    expect(panel.texts()).not.toContain('todo')
+    expect(panel.texts()).not.toContain('in_progress')
+    await panel.unmount()
+  })
+
+  it('done_step_with_a_verified_fact_reads_done_verified', async () => {
+    const panel = await renderStep({
+      status: 'done',
+      facts: [{ origin: 'verified', source: 'vitest', label: '3 of 3 passed' }],
+    })
+    expect(statusAfter(panel.texts())).toBe('Done · verified')
+    await panel.unmount()
+  })
+
+  it('done_step_with_only_declared_facts_reads_done', async () => {
+    const panel = await renderStep({
+      status: 'done',
+      facts: [{ origin: 'declared', source: 'decisions.jsonl', label: 'Use zod' }],
+    })
+    expect(statusAfter(panel.texts())).toBe('Done')
+    await panel.unmount()
+  })
+
+  it('proposed_step_awaiting_approval_reads_proposed_waiting', async () => {
+    const panel = await renderStep({ status: 'todo', origin: 'proposed' })
+    expect(statusAfter(panel.texts())).toBe('Proposed · waiting for your approval')
+    expect(panel.texts()).not.toContain('todo')
+    await panel.unmount()
+  })
+
+  it.each([
+    [{ status: 'in_progress', origin: 'proposed' }, 'In progress', 'Status step'],
+    [{ status: 'done', origin: 'proposed' }, 'Done', 'Status step'],
+    [
+      { status: 'in_progress', origin: 'proposed', id: 's1.rework-1', title: 'Status step (rework 1)' },
+      'In progress',
+      'Status step (rework 1)',
+    ],
+  ] as const)('approved_proposed_step_and_rework_read_their_status_word', async (options, expected, title) => {
+    const panel = await renderStep(options)
+    expect(statusAfter(panel.texts(), title)).toBe(expected)
+    expect(panel.texts()).not.toContain('Proposed · waiting for your approval')
+    await panel.unmount()
+  })
+
+  it.each([
+    [{ status: 'in_progress', origin: 'observed' }, 'In progress'],
+    [
+      {
+        status: 'done',
+        origin: 'observed',
+        facts: [{ origin: 'observed', source: 'AskUserQuestion', label: 'Question: Which table? - Answer: orders' }],
+      },
+      'Done',
+    ],
+  ] as const)('observed_step_reads_its_status_word', async (options, expected) => {
+    const panel = await renderStep(options)
+    expect(statusAfter(panel.texts())).toBe(expected)
+    expect(panel.texts()).not.toContain('in_progress')
+    await panel.unmount()
+  })
+
+  it.each([
+    [{ status: 'todo' }, 'Upcoming'],
+    [{ status: 'in_progress' }, 'In progress'],
+    [{ status: 'done' }, 'Done'],
+    [{ status: 'done', facts: [{ origin: 'verified', source: 'vitest', label: '3 of 3 passed' }] }, 'Done · verified'],
+    [{ status: 'todo', origin: 'proposed' }, 'Proposed · waiting for your approval'],
+  ] as const)('bdd_panel_verdict_s4_through_panel', async (options, expected) => {
+    const panel = await renderStep(options)
+    expect(statusAfter(panel.texts())).toBe(expected)
+    expect(panel.texts()).not.toContain('todo')
+    expect(panel.texts()).not.toContain('in_progress')
+    await panel.unmount()
+  })
+
   it('bdd_panel_verdict_s1_through_panel', async () => {
     const panel = await renderSnapshot({ plan: planOf() })
     const [verdict = ''] = panel.textsIn('panel-verdict')

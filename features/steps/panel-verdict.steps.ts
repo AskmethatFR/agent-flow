@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { Given, Then } from '@cucumber/cucumber'
+import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc'
 import { stepOf, writePlan, writeRequests } from '../support/panel-host.ts'
 import type { PanelWorld } from '../support/panel-host.ts'
 
@@ -52,3 +53,73 @@ Then('the verdict ends with {string}', function (this: PanelWorld, expected: str
   const [verdict = ''] = this.panel.textsIn('panel-verdict')
   assert.ok(verdict.endsWith(expected), `missing ${expected} in ${JSON.stringify(this.texts)}`)
 })
+
+const STATUS_STEP_TITLE = 'Status step'
+
+const statusReplyOf = (situation: string): unknown => {
+  const situations: Record<
+    string,
+    { status: string; origin: string; facts?: { origin: string; source: string; label: string }[] }
+  > = {
+    'not started': { status: 'todo', origin: 'planned' },
+    'in progress': { status: 'in_progress', origin: 'planned' },
+    'done with no verified fact': { status: 'done', origin: 'planned' },
+    'done with a verified fact': {
+      status: 'done',
+      origin: 'planned',
+      facts: [{ origin: 'verified', source: 'vitest', label: '3 of 3 passed' }],
+    },
+    'proposed by an agent': { status: 'todo', origin: 'proposed' },
+  }
+  const selected = situations[situation]
+  assert.ok(selected, `unknown step situation ${situation}`)
+  const facts = selected.facts ?? []
+  return {
+    kind: 'snapshot',
+    snapshot: {
+      issue: '#361',
+      title: 'Status words',
+      steps: [
+        {
+          id: 's1',
+          title: STATUS_STEP_TITLE,
+          role: 'dev-a',
+          status: selected.status,
+          origin: selected.origin,
+          timeSpent: null,
+          decisions: [],
+          omittedDecisions: 0,
+          facts,
+          omittedFacts: 0,
+          ranTool: facts.some((fact) => fact.origin === 'verified'),
+        },
+      ],
+      currentStepId: selected.status === 'in_progress' ? 's1' : null,
+      currentAgent: null,
+      ci: null,
+      unattachedFacts: [],
+      omittedUnattachedFacts: 0,
+      queue: [],
+      omittedRequests: 0,
+      requestsUnreadable: false,
+      errors: [],
+    },
+  }
+}
+
+Given(/^a step that is (.+)$/, function (this: PanelWorld, situation: string): void {
+  const reply = statusReplyOf(situation)
+  this.daemon = { ...this.daemon, [getSnapshotRpc.name]: async () => reply }
+})
+
+Then(
+  'the step shows {string} and never {string} or {string}',
+  function (this: PanelWorld, expected: string, firstRawStatus: string, secondRawStatus: string): void {
+    const titleAt = this.texts.indexOf(STATUS_STEP_TITLE)
+    assert.ok(titleAt >= 0, `missing ${STATUS_STEP_TITLE} in ${JSON.stringify(this.texts)}`)
+    assert.equal(this.texts[titleAt + 1], expected, JSON.stringify(this.texts))
+    for (const rawStatus of [firstRawStatus, secondRawStatus]) {
+      assert.ok(!this.texts.includes(rawStatus), `${rawStatus} shown in ${JSON.stringify(this.texts)}`)
+    }
+  },
+)

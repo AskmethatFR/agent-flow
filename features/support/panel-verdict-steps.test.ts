@@ -40,13 +40,13 @@ const runScenario = (scenario: string): void => {
 
 describe('panel-verdict step definitions', () => {
   it('registers_the_panel_verdict_steps', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(3)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(2)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(4)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(3)
   })
 })
 
 describe('panel-verdict scenarios', () => {
-  it.each(['S1', 'S2', 'S3'])('panel_verdict_scenario_%s_passes', (scenario) => {
+  it.each(['S1', 'S2', 'S3', 'S4'])('panel_verdict_scenario_%s_passes', (scenario) => {
     runScenario(scenario)
   }, 30_000)
 })

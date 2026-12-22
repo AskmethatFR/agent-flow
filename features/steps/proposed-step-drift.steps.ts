@@ -20,6 +20,13 @@ type DriftWorld = PanelWorld & {
 
 const issue = '#216'
 
+const STATUS_WORDS: Record<string, string> = { todo: 'Upcoming', in_progress: 'In progress', done: 'Done' }
+
+const statusWordOf = (step: Record<string, unknown>): string => {
+  if (step.origin === 'proposed' && step.status === 'todo') return 'Proposed · waiting for your approval'
+  return STATUS_WORDS[String(step.status)] ?? String(step.status)
+}
+
 const planWith = (world: DriftWorld, steps: Record<string, unknown>[]): void => {
   world.issue = issue
   world.steps = steps
@@ -137,7 +144,7 @@ Then('the plan lists {string} and {string}', function (this: DriftWorld, first: 
     const step = this.steps.find((candidate) => candidate.id === id)
     assert.ok(step !== undefined, id)
     const at = this.texts.indexOf(String(step.title))
-    assert.ok(at >= 0 && this.texts[at + 1] === String(step.status), JSON.stringify(this.texts))
+    assert.ok(at >= 0 && this.texts[at + 1] === statusWordOf(step), JSON.stringify(this.texts))
   }
 })
 

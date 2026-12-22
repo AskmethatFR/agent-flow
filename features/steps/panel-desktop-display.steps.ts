@@ -7,7 +7,7 @@ type PanelDesktopWorld = PanelWorld & { count?: number }
 
 const currentAt = 3
 
-const stepTexts = (at: number): string[] => [`dev-${at}`, `Step ${at}`, 'todo', `${at} min`]
+const stepTexts = (at: number): string[] => [`dev-${at}`, `Step ${at}`, 'Upcoming', `${at} min`]
 
 Given('a plan with {int} steps and the layout is wide', function (this: PanelDesktopWorld, count: number): void {
   const steps = Array.from({ length: count }, (_, index) => ({

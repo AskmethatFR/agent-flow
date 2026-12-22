@@ -1,5 +1,5 @@
 # context: Panel display
-# origin: #347, #358
+# origin: #347, #358, #361
 @feature:panel-verdict
 Feature: Read the verdict and the step status in words
 
@@ -24,3 +24,16 @@ Feature: Read the verdict and the step status in words
     Given a plan with no pending request
     When the operator opens the Agent Flow panel
     Then the verdict ends with "Nothing is waiting for you."
+
+  @scenario:S4
+  Scenario Outline: Each step shows its status in words
+    Given a step that is <situation>
+    When the operator opens the Agent Flow panel
+    Then the step shows "<status>" and never "todo" or "in_progress"
+    Examples:
+      | situation                      | status                                |
+      | not started                    | Upcoming                              |
+      | in progress                    | In progress                           |
+      | done with no verified fact     | Done                                  |
+      | done with a verified fact      | Done · verified                       |
+      | proposed by an agent           | Proposed · waiting for your approval  |
