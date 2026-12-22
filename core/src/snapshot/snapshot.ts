@@ -258,6 +258,7 @@ export type SnapshotDecision = {
   readonly why: string
   readonly rejected: readonly string[]
   readonly role: string
+  readonly model?: string | null
   readonly kind?: Decision['kind']
   readonly confidence: 'high' | 'medium' | 'low'
   readonly at?: string | null
@@ -446,6 +447,17 @@ const localTimeOf = (at: string, offsetMinutesAt: OffsetMinutesAt | undefined): 
   return localClockOf(instant, offsetMinutes)
 }
 
+const snapshotDecisionOf = (decision: Decision, offsetMinutesAt: OffsetMinutesAt | undefined): SnapshotDecision => ({
+  title: decision.title,
+  why: decision.why,
+  rejected: decision.rejected ?? [],
+  role: decision.role,
+  model: decision.model ?? null,
+  kind: decision.kind,
+  confidence: decision.confidence,
+  at: localTimeOf(decision.at, offsetMinutesAt),
+})
+
 const groupDecisions = (
   steps: readonly PlanStep[],
   file: AgentFlowFile | undefined,
@@ -470,15 +482,7 @@ const groupDecisions = (
       bucket.omitted += 1
       continue
     }
-    bucket.decisions.push({
-      title: decision.title,
-      why: decision.why,
-      rejected: decision.rejected ?? [],
-      role: decision.role,
-      kind: decision.kind,
-      confidence: decision.confidence,
-      at: localTimeOf(decision.at, offsetMinutesAt),
-    })
+    bucket.decisions.push(snapshotDecisionOf(decision, offsetMinutesAt))
   }
   return {
     perStep: buckets,

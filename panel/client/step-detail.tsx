@@ -56,7 +56,7 @@ type StepDetailProps = {
   textColor: string
 }
 
-const DecisionBlock = ({ decision: { at, title, why, rejected, role, kind = 'decision', confidence }, textColor }: { decision: Decision; textColor: string }) => {
+const DecisionBlock = ({ decision: { at, title, why, rejected, role, model, kind = 'decision', confidence }, textColor }: { decision: Decision; textColor: string }) => {
   const colors = useThemeColors()
   return (
     <View style={blockStyle(colors)}>
@@ -71,6 +71,9 @@ const DecisionBlock = ({ decision: { at, title, why, rejected, role, kind = 'dec
         )}
         <Text style={{ ...pillStyle, ...kindTagBordersOf(colors)[kind], borderWidth: 1, color: textColor }}>{KIND_LABELS[kind]}</Text>
         <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(role)}</Text>
+        {typeof model !== 'string' ? null : (
+          <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(model)}</Text>
+        )}
         <Text style={{ color: textColor, fontSize: 12 }}>{`Confidence: ${confidence}`}</Text>
       </View>
     </View>

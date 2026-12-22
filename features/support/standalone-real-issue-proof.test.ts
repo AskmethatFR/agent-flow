@@ -73,7 +73,7 @@ const loggedDecision = {
   kind: 'decision' as const,
   confidence: 'high' as const,
 }
-const shownDecision = { ...loggedDecision, at: null }
+const shownDecision = { ...loggedDecision, model: null, at: null }
 const planText = JSON.stringify(plan)
 const decisionsText = `${JSON.stringify({
   at: '2026-12-20T09:15:00.000Z',
@@ -120,7 +120,7 @@ const secondDecision = {
   title: 'Keep records in the adapter',
   why: 'The adapter reads the run records as written',
 }
-const shownSecondDecision = { ...secondDecision, at: null }
+const shownSecondDecision = { ...secondDecision, model: null, at: null }
 const doneDecisionsText = `${decisionsText}${JSON.stringify({
   at: '2026-12-20T09:45:00.000Z',
   step: 's2',

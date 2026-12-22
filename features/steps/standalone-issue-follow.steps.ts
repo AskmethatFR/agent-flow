@@ -83,7 +83,7 @@ const loggedDecision = {
   kind: 'decision',
   confidence: 'high',
 }
-const shownDecision = { ...loggedDecision, at: null }
+const shownDecision = { ...loggedDecision, model: null, at: null }
 
 const decisionLineOf = (title: string): string =>
   JSON.stringify({

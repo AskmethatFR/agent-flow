@@ -481,18 +481,19 @@ describe('buildSnapshot', () => {
     why: 'safe keys',
     rejected: ['object'],
     role: 'dev-a',
+    model: 'm',
     kind: 'decision',
     confidence: 'high',
     at: null,
   }
 
-  it('gives each step its own decisions with exactly the seven fields', () => {
+  it('gives each step its own decisions with exactly the eight fields', () => {
     const text = [line(), line({ step: 's2', title: 'Other', why: 'w', rejected: [], role: 'dev-b', confidence: 'low' })].join('\n')
     const snapshot = decisionsOf(text, step(), step({ id: 's2' }))
     expect(snapshot.errors).toEqual([])
     expect(snapshot.steps[0]?.decisions).toEqual([mapDecision])
     expect(snapshot.steps[1]?.decisions).toEqual([
-      { title: 'Other', why: 'w', rejected: [], role: 'dev-b', kind: 'decision', confidence: 'low', at: null },
+      { title: 'Other', why: 'w', rejected: [], role: 'dev-b', model: 'm', kind: 'decision', confidence: 'low', at: null },
     ])
   })
 
@@ -584,13 +585,13 @@ describe('buildSnapshot', () => {
     ])
   })
 
-  it('copies rejected, defaults an absent one to empty and hides model and step', () => {
+  it('copies rejected, defaults an absent one to empty and hides step', () => {
     const { rejected: _, ...withoutRejected } = JSON.parse(line()) as Record<string, unknown>
     const snapshot = decisionsOf([JSON.stringify(withoutRejected), line()].join('\n'))
     const [first, second] = snapshot.steps[0]?.decisions ?? []
     expect(first).toEqual({ ...mapDecision, rejected: [] })
     expect(second).toEqual(mapDecision)
-    expect(Object.keys(second ?? {}).sort()).toEqual(['at', 'confidence', 'kind', 'rejected', 'role', 'title', 'why'])
+    expect(Object.keys(second ?? {}).sort()).toEqual(['at', 'confidence', 'kind', 'model', 'rejected', 'role', 'title', 'why'])
   })
 
   it.each(['decision', 'step_event', 'question', 'deviation'])('counts a %s line as a decision', (kind) => {
@@ -607,6 +608,16 @@ describe('buildSnapshot', () => {
   it('core_keeps_the_role_of_the_line_beside_its_kind', () => {
     const decision = decisionsOf(line({ kind: 'question', role: 'dev-b' })).steps[0]?.decisions[0]
     expect(decision).toMatchObject({ kind: 'question', role: 'dev-b' })
+  })
+
+  it('core_carries_the_model_of_the_line', () => {
+    const decision = decisionsOf(line({ model: 'sonnet' })).steps[0]?.decisions[0]
+    expect(decision).toHaveProperty('model', 'sonnet')
+  })
+
+  it('core_gives_null_model_when_the_line_names_none', () => {
+    const decision = decisionsOf(line({ model: undefined })).steps[0]?.decisions[0]
+    expect(decision).toHaveProperty('model', null)
   })
 
   it.each([

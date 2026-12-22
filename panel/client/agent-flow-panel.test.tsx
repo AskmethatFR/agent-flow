@@ -474,6 +474,7 @@ type DecisionOverrides = Partial<{
   why: string
   rejected: string[]
   role: string
+  model: string | null
   kind: 'decision' | 'step_event' | 'question' | 'deviation'
   confidence: string
   at: string | null
@@ -593,6 +594,36 @@ describe('AgentFlowPanel step detail', () => {
     const tagAt = texts.indexOf('Question')
     expect(tagAt).toBeGreaterThan(-1)
     expect(texts[tagAt + 1]).toBe('dev-a')
+    await panel.unmount()
+  })
+
+  it('shows_the_model_text_after_the_role', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({ steps: [stepWith('s1', 'Design', [decision({ role: 'dev-a', model: 'sonnet' })])] }),
+    )
+
+    await panel.press('Design')
+
+    const texts = panel.texts()
+    const roleAt = texts.indexOf('dev-a')
+    expect(roleAt).toBeGreaterThan(-1)
+    expect(texts[roleAt + 1]).toBe('sonnet')
+    await panel.unmount()
+  })
+
+  it('renders_no_model_text_and_no_placeholder_for_null', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({ steps: [stepWith('s1', 'Design', [decision({ role: 'dev-a', model: null })])] }),
+    )
+
+    await panel.press('Design')
+
+    const texts = panel.texts()
+    const roleAt = texts.indexOf('dev-a')
+    expect(roleAt).toBeGreaterThan(-1)
+    expect(texts[roleAt + 1]).toBe('Confidence: high')
+    expect(texts).not.toContain('null')
+    expect(texts).not.toContain('')
     await panel.unmount()
   })
 

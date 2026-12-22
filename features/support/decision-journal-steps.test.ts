@@ -57,4 +57,14 @@ describe('decision-journal scenarios', () => {
     expect(report).toContain('"name": "@scenario:S6"')
     expect(report).toContain('"status": "passed"')
   }, 120_000)
+  it('shows_the_model_that_logged_the_entry', () => {
+    const report = runScenario('S7')
+    expect(report).toContain('"name": "@scenario:S7"')
+    expect(report).toContain('"status": "passed"')
+  }, 120_000)
+  it('shows_no_model_or_placeholder_when_the_entry_names_none', () => {
+    const report = runScenario('S8')
+    expect(report).toContain('"name": "@scenario:S8"')
+    expect(report).toContain('"status": "passed"')
+  }, 120_000)
 })

@@ -58,3 +58,15 @@ Feature: Decision journal
     When I select the step
     Then the entry is listed with its title
     And the entry shows no time
+
+  @scenario:S7
+  Scenario: A journal entry shows the model that logged it
+    Given a step with an entry logged with model "sonnet"
+    When I select the step
+    Then the entry shows the model "sonnet"
+
+  @scenario:S8
+  Scenario: An entry without a model shows no model
+    Given a step with an entry that names no model
+    When I select the step
+    Then the entry shows no model and no placeholder in its place
