@@ -90,3 +90,9 @@ Feature: Read the plan on a phone
     When the operator opens the Agent Flow panel and opens the full plan
     Then each step row is a button, expanded for the open one and collapsed for the other
     And "To decide" and "Snapshot errors" are headers
+
+  @scenario:S11
+  Scenario: Answer controls are at least 44 px tall
+    Given a compact snapshot with oldest request "old" before "new", 1 omitted request and a two-option request
+    When the operator opens the Agent Flow panel
+    Then each option, the answer field and Send have a hit area of at least 44 px

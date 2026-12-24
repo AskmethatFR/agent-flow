@@ -41,4 +41,8 @@ describe('panel-mobile-summary scenarios', () => {
   it('compact_summary_opens_full_plan_and_decisions', () => {
     runScenarios('s4', 'S4')
   }, 60_000)
+
+  it('compact_typed_answer_survives_full_plan_and_back', () => {
+    runScenarios('s5', 'S5')
+  }, 60_000)
 })

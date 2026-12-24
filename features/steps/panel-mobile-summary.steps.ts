@@ -280,6 +280,17 @@ When('the operator chooses {string}', async function (this: SummaryWorld, choice
   this.texts = panel.texts()
 })
 
+// press throws on a missing button, so neither view switch can be skipped unnoticed.
+When(
+  'the operator presses {string} and then {string}',
+  async function (this: SummaryWorld, open: string, back: string): Promise<void> {
+    await this.panel.press(open)
+    assert.throws(() => this.panel.propsOf('mobile-summary'))
+    await this.panel.press(back)
+    this.panel.propsOf('mobile-summary')
+  },
+)
+
 Then(
   'the full plan shows both steps in plan order with their existing decision-detail buttons',
   function (this: SummaryWorld): void {

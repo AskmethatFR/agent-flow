@@ -27,3 +27,11 @@ Feature: Review status and decisions first on a phone
     Given a compact summary with 2 plan steps
     When the operator chooses "Open plan and decisions"
     Then the full plan shows both steps in plan order with their existing decision-detail buttons
+
+  @scenario:S5
+  Scenario: A typed answer survives a visit to the full plan
+    Given a compact snapshot with oldest request "old" before "new", 1 omitted request and a two-option request
+    When the operator opens the Agent Flow panel
+    And I have typed "Use SQLite" in the answer of "r-1"
+    And the operator presses "Open plan and decisions" and then "Back to summary"
+    Then the answer field of "r-1" still shows "Use SQLite"

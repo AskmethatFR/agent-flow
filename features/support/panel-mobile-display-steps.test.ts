@@ -56,7 +56,7 @@ describe('panel-mobile-display step definitions', () => {
   it('registers the scenario Given, When and Then steps', () => {
     expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(11)
     expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(3)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(14)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(15)
   })
 })
 
@@ -108,6 +108,12 @@ describe('panel-mobile-display T1 plan', () => {
 
   it('to_decide_and_snapshot_errors_are_headers', () => {
     runScenarios('s10-headers', 'S10', ['--tags', '@feature:panel-mobile-display and @scenario:S10'])
+  }, 30_000)
+})
+
+describe('panel-mobile-display answer controls', () => {
+  it('options_answer_field_and_send_hit_areas_at_least_44', () => {
+    runScenarios('s11', 'S11', ['--tags', '@feature:panel-mobile-display and @scenario:S11'])
   }, 30_000)
 })
 
