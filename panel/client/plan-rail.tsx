@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { toDisplayText } from './display-text.ts'
+import { MobileSummary } from './mobile-summary.tsx'
 import { snapshotErrorLines } from './snapshot-error-line'
 import { FactDetail, StepDetail } from './step-detail'
 import { cardStyle, decorative, pillStyle, useThemeColors } from './theme-context'
@@ -226,12 +227,80 @@ const ToDecideCard = ({ toDecide, compact }: { toDecide: ReactNode; compact: boo
   )
 }
 
+const summaryToShow = (snapshot: Snapshot, compact: boolean, fullPlanOpen: boolean): Snapshot['summary'] =>
+  compact && !fullPlanOpen ? snapshot.summary : undefined
+
+const selectedStepOf = (
+  snapshot: Snapshot,
+  pressedStepId: string | null,
+  compact: boolean,
+): { selectedStepId: string | null; selectedStep: RailStep | undefined } => {
+  const selectedStepId = pressedStepId ?? (compact ? null : snapshot.currentStepId)
+  return { selectedStepId, selectedStep: snapshot.steps.find((step) => step.id === selectedStepId) }
+}
+
+type SummaryViewProps = {
+  snapshot: Snapshot
+  summary: NonNullable<Snapshot['summary']>
+  textColor: string
+  errorColor: string
+  accentColor: string
+  onOpen: () => void
+}
+
+const SummaryView = ({ snapshot, summary, textColor, errorColor, accentColor, onOpen }: SummaryViewProps) => {
+  const colors = useThemeColors()
+  const card = cardStyle(colors)
+  return (
+    <View style={{ gap: 20 }}>
+      <View style={card}>
+        <MobileSummary
+          summary={summary}
+          issueLine={headerIssueLineOf(snapshot)}
+          title={snapshot.title}
+          textColor={textColor}
+          accentColor={accentColor}
+        />
+      </View>
+      <Pressable
+        onPress={onOpen}
+        accessibilityRole="button"
+        style={{
+          minHeight: 44,
+          borderRadius: 8,
+          borderWidth: 1,
+          borderColor: colors.border,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Text style={{ color: textColor, fontSize: 14, fontWeight: '500' }}>Open plan and decisions</Text>
+      </Pressable>
+      <RailFooter snapshot={snapshot} textColor={textColor} errorColor={errorColor} />
+    </View>
+  )
+}
+
 export const PlanRail = ({ snapshot, toDecide, compact, textColor, errorColor, accentColor }: PlanRailProps) => {
   const [pressedStepId, setPressedStepId] = useState<string | null>(null)
+  const [fullPlanOpen, setFullPlanOpen] = useState(false)
   // Wide opens on the current step until the operator presses one; compact shows nothing until a press.
-  const selectedStepId = pressedStepId ?? (compact ? null : snapshot.currentStepId)
-  const selectedStep = snapshot.steps.find((step) => step.id === selectedStepId)
-  const card = cardStyle(useThemeColors())
+  const { selectedStepId, selectedStep } = selectedStepOf(snapshot, pressedStepId, compact)
+  const colors = useThemeColors()
+  const card = cardStyle(colors)
+  const summary = summaryToShow(snapshot, compact, fullPlanOpen)
+  if (summary !== undefined) {
+    return (
+      <SummaryView
+        snapshot={snapshot}
+        summary={summary}
+        textColor={textColor}
+        errorColor={errorColor}
+        accentColor={accentColor}
+        onOpen={() => setFullPlanOpen(true)}
+      />
+    )
+  }
   // Wide: column-reverse draws the plan block (header, steps row) on top while To decide stays first in reading order;
   // row-reverse puts To decide on the right of the step detail. Compact keeps the plain vertical order.
   return (

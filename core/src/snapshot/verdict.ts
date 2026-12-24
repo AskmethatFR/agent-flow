@@ -1,17 +1,27 @@
 import type { TimeSpent } from './time-spent'
 
+export type VerdictStep = {
+  readonly id: string
+  readonly title: string
+  readonly status: 'todo' | 'in_progress' | 'done'
+  readonly origin: 'planned' | 'proposed' | 'observed'
+  readonly timeSpent: TimeSpent | null
+}
+
 export type VerdictInput = {
-  readonly steps: readonly {
-    readonly id: string
-    readonly title: string
-    readonly status: 'todo' | 'in_progress' | 'done'
-    readonly origin: 'planned' | 'proposed' | 'observed'
-    readonly timeSpent: TimeSpent | null
-  }[]
+  readonly steps: readonly VerdictStep[]
   readonly currentStepId: string | null
   readonly queue: readonly { readonly waitingTime: TimeSpent | null; readonly origin?: 'request' | 'detected' }[]
   readonly omittedRequests: number
   readonly requestsUnreadable: boolean
+}
+
+export type WaitingInput = Pick<VerdictInput, 'queue' | 'omittedRequests' | 'requestsUnreadable'>
+
+export type StepPlacement = {
+  readonly position: string
+  readonly title: string
+  readonly timeSpent: string | null
 }
 
 const MAX_TITLE_LENGTH = 200
@@ -29,16 +39,28 @@ const minutesOf = (time: TimeSpent): string => {
   return minutes < 1 ? 'less than 1 min' : `${minutes} min`
 }
 
-const stepSentenceOf = (input: VerdictInput): string => {
-  const steps = input.steps.filter((step) => step.origin !== 'proposed' || step.status !== 'todo')
-  const index = steps.findIndex(({ id }) => id === input.currentStepId)
+export const visibleStepsOf = <T extends VerdictStep>(steps: readonly T[]): readonly T[] =>
+  steps.filter((step) => step.origin !== 'proposed' || step.status !== 'todo')
+
+export const placementOf = (steps: readonly VerdictStep[], currentStepId: string | null): StepPlacement | null => {
+  const index = steps.findIndex(({ id }) => id === currentStepId)
   const step = steps[index]
-  if (step === undefined) return ''
-  const position = `Step ${index + 1} of ${steps.length}, ${titleOf(step.title)}`
-  return step.timeSpent === null ? `${position}.` : `${position} for ${minutesOf(step.timeSpent)}.`
+  if (step === undefined) return null
+  return {
+    position: `Step ${index + 1} of ${steps.length}`,
+    title: titleOf(step.title),
+    timeSpent: step.timeSpent === null ? null : minutesOf(step.timeSpent),
+  }
 }
 
-const waitingSentenceOf = (input: VerdictInput): string => {
+const stepSentenceOf = (input: VerdictInput): string => {
+  const placement = placementOf(visibleStepsOf(input.steps), input.currentStepId)
+  if (placement === null) return ''
+  const position = `${placement.position}, ${placement.title}`
+  return placement.timeSpent === null ? `${position}.` : `${position} for ${placement.timeSpent}.`
+}
+
+export const waitingSentenceOf = (input: WaitingInput): string => {
   if (input.requestsUnreadable) return ''
   const count = input.queue.length + input.omittedRequests
   if (count === 0) return 'Nothing is waiting for you.'

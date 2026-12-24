@@ -29,6 +29,8 @@ import { mutationLabelOf, readMutationReport } from './mutation-report'
 import type { ParsedMutationReport } from './mutation-report'
 import { observedStepsOf } from './observed'
 import type { ObservedEntry } from './observed'
+import { summaryOf } from './summary'
+import type { SnapshotSummary } from './summary'
 import { readTestReport } from './test-report'
 import type { ParsedTestReport } from './test-report'
 import { instantOf, timeSpentOf, waitingTimeFrom } from './time-spent'
@@ -347,6 +349,8 @@ export type Snapshot = {
   // #380: absent from older readers; null when no branch could be read.
   readonly worktreeBranch?: string | null
   readonly verdict?: string
+  // #396: additive and optional — the phone summary, absent when no plan is readable.
+  readonly summary?: SnapshotSummary
   readonly scenarios?: { readonly green: number; readonly total: number }
   readonly steps: readonly SnapshotStep[]
   readonly stepSource?: 'observed'
@@ -829,10 +833,31 @@ const roleContextOf = (
   currentLoops: current !== null && looping.has(current.id),
 })
 
-const scenariosFieldOf = (facts: readonly VerifiedFact[]): { readonly scenarios?: ScenarioCount } => {
-  const scenarios = [...facts].reverse().find((entry) => entry.scenarios !== undefined)?.scenarios
-  return scenarios === undefined ? {} : { scenarios }
+const scenariosOf = (facts: readonly VerifiedFact[]): ScenarioCount | undefined =>
+  [...facts].reverse().find((entry) => entry.scenarios !== undefined)?.scenarios
+
+const scenariosFieldOf = (scenarios: ScenarioCount | undefined): { readonly scenarios?: ScenarioCount } =>
+  scenarios === undefined ? {} : { scenarios }
+
+type SummaryFieldsInput = {
+  readonly steps: readonly SnapshotStep[]
+  readonly current: PlanStep | null
+  readonly queue: readonly QueuedRequest[]
+  readonly omitted: number
+  readonly requestsUnreadable: boolean
+  readonly scenarios: ScenarioCount | undefined
 }
+
+const summaryFieldOf = (input: SummaryFieldsInput): { readonly summary: SnapshotSummary } => ({
+  summary: summaryOf({
+    steps: input.steps,
+    currentStepId: input.current?.id ?? null,
+    queue: input.queue,
+    omittedRequests: input.omitted,
+    requestsUnreadable: input.requestsUnreadable,
+    ...(input.scenarios === undefined ? {} : { scenarios: input.scenarios }),
+  }),
+})
 
 export const buildSnapshot = (
   files: SnapshotFiles,
@@ -891,12 +916,14 @@ export const buildSnapshot = (
   )
   const shownQueue = withStepTitles([...queue, ...shownDrift], plan.steps)
   const omitted = omittedRequests + drift.items.length - shownDrift.length
+  const scenarios = scenariosOf(factLines.verified)
   return {
     issue: plan.issue,
     title: plan.title,
     ...branchFieldsOf(files.worktreeBranch),
     ...verdictFieldsOf(steps, current, shownQueue, omitted, requestsUnreadable),
-    ...scenariosFieldOf(factLines.verified),
+    ...summaryFieldOf({ steps, current, queue: shownQueue, omitted, requestsUnreadable, scenarios }),
+    ...scenariosFieldOf(scenarios),
     steps,
     currentStepId: current?.id ?? null,
     ...stepPositionFieldOf(plan.steps, current),

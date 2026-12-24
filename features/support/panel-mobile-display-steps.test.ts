@@ -55,7 +55,7 @@ const runScenarios = (name: string, scenario: string, selectors: readonly string
 describe('panel-mobile-display step definitions', () => {
   it('registers the scenario Given, When and Then steps', () => {
     expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(11)
-    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(2)
+    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(3)
     expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(14)
   })
 })
