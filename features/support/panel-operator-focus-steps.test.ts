@@ -34,13 +34,29 @@ const runScenario = (scenario: string): void => {
 
 describe('panel-operator-focus step definitions', () => {
   it('registers_the_scenario_steps', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(1)
-    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(1)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(1)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(5)
+    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(4)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(7)
   })
 })
 
 describe('panel-operator-focus T1 plan', () => {
+  it('compact_attention_before_picker_issue_card_agents', () => {
+    runScenario('S1')
+  }, 30_000)
+
+  it('send_sending_then_disabled_answered', () => {
+    runScenario('S4')
+  }, 30_000)
+
+  it('blank_answer_not_sent_editable', () => {
+    runScenario('S5')
+  }, 30_000)
+
+  it('picked_option_selected', () => {
+    runScenario('S6')
+  }, 30_000)
+
   it('one_tap_send_keyboard_open', () => {
     runScenario('S7')
   }, 30_000)

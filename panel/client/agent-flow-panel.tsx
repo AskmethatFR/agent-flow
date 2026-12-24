@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import { ScrollView, Text } from 'react-native'
 import { useRpc } from '@getpaseo/plugin/client'
 import type { PluginWorkspacePanelProps } from '@getpaseo/plugin/client'
@@ -32,6 +33,19 @@ type BodyProps = {
   compact: boolean
 }
 
+// A compact panel with a summary puts it, and what waits on the operator, before navigation and agents.
+const attentionFirst = (state: PanelState, compact: boolean): boolean =>
+  compact && state.kind === 'reply' && state.reply.kind === 'snapshot' && state.reply.snapshot.summary !== undefined
+
+// The main block keeps its slot, so it keeps its state when the extra block changes side.
+const Beside = ({ extra, after, children }: { extra: ReactNode; after: boolean; children: ReactNode }) => (
+  <>
+    {after ? null : extra}
+    {children}
+    {after ? extra : null}
+  </>
+)
+
 // The answers live here, above the poll states, so a failed poll keeps them; the panel keys Body by workspace.
 const Body = ({ state, send, theme, compact }: BodyProps) => {
   const answers = useAnswers(send)
@@ -40,9 +54,8 @@ const Body = ({ state, send, theme, compact }: BodyProps) => {
     // A plan-less workspace with nothing to decide drops the To decide card rather than say so.
     const nothingToShow = issue === null && queue.length === 0 && answers.last === null && !requestsUnreadable
     return (
-      <>
-        {/* Above the plan rail, whose snapshot errors close the panel. */}
-        <AgentsCard agents={state.reply.snapshot.agents} />
+      // Agents sit above the plan rail, whose snapshot errors close the panel, unless attention comes first.
+      <Beside extra={<AgentsCard agents={state.reply.snapshot.agents} />} after={attentionFirst(state, compact)}>
         <PlanRail
           snapshot={state.reply.snapshot}
           toDecide={
@@ -63,7 +76,7 @@ const Body = ({ state, send, theme, compact }: BodyProps) => {
           errorColor={theme.colors.statusDanger}
           accentColor={theme.colors.accent}
         />
-      </>
+      </Beside>
     )
   }
   const notice = state.kind === 'reply' ? 'refused' : state.kind
@@ -85,6 +98,32 @@ export const AgentFlowPanel = ({ workspaceId, theme, layout }: PluginWorkspacePa
   const runningAgents = useRunningAgentSelection(getRunningAgents, selectRunningAgent, workspaceId)
   const answerRequest = useRpc(answerRequestRpc)
   const send = (requestId: string, answer: string) => answerRequest({ workspaceId: detailWorkspaceId, requestId, answer })
+  const navigation = (
+    <>
+      <RunningAgentPicker
+        choices={runningAgents.choices}
+        selected={runningAgents.selected}
+        onChoose={(chosenWorkspaceId) => {
+          void runningAgents.choose(chosenWorkspaceId).then((accepted) => {
+            if (accepted) setOpenedWorkspaceId(null)
+          })
+        }}
+        onOpen={setOpenedWorkspaceId}
+        onClear={() => {
+          runningAgents.clear()
+          setOpenedWorkspaceId(null)
+        }}
+        textColor={theme.colors.foreground}
+        accentColor={theme.colors.accent}
+      />
+      <ActiveIssueStrip
+        state={activeIssues}
+        textColor={theme.colors.foreground}
+        errorColor={theme.colors.statusDanger}
+        compact={layout.compact}
+      />
+    </>
+  )
   return (
     <ThemeColorsContext.Provider value={theme.colors}>
       <ScrollView
@@ -93,29 +132,9 @@ export const AgentFlowPanel = ({ workspaceId, theme, layout }: PluginWorkspacePa
         style={{ flex: 1, backgroundColor: theme.colors.surface0 }}
         contentContainerStyle={{ padding: layout.compact ? 16 : 24, gap: 20, maxWidth: 1360, width: '100%', alignSelf: 'center' }}
       >
-        <RunningAgentPicker
-          choices={runningAgents.choices}
-          selected={runningAgents.selected}
-          onChoose={(chosenWorkspaceId) => {
-            void runningAgents.choose(chosenWorkspaceId).then((accepted) => {
-              if (accepted) setOpenedWorkspaceId(null)
-            })
-          }}
-          onOpen={setOpenedWorkspaceId}
-          onClear={() => {
-            runningAgents.clear()
-            setOpenedWorkspaceId(null)
-          }}
-          textColor={theme.colors.foreground}
-          accentColor={theme.colors.accent}
-        />
-        <ActiveIssueStrip
-          state={activeIssues}
-          textColor={theme.colors.foreground}
-          errorColor={theme.colors.statusDanger}
-          compact={layout.compact}
-        />
-        <Body key={detailWorkspaceId} state={state} send={send} theme={theme} compact={layout.compact} />
+        <Beside extra={navigation} after={attentionFirst(state, layout.compact)}>
+          <Body key={detailWorkspaceId} state={state} send={send} theme={theme} compact={layout.compact} />
+        </Beside>
       </ScrollView>
     </ThemeColorsContext.Provider>
   )

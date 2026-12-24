@@ -8,7 +8,7 @@ import { useThemeColors } from './theme-context'
 export type AnswerReply = z.output<typeof answerRequestRpc.output>
 
 type FormReply = AnswerReply | { readonly kind: 'unreachable' }
-type Draft = { readonly answer: string; readonly reply: FormReply | null }
+type Draft = { readonly answer: string; readonly reply: FormReply | null; readonly sending?: boolean }
 type LastAnswer = { readonly requestId: string; readonly requestText: string; readonly reply: AnswerReply }
 
 export type Answers = {
@@ -41,7 +41,7 @@ export const replyText = (reply: FormReply): string => {
 
 // The drafts, the replies and the send guard live above the queue, keyed by request id, so a poll that
 // unmounts the queue (unreachable or refused) loses none of them; the panel keys this state by workspace.
-// The answer is sent exactly as typed or as offered: the daemon owns every rule on it.
+// A non-blank answer is sent exactly as typed or as offered: the daemon owns every other rule on it.
 // A press while a send waits, or once it is answered, never reaches the daemon; a refused or unreachable send
 // unlocks Send for a retry. The guard is a ref, so a second press in the same tick sees the first one.
 // `last` keeps the reply of the last answered send until the next press on Send.
@@ -54,18 +54,19 @@ export const useAnswers = (send: (requestId: string, answer: string) => Promise<
     setDrafts((current) => ({ ...current, [requestId]: { ...(current[requestId] ?? EMPTY), ...change } }))
   const settle = (requestId: string, reply: FormReply) => {
     if (reply.kind !== 'answered') locked.current.delete(requestId)
-    update(requestId, { reply })
+    update(requestId, { reply, sending: false })
   }
   return {
     draftOf,
     change: (requestId, answer) => update(requestId, { answer }),
     submit: (requestId, requestText) => {
-      if (locked.current.has(requestId)) return
+      const { answer } = draftOf(requestId)
+      if (locked.current.has(requestId) || answer.trim() === '') return
       locked.current.add(requestId)
       // The last message goes while this send waits for its reply.
-      update(requestId, { reply: null })
+      update(requestId, { reply: null, sending: true })
       setLast(null)
-      void send(requestId, draftOf(requestId).answer).then(
+      void send(requestId, answer).then(
         (reply) => {
           if (reply.kind === 'answered') setLast({ requestId, requestText, reply })
           settle(requestId, reply)
@@ -91,14 +92,20 @@ const FIELD = { minHeight: 44, padding: 12, borderRadius: 8, borderWidth: 1 } as
 
 // A tap on an option only fills the one answer field, so a typed answer replaces it and Send sends what the field holds.
 export const AnswerForm = ({ requestId, requestText, options, answers, textColor, accentColor }: AnswerFormProps) => {
-  const { answer, reply } = answers.draftOf(requestId)
+  const { answer, reply, sending } = answers.draftOf(requestId)
   const colors = useThemeColors()
   const button = { ...BUTTON, borderColor: colors.border }
   return (
     <View style={{ gap: 8 }}>
       {options.map((option, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: options are a fixed list per request and may repeat, so the index is the stable key
-        <Pressable key={index} accessibilityRole="button" onPress={() => answers.change(requestId, option)} style={button}>
+        <Pressable
+          // biome-ignore lint/suspicious/noArrayIndexKey: options are a fixed list per request and may repeat, so the index is the stable key
+          key={index}
+          accessibilityRole="button"
+          accessibilityState={{ selected: answer === option }}
+          onPress={() => answers.change(requestId, option)}
+          style={answer === option ? { ...button, borderColor: accentColor } : button}
+        >
           <Text style={{ color: textColor }}>{toDisplayText(option)}</Text>
         </Pressable>
       ))}
@@ -114,10 +121,11 @@ export const AnswerForm = ({ requestId, requestText, options, answers, textColor
       <Pressable
         testID={`send-${requestId}`}
         accessibilityRole="button"
+        disabled={sending || reply?.kind === 'answered'}
         onPress={() => answers.submit(requestId, requestText)}
         style={{ ...button, borderColor: accentColor, backgroundColor: accentColor }}
       >
-        <Text style={{ color: colors.accentForeground, fontWeight: '600' }}>Send</Text>
+        <Text style={{ color: colors.accentForeground, fontWeight: '600' }}>{sending ? 'Sending…' : 'Send'}</Text>
       </Pressable>
       {reply === null ? null : <Text style={{ color: textColor }}>{replyText(reply)}</Text>}
     </View>

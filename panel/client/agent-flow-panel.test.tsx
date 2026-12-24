@@ -2554,3 +2554,98 @@ describe('AgentFlowPanel running agent picker', () => {
     })
   })
 })
+
+describe('AgentFlowPanel compact attention', () => {
+  it('compact_attention_before_picker_issue_card_agents', async () => {
+    const invoke = async (method: string) => {
+      if (method === 'get-running-agents') {
+        return {
+          kind: 'running-agents',
+          choices: [{ workspaceId: 'w7', label: 'Running agent · w7', state: 'running' }],
+        }
+      }
+      if (method === 'get-active-issues') return activeReply('w8', '#7', 'Issue card title')
+      return snapshotReply({
+        title: 'Summary title',
+        summary: { segments: [] },
+        queue: [queued('r-1', 'Pending request')],
+        pendingTotal: 1,
+        agents: [{ role: 'dev-a', label: 'Dev A', state: 'Running' }],
+      })
+    }
+    const panel = await renderPanelWithHost(invoke, { compact: true })
+
+    const texts = panel.texts()
+    const summaryAt = texts.indexOf('Summary title')
+    const toDecideAt = texts.indexOf('To decide')
+    expect(summaryAt).toBeGreaterThanOrEqual(0)
+    expect(toDecideAt).toBeGreaterThan(summaryAt)
+    for (const text of ['Running agent · w7', 'Issue card title', 'Agents']) {
+      expect(texts.indexOf(text)).toBeGreaterThan(toDecideAt)
+    }
+    await panel.unmount()
+  })
+})
+
+describe('AgentFlowPanel answer button states', () => {
+  it('send_sending_then_disabled_answered', async () => {
+    let release!: (reply: unknown) => void
+    const invoke = async (method: string) => {
+      if (method === 'get-snapshot') {
+        return snapshotReply({ steps: [], queue: [queued('r-1', 'Which database?')] })
+      }
+      return new Promise((resolve) => {
+        release = resolve
+      })
+    }
+    const panel = await renderPanel(invoke)
+    await panel.changeText('answer-r-1', 'Use Postgres')
+
+    await panel.pressId('send-r-1')
+
+    expect(panel.texts()).toContain('Sending…')
+    expect(panel.propsOf('send-r-1').disabled).toBe(true)
+    await act(async () => {
+      release({ kind: 'answered', delivered: true })
+    })
+    expect(panel.texts()).not.toContain('Sending…')
+    expect(panel.propsOf('send-r-1').disabled).toBe(true)
+    await panel.unmount()
+  })
+
+  it('blank_answer_not_sent_editable', async () => {
+    const calls: string[] = []
+    const invoke = async (method: string) => {
+      calls.push(method)
+      return method === 'get-snapshot'
+        ? snapshotReply({ steps: [], queue: [queued('r-1', 'Which database?')] })
+        : { kind: 'answered', delivered: true }
+    }
+    const panel = await renderPanel(invoke)
+    await panel.changeText('answer-r-1', '   ')
+
+    await panel.pressId('send-r-1')
+
+    expect(calls).not.toContain('answer-request')
+    expect(panel.valueOf('answer-r-1')).toBe('   ')
+    expect(panel.propsOf('answer-r-1').editable).not.toBe(false)
+    // The refused press must not lock the request.
+    await panel.changeText('answer-r-1', 'Use Postgres')
+    await panel.pressId('send-r-1')
+    expect(calls).toContain('answer-request')
+    await panel.unmount()
+  })
+
+  it('picked_option_selected', async () => {
+    const request = { ...queued('r-1', 'Which database?'), options: ['Option A', 'Option B'] }
+    const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [request] }))
+
+    await panel.press('Option B')
+
+    expect(panel.pressablePropsOf('Option B').accessibilityState).toEqual({ selected: true })
+    expect(panel.pressablePropsOf('Option A').accessibilityState).toEqual({ selected: false })
+    expect(panel.pressableStyleOf('Option B').borderColor).toBe('#08f')
+    expect(panel.pressableStyleOf('Option A').borderColor).toBe('#333')
+    await panel.unmount()
+  })
+})

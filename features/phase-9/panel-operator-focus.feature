@@ -3,6 +3,32 @@
 @feature:panel-operator-focus
 Feature: Keep operator attention and answering usable
 
+  @scenario:S1
+  Scenario: Compact attention comes before navigation and agents
+    Given a compact panel with a summary, a pending request, agent choices, an issue card and an Agents card
+    When the operator opens the Agent Flow panel
+    Then the summary and To decide render above the agent picker, issue card and Agents card
+
+  @scenario:S4
+  Scenario: Sending and answered states are visible on the answer button
+    Given a pending request with a valid answer
+    When the operator sends the answer
+    Then the button reads "Sending…" while the send is pending
+    And once answered the button is disabled
+
+  @scenario:S5
+  Scenario: A blank answer cannot be sent
+    Given a pending request with a blank answer
+    When the operator presses Send
+    Then no answer is saved for the request
+    And the answer field remains editable
+
+  @scenario:S6
+  Scenario: A picked option is marked selected
+    Given a pending request with two offered options
+    When the operator picks one option
+    Then that option is marked selected
+
   @scenario:S7
   Scenario: One tap sends an answer while the phone keyboard is open
     Given a phone with its keyboard open and a valid answer entered
