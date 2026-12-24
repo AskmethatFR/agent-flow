@@ -36,7 +36,7 @@ The compact panel opened directly on the full plan rail, so a phone operator had
 | Lines | scenarios line only when a cucumber-js fact exists (`N of M scenarios green (verified)`); contradicted/proposed lines with singular/plural wording and omitted at zero; waiting line from `waitingSentenceOf` (`Nothing is waiting for you.` when empty, absent when requests are unreadable) | same waiting sentence as the verdict; no unavailable count ever renders |
 | Counts | contradicted claims are the `contradicted` facts over all steps; proposed steps are `origin: proposed` with status `todo` | an approved proposed step is ordinary progress; a waiting one is counted once |
 | Wire | `SnapshotSummarySchema` mirrors the field and stays optional (`panel/shared/snapshot-rpc.ts`) | the type-equality pin holds core and wire equal |
-| Compact panel | when compact and `summary` is present, `PlanRail` renders the summary card first, with an "Open plan and decisions" button (at least 44 px tall); choosing it swaps the summary for the existing compact plan card with its To decide card, step rows and detail buttons | the full plan and step details stay hidden until chosen; a snapshot without `summary` keeps the old compact layout |
+| Compact panel | when compact and `summary` is present, `PlanRail` renders the summary card first, with an "Open plan and decisions" button (at least 44 px tall); choosing it swaps the summary for a "Back to summary" button, the compact plan card (step rows and detail buttons; a second tap closes an open step) and then its To decide card | the full plan and step details stay hidden until chosen; a snapshot without `summary` keeps the old compact layout |
 
 ### Considered and rejected
 

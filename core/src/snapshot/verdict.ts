@@ -14,6 +14,7 @@ export type VerdictInput = {
   readonly queue: readonly { readonly waitingTime: TimeSpent | null; readonly origin?: 'request' | 'detected' }[]
   readonly omittedRequests: number
   readonly requestsUnreadable: boolean
+  readonly scenarios?: { readonly green: number; readonly total: number }
 }
 
 export type WaitingInput = Pick<VerdictInput, 'queue' | 'omittedRequests' | 'requestsUnreadable'>
@@ -53,22 +54,33 @@ export const placementOf = (steps: readonly VerdictStep[], currentStepId: string
   }
 }
 
-const stepSentenceOf = (input: VerdictInput): string => {
+const stepClauseOf = (input: VerdictInput): string => {
   const placement = placementOf(visibleStepsOf(input.steps), input.currentStepId)
   if (placement === null) return ''
   const position = `${placement.position}, ${placement.title}`
-  return placement.timeSpent === null ? `${position}.` : `${position} for ${placement.timeSpent}.`
+  return placement.timeSpent === null ? position : `${position} for ${placement.timeSpent}`
 }
 
-export const waitingSentenceOf = (input: WaitingInput): string => {
+export const scenariosLineOf = (scenarios: VerdictInput['scenarios']): string | undefined =>
+  scenarios === undefined ? undefined : `${scenarios.green} of ${scenarios.total} scenarios green (verified)`
+
+const waitingClauseOf = (input: WaitingInput): string => {
   if (input.requestsUnreadable) return ''
   const count = input.queue.length + input.omittedRequests
-  if (count === 0) return 'Nothing is waiting for you.'
+  if (count === 0) return 'nothing is waiting for you'
   const oldest = input.queue[0]?.waitingTime
   const wait = oldest === null || oldest === undefined ? '' : `, the oldest for ${minutesOf(oldest)}`
   const subject = count === 1 ? 'decision is' : 'decisions are'
-  return `${count} ${subject} waiting for you${wait}.`
+  return `${count} ${subject} waiting for you${wait}`
 }
 
+// Clauses join with semicolons: the step and waiting clauses hold commas of their own.
+const sentenceOf = (clauses: readonly string[]): string => {
+  const text = clauses.filter((clause) => clause !== '').join('; ')
+  return text === '' ? '' : `${text.charAt(0).toUpperCase()}${text.slice(1)}.`
+}
+
+export const waitingSentenceOf = (input: WaitingInput): string => sentenceOf([waitingClauseOf(input)])
+
 export const verdictOf = (input: VerdictInput): string =>
-  [stepSentenceOf(input), waitingSentenceOf(input)].filter((part) => part !== '').join(' ')
+  sentenceOf([stepClauseOf(input), scenariosLineOf(input.scenarios) ?? '', waitingClauseOf(input)])

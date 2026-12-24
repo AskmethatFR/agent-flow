@@ -43,14 +43,15 @@ When('the agent stops', async function (this: PanelWorld) {
 })
 
 Then('the current step shows {string} as running', function (this: PanelWorld, role: string) {
-  assert.deepEqual(agentAfterCurrent(this), [`Agent: ${role}`, 'running'], JSON.stringify(this.texts))
+  assert.equal(role, 'dev-a')
+  assert.deepEqual(agentAfterCurrent(this), ['Agent: Dev A', 'Running'], JSON.stringify(this.texts))
 })
 
 Then('the current step shows the agent as stopped', function (this: PanelWorld) {
-  assert.deepEqual(agentAfterCurrent(this), ['Agent: dev-a', 'stopped'], JSON.stringify(this.texts))
+  assert.deepEqual(agentAfterCurrent(this), ['Agent: Dev A', 'Stopped'], JSON.stringify(this.texts))
 })
 
 Then('the current step shows the agent as stopped without reopening the panel', function (this: PanelWorld) {
-  assert.deepEqual(agentAfterCurrent(this), ['Agent: dev-a', 'stopped'], JSON.stringify(this.texts))
-  assert.ok(!this.texts.includes('running'), JSON.stringify(this.texts))
+  assert.deepEqual(agentAfterCurrent(this), ['Agent: Dev A', 'Stopped'], JSON.stringify(this.texts))
+  assert.ok(!this.texts.includes('Running'), JSON.stringify(this.texts))
 })

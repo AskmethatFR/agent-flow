@@ -107,8 +107,8 @@ export type RenderedPanel = {
   surface(): unknown
   rootPadding(): unknown
   press(content: string): Promise<void>
-  // The style of the Pressable that holds the content: its hit area.
-  pressableStyleOf(content: string): Record<string, unknown>
+  // The style of the Pressable that holds the content: its hit area, at rest or while held down.
+  pressableStyleOf(content: string, pressed?: boolean): Record<string, unknown>
   // The props of the Pressable that holds the content: what it announces.
   pressablePropsOf(content: string): Record<string, unknown>
   // The props of the Text that shows the content.
@@ -131,6 +131,13 @@ export type RenderedPanel = {
 }
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+// A Pressable may give its style as a function of its pressed state.
+const styleWhen = (style: unknown, pressed: boolean): Record<string, unknown> =>
+  ((typeof style === 'function' ? (style as (state: { pressed: boolean }) => unknown)({ pressed }) : style) ?? {}) as Record<
+    string,
+    unknown
+  >
 
 export const renderPanel = async (
   invoke: Invoke,
@@ -172,7 +179,7 @@ export const renderPanel = async (
         ;(pressable.props.onPress as () => void)()
       })
     },
-    pressableStyleOf: (content) => (pressableHolding(content).props.style ?? {}) as Record<string, unknown>,
+    pressableStyleOf: (content, pressed = false) => styleWhen(pressableHolding(content).props.style, pressed),
     pressablePropsOf: (content) => pressableHolding(content).props as Record<string, unknown>,
     textPropsOf: (content) =>
       findText(renderer.json(), content)?.props ?? {},
@@ -182,7 +189,7 @@ export const renderPanel = async (
         .map((node) => ({
           type: hostType(node),
           horizontal: node.props.horizontal,
-          style: { ...(node.props.style ?? {}), ...(node.props.contentContainerStyle ?? {}) },
+          style: { ...styleWhen(node.props.style, false), ...(node.props.contentContainerStyle ?? {}) },
         })),
     changeText: async (testID, text) => {
       const field = renderer.find((node) => (node.type as string) === 'TextInput' && node.props.testID === testID)

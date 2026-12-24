@@ -3132,6 +3132,9 @@ describe('buildSnapshot summary field', () => {
       proposedSteps: '1 proposed step',
       waiting: '1 decision is waiting for you.',
     })
+    expect(snapshot.verdict).toBe(
+      'Step 2 of 2, Implementation for 38 min; 3 of 5 scenarios green (verified); 1 decision is waiting for you.',
+    )
   })
 
   it.each([{ unavailable: 'missing' }, { unavailable: 'unreadable' }] as const)(

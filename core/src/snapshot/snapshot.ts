@@ -30,7 +30,7 @@ import type { ParsedMutationReport } from './mutation-report'
 import { observedStepsOf } from './observed'
 import type { ObservedEntry } from './observed'
 import { summaryOf } from './summary'
-import type { SnapshotSummary } from './summary'
+import type { SnapshotSummary, SummaryInput } from './summary'
 import { readTestReport } from './test-report'
 import type { ParsedTestReport } from './test-report'
 import { instantOf, timeSpentOf, waitingTimeFrom } from './time-spent'
@@ -804,22 +804,6 @@ const planlessSnapshotOf = (files: SnapshotFiles, parts: PlanlessParts): Snapsho
   }
 }
 
-const verdictFieldsOf = (
-  steps: readonly SnapshotStep[],
-  current: PlanStep | null,
-  queue: readonly QueuedRequest[],
-  omitted: number,
-  requestsUnreadable: boolean,
-): { readonly verdict: string } => ({
-  verdict: verdictOf({
-    steps,
-    currentStepId: current?.id ?? null,
-    queue,
-    omittedRequests: omitted,
-    requestsUnreadable,
-  }),
-})
-
 // The queue is read before the drift items join it: detected drift never pauses a role.
 // shortcut: past the cap of 50 requests, an omitted blocking request pauses nothing; count omitted ones if that shows.
 const roleContextOf = (
@@ -839,24 +823,10 @@ const scenariosOf = (facts: readonly VerifiedFact[]): ScenarioCount | undefined 
 const scenariosFieldOf = (scenarios: ScenarioCount | undefined): { readonly scenarios?: ScenarioCount } =>
   scenarios === undefined ? {} : { scenarios }
 
-type SummaryFieldsInput = {
-  readonly steps: readonly SnapshotStep[]
-  readonly current: PlanStep | null
-  readonly queue: readonly QueuedRequest[]
-  readonly omitted: number
-  readonly requestsUnreadable: boolean
-  readonly scenarios: ScenarioCount | undefined
-}
-
-const summaryFieldOf = (input: SummaryFieldsInput): { readonly summary: SnapshotSummary } => ({
-  summary: summaryOf({
-    steps: input.steps,
-    currentStepId: input.current?.id ?? null,
-    queue: input.queue,
-    omittedRequests: input.omitted,
-    requestsUnreadable: input.requestsUnreadable,
-    ...(input.scenarios === undefined ? {} : { scenarios: input.scenarios }),
-  }),
+// The verdict and the summary read one input, so they never disagree on a count or a step.
+const glanceFieldsOf = (input: SummaryInput): { readonly verdict: string; readonly summary: SnapshotSummary } => ({
+  verdict: verdictOf(input),
+  summary: summaryOf(input),
 })
 
 export const buildSnapshot = (
@@ -917,15 +887,22 @@ export const buildSnapshot = (
   const shownQueue = withStepTitles([...queue, ...shownDrift], plan.steps)
   const omitted = omittedRequests + drift.items.length - shownDrift.length
   const scenarios = scenariosOf(factLines.verified)
+  const currentStepId = current?.id ?? null
   return {
     issue: plan.issue,
     title: plan.title,
     ...branchFieldsOf(files.worktreeBranch),
-    ...verdictFieldsOf(steps, current, shownQueue, omitted, requestsUnreadable),
-    ...summaryFieldOf({ steps, current, queue: shownQueue, omitted, requestsUnreadable, scenarios }),
+    ...glanceFieldsOf({
+      steps,
+      currentStepId,
+      queue: shownQueue,
+      omittedRequests: omitted,
+      requestsUnreadable,
+      ...scenariosFieldOf(scenarios),
+    }),
     ...scenariosFieldOf(scenarios),
     steps,
-    currentStepId: current?.id ?? null,
+    currentStepId,
     ...stepPositionFieldOf(plan.steps, current),
     currentAgent,
     agents: agentsOf(plan.steps, roleContextOf(queue, currentAgent, current, looping), models),

@@ -1,5 +1,6 @@
 import { Text, View } from 'react-native'
 import { toDisplayText } from './display-text.ts'
+import { ExpandableText } from './expandable-text'
 import { pillStyle, useThemeColors } from './theme-context'
 import type { ThemeColors } from './theme-context'
 import type { SnapshotReply } from './use-snapshot-polling.ts'
@@ -56,7 +57,14 @@ export const FactDetail = ({ fact: { origin, source, label, age }, textColor }: 
   )
 }
 
+// The Agents card's row for a role: one source for its label and state, so every surface reads the same.
+export const agentRowOf = (agents: Snapshot['agents'], role: string) => agents?.find((agent) => agent.role === role)
+
+export const roleLabelOf = (agents: Snapshot['agents'], role: string): string => agentRowOf(agents, role)?.label ?? role
+
 type StepDetailProps = {
+  agents: Snapshot['agents']
+  heading: string
   status: Snapshot['steps'][number]['status']
   ranTool: Snapshot['steps'][number]['ranTool']
   decisions: readonly Decision[]
@@ -65,12 +73,14 @@ type StepDetailProps = {
   textColor: string
 }
 
-const DecisionBlock = ({ decision: { at, title, why, rejected, role, model, kind = 'decision', confidence }, textColor }: { decision: Decision; textColor: string }) => {
+type DecisionBlockProps = { decision: Decision; agents: Snapshot['agents']; textColor: string }
+
+const DecisionBlock = ({ decision: { at, title, why, rejected, role, model, kind = 'decision', confidence }, agents, textColor }: DecisionBlockProps) => {
   const colors = useThemeColors()
   return (
     <View style={blockStyle(colors)}>
       <Text style={{ color: textColor, fontSize: 14, fontWeight: '500' }}>{toDisplayText(title)}</Text>
-      <Text style={{ color: textColor, fontSize: 13 }}>{`Why: ${toDisplayText(why)}`}</Text>
+      <ExpandableText prefix="Why: " text={why} style={{ color: textColor, fontSize: 13 }} />
       {rejected.length === 0 ? null : (
         <Text style={{ color: textColor, fontSize: 13 }}>{`Rejected: ${toDisplayText(rejected.join(' · '))}`}</Text>
       )}
@@ -79,7 +89,7 @@ const DecisionBlock = ({ decision: { at, title, why, rejected, role, model, kind
           <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(at)}</Text>
         )}
         <Text style={{ ...pillStyle, ...kindTagBordersOf(colors)[kind], borderWidth: 1, color: textColor }}>{KIND_LABELS[kind]}</Text>
-        <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(role)}</Text>
+        <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(roleLabelOf(agents, role))}</Text>
         {typeof model !== 'string' ? null : (
           <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(model)}</Text>
         )}
@@ -89,16 +99,21 @@ const DecisionBlock = ({ decision: { at, title, why, rejected, role, model, kind
   )
 }
 
-export const StepDetail = ({ status, ranTool, decisions, omittedDecisions, facts, textColor }: StepDetailProps) => (
+const factList = (facts: readonly Fact[], textColor: string) =>
+  facts.map((fact) => <FactDetail key={`${fact.origin}-${fact.source}-${fact.label}`} fact={fact} textColor={textColor} />)
+
+export const StepDetail = ({ agents, heading, status, ranTool, decisions, omittedDecisions, facts, textColor }: StepDetailProps) => (
   <View>
+    <Text accessibilityRole="header" style={{ color: textColor, fontSize: 16, fontWeight: '600' }}>
+      {heading}
+    </Text>
+    {factList(facts.filter((fact) => fact.origin === 'contradicted'), textColor)}
     {decisions.length === 0 ? <Text style={{ color: textColor, fontSize: 14 }}>No decisions yet.</Text> : null}
     {decisions.map((decision) => (
-      <DecisionBlock key={`${decision.role}-${decision.title}-${decision.why}`} decision={decision} textColor={textColor} />
+      <DecisionBlock key={`${decision.role}-${decision.title}-${decision.why}`} decision={decision} agents={agents} textColor={textColor} />
     ))}
     {omittedDecisions === 0 ? null : <Text style={{ color: textColor }}>{`Decisions not shown: ${omittedDecisions}`}</Text>}
-    {facts.map((fact) => (
-      <FactDetail key={`${fact.origin}-${fact.source}-${fact.label}`} fact={fact} textColor={textColor} />
-    ))}
+    {factList(facts.filter((fact) => fact.origin !== 'contradicted'), textColor)}
     {status === 'done' && ranTool === false ? (
       <Text style={{ color: textColor }}>
         {toDisplayText('No test or mutation tool ran in this step, so it has no verified fact.')}

@@ -275,15 +275,15 @@ describe('AgentFlowPanel states', () => {
     await panel.unmount()
   })
 
-  it('shows the empty-plan copy and the errors when a rejected plan has no steps', async () => {
+  it('shows the fix guidance and the errors, without the empty-plan copy, when a plan is rejected', async () => {
     const errors = [{ file: 'plan.json', location: null, field: null, message: 'malformed' }]
     const panel = await renderPanel(async () =>
       snapshotReply({ issue: null, title: null, steps: [], errors }),
     )
 
     const texts = panel.texts()
-    expect(texts).toContain('No steps yet.')
-    expect(texts).toContain('plan.json · malformed')
+    expect(texts).not.toContain('No steps yet.')
+    expect(texts.slice(1)).toEqual(['Snapshot errors', 'Fix .agent-flow/plan.json: correct what each line below names.', 'plan.json · malformed'])
     expect(texts).not.toContain('#42')
     await panel.unmount()
   })
@@ -333,17 +333,36 @@ describe('AgentFlowPanel states', () => {
       await panel.unmount()
     })
 
-    it('keeps the last good plan on screen no longer than the next reply: a later failure shows unreachable', async () => {
+    it('keeps the last good plan on screen with a Retrying banner when a later poll fails, until one succeeds', async () => {
       let failing = false
       const invoke = vi.fn(async () => {
         if (failing) throw new Error('down')
         return snapshotReply()
       })
       const panel = await renderPanel(invoke)
-      expect(panel.texts()).toContain('Add login')
+      const shown = panel.texts()
+      expect(shown).toContain('Add login')
 
       failing = true
       await settle(2_000)
+      expect(panel.texts()).toContain('The Agent Flow server did not answer. Retrying.')
+      expect(panel.texts().filter((text) => !text.includes('Retrying'))).toEqual(shown)
+
+      failing = false
+      await settle(2_000)
+      expect(panel.texts()).toEqual(shown)
+      await panel.unmount()
+    })
+
+    it('never shows the previous workspace snapshot when the first poll of a new one fails', async () => {
+      const invoke = vi.fn(async (_method: string, input: unknown) => {
+        if ((input as { workspaceId: string }).workspaceId === 'w2') throw new Error('down')
+        return snapshotReply()
+      })
+      const panel = await renderPanel(invoke, { workspaceId: 'w1' })
+      expect(panel.texts()).toContain('Add login')
+
+      await panel.update('w2')
       expect(panel.texts()).toEqual(['No active issues.', 'The Agent Flow server did not answer. Retrying.'])
       await panel.unmount()
     })
@@ -377,6 +396,33 @@ describe('AgentFlowPanel agent text', () => {
     expect(texts).toContain('Sevil')
     expect(texts).toContain(`${'y'.repeat(199)}…`)
     expect(texts).toContain('fevil · levil · devil · mevil')
+    await panel.unmount()
+  })
+
+  it('expanded_hostile_stripped_others_bounded', async () => {
+    const long = `\u202e${'y'.repeat(300)}\u0007`
+    const panel = await renderPanel(async () => snapshotReply({ queue: [queued('r-1', long), queued('r-2', long)] }))
+
+    await panel.press('Show more')
+
+    const texts = panel.texts()
+    expect(texts).toContain(`Request: ${'y'.repeat(300)}`)
+    expect(texts).toContain(`Request: ${'y'.repeat(199)}…`)
+    expect(texts.filter((text) => text === 'Show less')).toHaveLength(1)
+    expect(panel.pressablePropsOf('Show less').accessibilityState).toEqual({ expanded: true })
+
+    await panel.press('Show less')
+
+    expect(panel.texts()).not.toContain(`Request: ${'y'.repeat(300)}`)
+    expect(panel.texts().filter((text) => text === 'Show more')).toHaveLength(2)
+    await panel.unmount()
+  })
+
+  it('offers no toggle for text that only loses control characters', async () => {
+    const panel = await renderPanel(async () => snapshotReply({ queue: [queued('r-1', `\u202e${'y'.repeat(200)}\u0007`)] }))
+
+    expect(panel.texts()).toContain(`Request: ${'y'.repeat(200)}`)
+    expect(panel.texts()).not.toContain('Show more')
     await panel.unmount()
   })
 
@@ -448,7 +494,7 @@ describe('AgentFlowPanel time spent', () => {
   it('shows the time label of the step in progress and marks it as current in the accent colour', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [inProgress], currentStepId: 's1' }))
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'Step 1 · Implement', 'No decisions yet.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current'])
     expect(panel.styleOf('Current')?.color).toBe('#08f')
     expect(panel.styleOf('38 min')?.color).toBe('#fff')
     await panel.unmount()
@@ -585,6 +631,7 @@ describe('AgentFlowPanel step detail', () => {
       'Add login',
       'Design',
       'Upcoming',
+      'Step 1 · Design',
       'Use zod',
       'Why: one schema for both sides',
       'Rejected: io-ts · yup',
@@ -882,6 +929,7 @@ describe('AgentFlowPanel step facts', () => {
       'No active issues.',
       'To decide',
       'Nothing to decide.',
+      'Step 1 · Design',
       'Use zod',
       'Why: one schema for both sides',
       'Rejected: io-ts',
@@ -938,13 +986,14 @@ describe('AgentFlowPanel step facts', () => {
     await panel.press('Design')
 
     const texts = panel.texts()
-    const start = texts.indexOf('Verified')
-    expect(texts.slice(start, start + 6)).toEqual([
-      'Verified',
-      '3 of 5 passed',
-      'Source: vitest',
+    const start = texts.indexOf('Contradicted')
+    expect(texts.slice(start, start + 7)).toEqual([
       'Contradicted',
       label,
+      'Source: vitest',
+      'No decisions yet.',
+      'Verified',
+      '3 of 5 passed',
       'Source: vitest',
     ])
     await panel.unmount()
@@ -965,7 +1014,7 @@ describe('AgentFlowPanel step facts', () => {
 
     await panel.press('Design')
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Design', 'Upcoming'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'Step 1 · Design', 'No decisions yet.', '#42', 'Add login', 'Design', 'Upcoming'])
     await panel.unmount()
   })
 
@@ -979,6 +1028,7 @@ describe('AgentFlowPanel step facts', () => {
       'No active issues.',
       'To decide',
       'Nothing to decide.',
+      'Step 1 · Design',
       'No decisions yet.',
       'No test or mutation tool ran in this step, so it has no verified fact.',
       '#42',
@@ -999,6 +1049,7 @@ describe('AgentFlowPanel step facts', () => {
       'No active issues.',
       'To decide',
       'Nothing to decide.',
+      'Step 1 · Design',
       'No decisions yet.',
       'Declared',
       'scenario 4 is almost done',
@@ -1021,7 +1072,7 @@ describe('AgentFlowPanel step facts', () => {
 
     await panel.press('Design')
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Design', expected])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'Step 1 · Design', 'No decisions yet.', '#42', 'Add login', 'Design', expected])
     await panel.unmount()
   })
 
@@ -1031,7 +1082,7 @@ describe('AgentFlowPanel step facts', () => {
 
     await panel.press('Design')
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Design', 'Done'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'Step 1 · Design', 'No decisions yet.', '#42', 'Add login', 'Design', 'Done'])
     await panel.unmount()
   })
 
@@ -1045,6 +1096,7 @@ describe('AgentFlowPanel step facts', () => {
       'No active issues.',
       'To decide',
       'Nothing to decide.',
+      'Step 1 · Design',
       'No decisions yet.',
       'Verified',
       '3 of 5 passing',
@@ -1100,8 +1152,8 @@ describe('AgentFlowPanel to decide queue', () => {
     const queue = [queued('r-1', 'First'), queued('r-2', 'Second'), queued('r-3', 'Third')]
     const panel = await renderPanel(async () => snapshotReply({ queue, pendingTotal: 3 }))
 
-    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '3'])
-    expect(panel.textPropsOf('3').style).toMatchObject({ backgroundColor: '#fa0', color: '#000' })
+    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '3 pending'])
+    expect(panel.textPropsOf('3 pending').style).toMatchObject({ backgroundColor: '#fa0', color: '#000' })
     await panel.unmount()
   })
 
@@ -1110,7 +1162,7 @@ describe('AgentFlowPanel to decide queue', () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue, omittedRequests: 1, pendingTotal: 51 }))
 
     const section = panel.textsIn('to-decide')
-    expect(section.slice(0, 2)).toEqual(['To decide', '51'])
+    expect(section.slice(0, 2)).toEqual(['To decide', '51 pending'])
     expect(section.at(-1)).toBe('Requests not shown: 1')
     await panel.unmount()
   })
@@ -1118,8 +1170,8 @@ describe('AgentFlowPanel to decide queue', () => {
   it('badge_shows_0_muted', async () => {
     const panel = await renderPanel(async () => snapshotReply({ pendingTotal: 0 }))
 
-    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '0'])
-    expect(panel.textPropsOf('0').style).toMatchObject({ backgroundColor: '#333', color: '#aaa' })
+    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '0 pending'])
+    expect(panel.textPropsOf('0 pending').style).toMatchObject({ backgroundColor: '#333', color: '#aaa' })
     await panel.unmount()
   })
 
@@ -1133,10 +1185,10 @@ describe('AgentFlowPanel to decide queue', () => {
         snapshotReply({ queue: answered ? [second] : [first, second], pendingTotal: answered ? 1 : 2 }),
       )
 
-      expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '2'])
+      expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '2 pending'])
       answered = true
       await settle(2_000)
-      expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '1'])
+      expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '1 pending'])
       await panel.unmount()
     } finally {
       vi.useRealTimers()
@@ -1148,7 +1200,7 @@ describe('AgentFlowPanel to decide queue', () => {
     const panel = await renderPanel(async () => snapshotReply({ queue, pendingTotal: 2 }))
 
     const section = panel.textsIn('to-decide')
-    expect(section.slice(0, 2)).toEqual(['To decide', '2'])
+    expect(section.slice(0, 2)).toEqual(['To decide', '2 pending'])
     expect(section.indexOf('Request: Request r-b')).toBeLessThan(section.indexOf('Request: Request r-a'))
     await panel.unmount()
   })
@@ -1166,7 +1218,7 @@ describe('AgentFlowPanel to decide queue', () => {
     const item = { ...queued('r-1', 'daemon/src/main.ts'), step: null, type: 'out_of_scope', origin: 'detected' }
     const panel = await renderPanel(async () => snapshotReply({ queue: [item], pendingTotal: 1 }))
 
-    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '1'])
+    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '1 pending'])
     expect(panel.textsIn('plan-steps-row').filter((text) => text.endsWith(' to decide'))).toEqual([])
     await panel.unmount()
   })
@@ -1237,6 +1289,7 @@ describe('AgentFlowPanel to decide queue', () => {
     expect(panel.texts()).toEqual([
       'No active issues.',
       'To decide',
+      'Blocking',
       'Request: Is the link valid on two devices?',
       'Question · dev-a · s4',
       '38 min',
@@ -1265,7 +1318,7 @@ describe('AgentFlowPanel to decide queue', () => {
   it('shows no waiting line for a request with no waiting time', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [queued('r-1', 'No instant')] }))
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Request: No instant', 'Question · dev-a · s4', 'Blocking', 'Send', '#42', 'Add login', 'No steps yet.'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Blocking', 'Request: No instant', 'Question · dev-a · s4', 'Blocking', 'Send', '#42', 'Add login', 'No steps yet.'])
     await panel.unmount()
   })
 
@@ -1293,6 +1346,7 @@ describe('AgentFlowPanel to decide queue', () => {
     expect(panel.texts()).toEqual([
       'No active issues.',
       'To decide',
+      'Blocking',
       'Request: No instant',
       'Question · dev-a · s4',
       'Blocking',
@@ -1405,6 +1459,7 @@ describe('AgentFlowPanel to decide queue', () => {
     expect(panel.texts()).toEqual([
       'No active issues.',
       'To decide',
+      'Blocking',
       'Request: Which table?',
       'Question · dev-a · s4',
       '38 min',
@@ -1419,7 +1474,7 @@ describe('AgentFlowPanel to decide queue', () => {
     await panel.unmount()
   })
 
-  it('marks only the blocking request with a Blocking line in the accent colour, after its own rows', async () => {
+  it('marks only the blocking request with a Blocking line in the warning colour, after its own rows', async () => {
     const queue = [queued('r-1', 'Approve the rollout?', waiting), { ...queued('r-2', 'FYI only'), blocking: false }]
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue }))
 
@@ -1427,6 +1482,7 @@ describe('AgentFlowPanel to decide queue', () => {
     expect(texts.slice(0, texts.indexOf('#42'))).toEqual([
       'No active issues.',
       'To decide',
+      'Blocking',
       'Request: Approve the rollout?',
       'Question · dev-a · s4',
       '38 min',
@@ -1436,7 +1492,7 @@ describe('AgentFlowPanel to decide queue', () => {
       'Question · dev-a · s4',
       'Send',
     ])
-    expect(panel.styleOf('Blocking')?.color).toBe('#08f')
+    expect(panel.textPropsOf('Blocking').style).toMatchObject({ backgroundColor: '#fa0', color: '#000' })
     expect(panel.styleOf('Request: Approve the rollout?')?.color).toBe('#fff')
     expect(panel.styleOf('Request: FYI only')?.color).toBe('#fff')
     await panel.unmount()
@@ -1456,15 +1512,16 @@ describe('AgentFlowPanel to decide queue', () => {
 
     expect(panel.texts()).toEqual([
       'No active issues.',
+      'Snapshot errors',
+      'Fix .agent-flow/plan.json: correct what each line below names.',
+      'plan.json · malformed',
       'To decide',
+      'Blocking',
       'Request: Which table?',
       'Question · dev-a · s4',
       '38 min',
       'Blocking',
       'Send',
-      'No steps yet.',
-      'Snapshot errors',
-      'plan.json · malformed',
     ])
     await panel.unmount()
   })
@@ -1551,14 +1608,14 @@ describe('AgentFlowPanel current agent', () => {
   it.each(['running', 'stopped', 'unknown'])('shows the role and the %s state right after the Current marker', async (state) => {
     const panel = await renderPanel(async () => withAgent(agentOf(state)))
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current', 'Agent: dev-a', state])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'Step 1 · Implement', 'No decisions yet.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current', 'Agent: dev-a', state])
     await panel.unmount()
   })
 
   it('shows no agent line and keeps the row intact when the snapshot has no current agent', async () => {
     const panel = await renderPanel(async () => withAgent(null))
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'Step 1 · Implement', 'No decisions yet.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current'])
     await panel.unmount()
   })
 
@@ -1592,11 +1649,11 @@ describe('AgentFlowPanel current agent', () => {
     await panel.unmount()
   })
 
-  it('draws the role and the state in the foreground colour whatever the state', async () => {
+  it('draws the role in the foreground and the state muted, as the Agents card does, whatever the state', async () => {
     for (const state of ['running', 'stopped', 'unknown']) {
       const panel = await renderPanel(async () => withAgent(agentOf(state)))
       expect(panel.styleOf('Agent: dev-a')?.color).toBe('#fff')
-      expect(panel.styleOf(state)?.color).toBe('#fff')
+      expect(panel.styleOf(state)?.color).toBe('#aaa')
       await panel.unmount()
     }
   })
@@ -1731,6 +1788,21 @@ describe('AgentFlowPanel answer form', () => {
     await panel.unmount()
   })
 
+  it('one_tap_send_keyboard_open', async () => {
+    const { calls, invoke } = hostAnswering({ kind: 'answered', delivered: true }, () => [queued('r-1', 'Which database?')])
+    const panel = await renderPanel(invoke, { compact: true })
+
+    expect(panel.propsOf('panel-scroll').keyboardShouldPersistTaps).toBe('handled')
+    await panel.changeText('answer-r-1', 'Use Postgres')
+    await panel.pressId('send-r-1')
+
+    expect(calls.filter(({ method }) => method === 'answer-request')).toEqual([
+      { method: 'answer-request', input: { workspaceId: 'w1', requestId: 'r-1', answer: 'Use Postgres' } },
+    ])
+    expect(panel.texts()).toContain('Answer sent.')
+    await panel.unmount()
+  })
+
   it.each([
     ['Which database?', 'Answer to Which database?'],
     ['‮evil\u0007', 'Answer to evil'],
@@ -1855,16 +1927,16 @@ describe('AgentFlowPanel answer form', () => {
     }
 
     it.each([
-      ['gets no answer', () => Promise.reject(new Error('down'))],
-      ['is refused', () => ({ kind: 'refused', reason: 'unknown-worktree' })],
-    ])('keeps a typed draft through a poll that %s', async (_outcome, outage) => {
+      ['gets no answer', () => Promise.reject(new Error('down')), true],
+      ['is refused', () => ({ kind: 'refused', reason: 'unknown-worktree' }), false],
+    ])('keeps a typed draft through a poll that %s', async (_outcome, outage, snapshotStays) => {
       const { state, invoke } = hostWithOutage(outage)
       const panel = await renderPanel(invoke)
       await panel.changeText('answer-r-1', 'Use Postgres')
 
       state.down = true
       await settle(2_000)
-      expect(panel.texts()).toHaveLength(2)
+      expect(panel.texts().includes('Add login')).toBe(snapshotStays)
       state.down = false
       await settle(2_000)
 
@@ -1936,6 +2008,7 @@ describe('AgentFlowPanel answer form', () => {
       expect(texts.slice(0, texts.indexOf('#42'))).toEqual([
         'No active issues.',
         'To decide',
+        'Blocking',
         'Request: Which port?',
         'Question · dev-a · s4',
         'Blocking',
@@ -2498,6 +2571,88 @@ describe('AgentFlowPanel running agent picker', () => {
     await panel.unmount()
   })
 
+  const gone = 'That agent is no longer available'
+
+  // w7 is accepted; w8 is refused, after which the host lists nobody.
+  const refusingInvoke = () => {
+    let listed = [choice('w7'), choice('w8')]
+    let lists = 0
+    const invoke = async (method: string, input: unknown) => {
+      if (method === 'get-running-agents') {
+        lists += 1
+        return { kind: 'running-agents', choices: listed }
+      }
+      if (method === 'select-agent') {
+        const { chosenWorkspaceId } = input as { chosenWorkspaceId: string }
+        if (chosenWorkspaceId === 'w7') return { kind: 'selected', selection: choice('w7') }
+        if (chosenWorkspaceId === 'w9') throw new Error('transport')
+        listed = []
+        return { kind: 'refused', reason: 'ineligible-agent' }
+      }
+      if (method === 'get-active-issues') return emptyActiveIssuesReply
+      return snapshotReply()
+    }
+    return { invoke, lists: () => lists, offer: (...ids: string[]) => (listed = ids.map(choice)) }
+  }
+
+  it('a_refusal_with_nothing_left_to_offer_still_explains_itself', async () => {
+    const host = refusingInvoke()
+    const panel = await renderPanelWithHost(host.invoke, { workspaceId: 'w1' })
+    expect(panel.texts()).not.toContain(gone)
+
+    await panel.press('Running agent · w8')
+
+    expect(panel.texts()).toContain(gone)
+    expect(panel.texts()).not.toContain('Running agent · w8')
+    expect(host.lists()).toBe(2)
+    await panel.unmount()
+  })
+
+  it.each([
+    ['an accepted choice', (panel: Awaited<ReturnType<typeof renderPanelWithHost>>) => panel.press('Running agent · w7')],
+    ['a workspace change', (panel: Awaited<ReturnType<typeof renderPanelWithHost>>) => panel.update('w2')],
+    ['clearing the selection', (panel: Awaited<ReturnType<typeof renderPanelWithHost>>) => panel.press('Clear selection')],
+  ] as const)('the_refusal_message_goes_after_%s', async (_, act_) => {
+    const host = refusingInvoke()
+    // An accepted choice needs a choice still on offer after the refusal, so that case keeps its list.
+    const refusing = host.invoke
+    if (_ === 'an accepted choice') {
+      host.invoke = async (method: string, input: unknown) =>
+        method === 'get-running-agents'
+          ? { kind: 'running-agents', choices: [choice('w7'), choice('w8')] }
+          : refusing(method, input)
+    }
+    const panel = await renderPanelWithHost(host.invoke, { workspaceId: 'w1' })
+    await panel.press('Running agent · w7')
+    host.offer('w7', 'w8')
+    await panel.press('Running agent · w8')
+    expect(panel.texts()).toContain(gone)
+    // Offer w7 again, under another id than the selected one, so that it can be chosen.
+    host.offer('w7')
+    if (_ === 'an accepted choice') {
+      await panel.press('Clear selection')
+      host.offer('w7', 'w8')
+      await panel.press('Running agent · w8')
+    }
+
+    await act_(panel)
+
+    expect(panel.texts()).not.toContain(gone)
+    await panel.unmount()
+  })
+
+  it('a_choice_that_fails_to_reach_the_host_says_nothing_and_does_not_refresh', async () => {
+    const host = refusingInvoke()
+    host.offer('w9')
+    const panel = await renderPanelWithHost(host.invoke, { workspaceId: 'w1' })
+
+    await panel.press('Running agent · w9')
+
+    expect(panel.texts()).not.toContain(gone)
+    expect(host.lists()).toBe(1)
+    await panel.unmount()
+  })
+
   describe('open detail polling', () => {
     beforeEach(() => {
       vi.useFakeTimers()
@@ -2537,5 +2692,116 @@ describe('AgentFlowPanel running agent picker', () => {
       expect(panel.texts()).toContain('Worktree w7 refreshed')
       await panel.unmount()
     })
+  })
+})
+
+describe('AgentFlowPanel compact attention', () => {
+  it('compact_attention_before_picker_issue_card_agents', async () => {
+    const invoke = async (method: string) => {
+      if (method === 'get-running-agents') {
+        return {
+          kind: 'running-agents',
+          choices: [{ workspaceId: 'w7', label: 'Running agent · w7', state: 'running' }],
+        }
+      }
+      if (method === 'get-active-issues') return activeReply('w8', '#7', 'Issue card title')
+      return snapshotReply({
+        title: 'Summary title',
+        summary: { segments: [] },
+        queue: [queued('r-1', 'Pending request')],
+        pendingTotal: 1,
+        agents: [{ role: 'dev-a', label: 'Dev A', state: 'Running' }],
+      })
+    }
+    const panel = await renderPanelWithHost(invoke, { compact: true })
+
+    const texts = panel.texts()
+    const summaryAt = texts.indexOf('Summary title')
+    const toDecideAt = texts.indexOf('To decide')
+    expect(summaryAt).toBeGreaterThanOrEqual(0)
+    expect(toDecideAt).toBeGreaterThan(summaryAt)
+    for (const text of ['Running agent · w7', 'Issue card title', 'Agents']) {
+      expect(texts.indexOf(text)).toBeGreaterThan(toDecideAt)
+    }
+    await panel.unmount()
+  })
+})
+
+describe('AgentFlowPanel answer button states', () => {
+  it('send_sending_then_disabled_answered', async () => {
+    let release!: (reply: unknown) => void
+    const invoke = async (method: string) => {
+      if (method === 'get-snapshot') {
+        return snapshotReply({ steps: [], queue: [queued('r-1', 'Which database?')] })
+      }
+      return new Promise((resolve) => {
+        release = resolve
+      })
+    }
+    const panel = await renderPanel(invoke)
+    await panel.changeText('answer-r-1', 'Use Postgres')
+
+    await panel.pressId('send-r-1')
+
+    expect(panel.texts()).toContain('Sending…')
+    expect(panel.propsOf('send-r-1').disabled).toBe(true)
+    await act(async () => {
+      release({ kind: 'answered', delivered: true })
+    })
+    expect(panel.texts()).not.toContain('Sending…')
+    expect(panel.propsOf('send-r-1').disabled).toBe(true)
+    await panel.unmount()
+  })
+
+  it('blank_answer_not_sent_editable', async () => {
+    const calls: string[] = []
+    const invoke = async (method: string) => {
+      calls.push(method)
+      return method === 'get-snapshot'
+        ? snapshotReply({ steps: [], queue: [queued('r-1', 'Which database?')] })
+        : { kind: 'answered', delivered: true }
+    }
+    const panel = await renderPanel(invoke)
+    await panel.changeText('answer-r-1', '   ')
+
+    await panel.pressId('send-r-1')
+
+    expect(calls).not.toContain('answer-request')
+    expect(panel.valueOf('answer-r-1')).toBe('   ')
+    expect(panel.propsOf('answer-r-1').editable).not.toBe(false)
+    // The refused press must not lock the request.
+    await panel.changeText('answer-r-1', 'Use Postgres')
+    await panel.pressId('send-r-1')
+    expect(calls).toContain('answer-request')
+    await panel.unmount()
+  })
+
+  it('picked_option_selected', async () => {
+    const request = { ...queued('r-1', 'Which database?'), options: ['Option A', 'Option B'] }
+    const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [request] }))
+
+    await panel.press('Option B')
+
+    expect(panel.pressablePropsOf('Option B').accessibilityState).toEqual({ selected: true })
+    expect(panel.pressablePropsOf('Option A').accessibilityState).toEqual({ selected: false })
+    expect(panel.pressableStyleOf('Option B').borderColor).toBe('#08f')
+    expect(panel.pressableStyleOf('Option A').borderColor).toBe('#333')
+    await panel.unmount()
+  })
+
+  it('shows an option as pressed while it is held', async () => {
+    const request = { ...queued('r-1', 'Which database?'), options: ['Option A'] }
+    const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [request] }))
+
+    expect(panel.pressableStyleOf('Option A', true).opacity).toBe(0.6)
+    expect(panel.pressableStyleOf('Option A').opacity).toBeUndefined()
+    await panel.unmount()
+  })
+
+  it('draws no side column when a wide plan-less panel has nothing to decide', async () => {
+    const panel = await renderPanel(async () => snapshotReply({ issue: null, title: null, steps: [], queue: [] }))
+
+    expect(() => panel.propsOf('side-column')).toThrow()
+    await panel.unmount()
   })
 })

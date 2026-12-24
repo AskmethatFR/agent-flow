@@ -101,7 +101,7 @@ Then('the entry shows the role {string} next to its kind tag', function (this: P
   const detail = this.panel.textsIn('step-detail')
   const tagAt = detail.indexOf('Decision')
   assert.ok(tagAt >= 0, JSON.stringify(detail))
-  assert.equal(detail[tagAt + 1], role, JSON.stringify(detail))
+  assert.equal(detail[tagAt + 1], role === 'dev-a' ? 'Dev A' : role, JSON.stringify(detail))
 })
 
 Then('the entry shows the model {string}', function (this: PanelWorld, model: string) {
@@ -111,7 +111,7 @@ Then('the entry shows the model {string}', function (this: PanelWorld, model: st
 
 Then('the entry shows no model and no placeholder in its place', function (this: PanelWorld) {
   const detail = this.panel.textsIn('step-detail')
-  const roleAt = detail.indexOf('dev-a')
+  const roleAt = detail.indexOf('Dev A')
   assert.ok(roleAt >= 0, JSON.stringify(detail))
   assert.equal(detail[roleAt + 1], 'Confidence: high', JSON.stringify(detail))
   assert.equal(detail.includes('null'), false, JSON.stringify(detail))

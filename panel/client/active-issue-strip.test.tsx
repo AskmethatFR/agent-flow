@@ -206,6 +206,41 @@ describe('ActiveIssueStrip', () => {
     await act(async () => renderer.unmount())
   })
 
+  it('makes_only_a_waiting_card_a_button_that_reports_its_workspace', async () => {
+    const opened: string[] = []
+    const renderer = await renderElement(
+      <ActiveIssueStrip
+        state={{
+          kind: 'reply',
+          reply: {
+            kind: 'active-issues',
+            scope: 'current-project',
+            attentionRefresh: 'poll',
+            entries: [
+              entry('w1', '#42', 'Add login', 'progressing'),
+              entry('w2', '#43', 'Fix queue', 'waiting_on_you'),
+            ],
+            omittedActiveIssues: 0,
+          },
+        }}
+        textColor="#fff"
+        errorColor="#f00"
+        compact={false}
+        onOpen={(workspaceId) => opened.push(workspaceId)}
+      />,
+    )
+
+    const pressables = renderer.findAll((node) => (node.type as string) === 'Pressable')
+    expect(pressables).toHaveLength(1)
+    expect(pressables[0]?.props.accessibilityRole).toBe('button')
+    expect(pressables[0]?.props.style).toMatchObject({ minHeight: 44, flex: 1, minWidth: 260 })
+    await act(async () => {
+      for (const pressable of pressables) (pressable.props.onPress as () => void)()
+    })
+    expect(opened).toEqual(['w2'])
+    await act(async () => renderer.unmount())
+  })
+
   it('shows_current_workspace_only_above_the_one_fallback_issue', async () => {
     const renderer = await renderStrip({
       kind: 'reply',

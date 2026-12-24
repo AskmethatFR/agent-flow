@@ -1,8 +1,10 @@
+import { createContext, useContext } from 'react'
 import type { ReactNode } from 'react'
 import { Text, View } from 'react-native'
 import { AnswerForm, replyText } from './answer-form'
 import type { Answers } from './answer-form'
 import { toDisplayText } from './display-text.ts'
+import { ExpandableText } from './expandable-text'
 import { pillStyle, useThemeColors } from './theme-context'
 import type { ThemeColors } from './theme-context'
 import type { SnapshotReply } from './use-snapshot-polling.ts'
@@ -89,10 +91,33 @@ const QueueBadge = ({ pendingTotal }: { pendingTotal: number }) => {
         color: pendingTotal === 0 ? colors.foregroundMuted : colors.surface0,
       }}
     >
-      {pendingTotal}
+      {`${pendingTotal} pending`}
     </Text>
   )
 }
+
+const BlockingPill = () => {
+  const colors = useThemeColors()
+  return <Text style={{ ...pillStyle, color: colors.surface0, backgroundColor: colors.statusWarning }}>Blocking</Text>
+}
+
+// PlanRail lays out the To decide card, so it says whether that card is compact.
+export const CompactQueueContext = createContext(false)
+
+// Compact stacks the heading's parts: a phone shows nothing side by side (panel-mobile-display S1).
+const QueueHeading = ({ queue, pendingTotal, textColor }: Pick<QueueListProps, 'queue' | 'pendingTotal' | 'textColor'>) => (
+  <View
+    testID="to-decide-heading"
+    style={useContext(CompactQueueContext) ? { gap: 8 } : { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}
+  >
+    <Text accessibilityRole="header" style={{ color: textColor, fontSize: 16, fontWeight: '600' }}>
+      To decide
+    </Text>
+    {pendingTotal === undefined ? null : <QueueBadge pendingTotal={pendingTotal} />}
+    {/* shortcut: a blocking request past the snapshot's cap of 50 is not marked, have core flag it if that shows. */}
+    {queue.some(({ blocking }) => blocking === true) ? <BlockingPill /> : null}
+  </View>
+)
 
 export const QueueList = ({
   queue,
@@ -104,21 +129,15 @@ export const QueueList = ({
   accentColor,
 }: QueueListProps) => (
   <View style={{ gap: 12 }}>
-    <Text accessibilityRole="header" style={{ color: textColor, fontSize: 16, fontWeight: '600' }}>
-      To decide
-    </Text>
-    {pendingTotal === undefined ? null : <QueueBadge pendingTotal={pendingTotal} />}
+    <QueueHeading queue={queue} pendingTotal={pendingTotal} textColor={textColor} />
     {requestsUnreadable ? <Text style={{ color: textColor, fontSize: 14 }}>Requests cannot be read</Text> : null}
     {queue.length === 0 && !requestsUnreadable ? <Text style={{ color: textColor, fontSize: 14 }}>Nothing to decide.</Text> : null}
     {queue.map(({ id, text, type, role, step, stepTitle, options, waitingTime, longWait, blocking, origin }) => (
       <RequestCard key={id} blocking={blocking}>
-        <Text style={{ color: textColor, fontSize: 14, fontWeight: '500' }}>{`${ORIGIN_LABELS[origin]}: ${toDisplayText(text)}`}</Text>
+        <ExpandableText prefix={`${ORIGIN_LABELS[origin]}: `} text={text} style={{ color: textColor, fontSize: 14, fontWeight: '500' }} />
         <Text style={{ color: textColor, fontSize: 12 }}>{cardLineOf({ type, role, step, stepTitle })}</Text>
         {waitingTime === null ? null : <WaitingTime waitingTime={waitingTime} longWait={longWait} textColor={textColor} />}
-        {/* The tests pin the accent as its text colour, so the pill is outlined like Current rather than filled. */}
-        {blocking === true ? (
-          <Text style={{ ...pillStyle, color: accentColor, borderWidth: 1, borderColor: accentColor }}>Blocking</Text>
-        ) : null}
+        {blocking === true ? <BlockingPill /> : null}
         <AnswerForm
           requestId={id}
           requestText={text}

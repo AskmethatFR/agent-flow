@@ -1,5 +1,5 @@
 import type { TimeSpent } from './time-spent'
-import { placementOf, visibleStepsOf, waitingSentenceOf } from './verdict'
+import { placementOf, scenariosLineOf, visibleStepsOf, waitingSentenceOf } from './verdict'
 import type { VerdictStep } from './verdict'
 
 export type SummarySegment = 'todo' | 'in_progress' | 'done' | 'contradicted'
@@ -41,9 +41,6 @@ const countLineOf = (count: number, singular: string, plural: string): string | 
   if (count === 0) return undefined
   return `${count} ${count === 1 ? singular : plural}`
 }
-
-const scenariosLineOf = (scenarios: SummaryInput['scenarios']): string | undefined =>
-  scenarios === undefined ? undefined : `${scenarios.green} of ${scenarios.total} scenarios green (verified)`
 
 export const summaryOf = (input: SummaryInput): SnapshotSummary => {
   const visible = visibleStepsOf(input.steps)
