@@ -93,6 +93,9 @@ const StepPills = ({ step, snapshot, accentColor }: { step: RailStep; snapshot: 
       {step.looping === true ? (
         <Text style={{ ...pillStyle, color: colors.surface0, backgroundColor: warning }}>Looping</Text>
       ) : null}
+      {step.facts.some((fact) => fact.origin === 'contradicted') ? (
+        <Text style={{ ...pillStyle, color: colors.surface0, backgroundColor: colors.statusDanger }}>1 claim contradicted</Text>
+      ) : null}
       {step.pendingCount === undefined || step.pendingCount === 0 ? null : (
         <Text style={{ ...pillStyle, color: colors.surface0, backgroundColor: warning }}>
           {`${step.pendingCount} to decide`}
