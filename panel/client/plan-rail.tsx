@@ -242,13 +242,14 @@ const selectedStepOf = (
 type SummaryViewProps = {
   snapshot: Snapshot
   summary: NonNullable<Snapshot['summary']>
+  toDecide: ReactNode
   textColor: string
   errorColor: string
   accentColor: string
   onOpen: () => void
 }
 
-const SummaryView = ({ snapshot, summary, textColor, errorColor, accentColor, onOpen }: SummaryViewProps) => {
+const SummaryView = ({ snapshot, summary, toDecide, textColor, errorColor, accentColor, onOpen }: SummaryViewProps) => {
   const colors = useThemeColors()
   const card = cardStyle(colors)
   return (
@@ -262,6 +263,7 @@ const SummaryView = ({ snapshot, summary, textColor, errorColor, accentColor, on
           accentColor={accentColor}
         />
       </View>
+      <ToDecideCard toDecide={toDecide} compact />
       <Pressable
         onPress={onOpen}
         accessibilityRole="button"
@@ -294,6 +296,7 @@ export const PlanRail = ({ snapshot, toDecide, compact, textColor, errorColor, a
       <SummaryView
         snapshot={snapshot}
         summary={summary}
+        toDecide={toDecide}
         textColor={textColor}
         errorColor={errorColor}
         accentColor={accentColor}

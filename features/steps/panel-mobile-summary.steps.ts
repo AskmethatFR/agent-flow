@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { Given, Then, When } from '@cucumber/cucumber'
 import { digestOf } from '@agent-flow/core/drift'
-import { buildSnapshot } from '@agent-flow/core/snapshot'
+import { buildSnapshot, MAX_QUEUED_REQUESTS } from '@agent-flow/core/snapshot'
 import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc.ts'
 import { openedPanel } from '../support/panel-host.ts'
 import type { PanelWorld } from '../support/panel-host.ts'
@@ -154,9 +154,105 @@ Then('the full plan and step details stay hidden', function (this: SummaryWorld)
   assert.throws(() => this.panel.propsOf('step-detail'))
   assert.equal(this.texts.includes('Architecture'), false, JSON.stringify(this.texts))
   assert.equal(this.texts.includes('Upcoming'), false, JSON.stringify(this.texts))
-  assert.equal(this.texts.includes('To decide'), false, JSON.stringify(this.texts))
+  assert.equal(this.texts.includes('To decide'), true, JSON.stringify(this.texts))
   assert.equal(this.texts.includes('Question 1'), false, JSON.stringify(this.texts))
 })
+
+Given(
+  'a compact readable plan with no current step, scenario fact, contradicted claim, proposed step or pending request',
+  function (this: SummaryWorld): void {
+    const steps = ['Discover', 'Build'].map((title, index) => ({
+      id: `s${index + 1}`,
+      title,
+      role: 'dev-a',
+      status: 'todo',
+      origin: 'planned',
+      startedAt: null,
+      endedAt: null,
+    }))
+    const snapshot = buildSnapshot({ plan: JSON.stringify({ issue: '#142', title: 'Magic link', steps }) }, NOW)
+    this.compact = true
+    this.daemon = { [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot }) }
+  },
+)
+
+Then(
+  'the summary shows no step position or unavailable evidence count and says {string}',
+  function (this: SummaryWorld, waiting: string): void {
+    const summary = this.panel.textsIn('mobile-summary')
+    assert.deepEqual(summary, ['#142', 'Magic link', waiting], JSON.stringify(summary))
+  },
+)
+
+Given(
+  'a compact snapshot with oldest request {string} before {string}, {int} omitted request and a two-option request',
+  function (this: SummaryWorld, oldest: string, newer: string, omitted: number): void {
+    const textOf = (index: number): string => {
+      if (index === 0) return oldest
+      if (index === 1) return newer
+      return `Request ${index + 1}`
+    }
+    const requests = Array.from({ length: MAX_QUEUED_REQUESTS + omitted }, (_, index) =>
+      JSON.stringify({
+        id: `r-${index + 1}`,
+        at: new Date(Date.parse('2026-12-01T10:00:00.000Z') + index * 60_000).toISOString(),
+        step: 's1',
+        role: 'dev-a',
+        type: 'question',
+        text: textOf(index),
+        ...(index === 2 ? { options: ['Yes', 'No'] } : {}),
+        blocking: false,
+      }),
+    ).join('\n')
+    const snapshot = buildSnapshot(
+      {
+        plan: JSON.stringify({
+          issue: '#142',
+          title: 'Magic link',
+          steps: [
+            {
+              id: 's1',
+              title: 'Implementation',
+              role: 'dev-a',
+              status: 'in_progress',
+              origin: 'planned',
+              startedAt: STARTED_AT,
+              endedAt: null,
+            },
+          ],
+        }),
+        requests,
+      },
+      NOW,
+    )
+    assert.equal(snapshot.omittedRequests, omitted)
+    assert.deepEqual(snapshot.queue.slice(0, 2).map(({ text }) => text), [oldest, newer])
+    this.compact = true
+    this.daemon = { [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot }) }
+  },
+)
+
+Then(
+  'To decide keeps {string} before {string}, ends with {string} and keeps option selection followed by Send',
+  async function (this: SummaryWorld, oldest: string, newer: string, overflow: string): Promise<void> {
+    const section = this.panel.textsIn('to-decide')
+    const oldestAt = section.indexOf(`Request: ${oldest}`)
+    const newerAt = section.indexOf(`Request: ${newer}`)
+    assert.ok(oldestAt >= 0 && newerAt >= 0, JSON.stringify(section))
+    assert.ok(oldestAt < newerAt, JSON.stringify(section))
+    assert.equal(section.at(-1), overflow, JSON.stringify(section))
+    const firstOptionAt = section.indexOf('Yes')
+    const secondOptionAt = section.indexOf('No')
+    const sendAt = section.indexOf('Send', firstOptionAt)
+    assert.ok(
+      firstOptionAt >= 0 && secondOptionAt === firstOptionAt + 1 && sendAt === secondOptionAt + 1,
+      JSON.stringify(section),
+    )
+    await this.panel.press('Yes')
+    await this.panel.pressId('send-r-3')
+    assert.deepEqual(this.answers, [{ workspaceId: 'w1', requestId: 'r-3', answer: 'Yes' }])
+  },
+)
 
 Given('a compact summary with {int} plan steps', function (this: SummaryWorld, count: number): void {
   const titles = ['Design', 'Implement'].slice(0, count)

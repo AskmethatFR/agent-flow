@@ -30,6 +30,14 @@ describe('panel-mobile-summary scenarios', () => {
     runScenarios('s1', 'S1')
   }, 60_000)
 
+  it('compact_summary_omits_unavailable_evidence_and_says_nothing_waiting', () => {
+    runScenarios('s2', 'S2')
+  }, 60_000)
+
+  it('compact_summary_queue_keeps_order_overflow_and_two_step_answering', () => {
+    runScenarios('s3', 'S3')
+  }, 60_000)
+
   it('compact_summary_opens_full_plan_and_decisions', () => {
     runScenarios('s4', 'S4')
   }, 60_000)
