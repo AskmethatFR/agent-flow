@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createStepTimingPlugin } from './plugin'
@@ -116,6 +117,106 @@ describe('createStepTimingPlugin', () => {
     await createStepTimingPlugin({ worktree, now: clock }).setup(ctx)
     expect(hooks[0]?.callback(inProgress('Implementation'))).toBeUndefined()
     expect(stepsNow()[0]).toMatchObject({ status: 'todo' })
+  })
+
+  it('paseo_launched_open_code_started_todo_shows_current_within_one_poll', async () => {
+    const { hooks, ctx } = hostDouble()
+    await createStepTimingPlugin({ worktree: undefined, now: () => instant }).setup({
+      ...ctx,
+      location: { directory: worktree },
+    })
+    hooks[0]?.callback(inProgress('Implementation'))
+    expect(stepsNow()[0]).toMatchObject({ status: 'in_progress', startedAt: instant.toISOString() })
+  })
+
+  const paseoLaunched = async () => {
+    const { hooks, ctx } = hostDouble()
+    let sessionHooks = 0
+    await createStepTimingPlugin({ worktree: undefined, now: () => instant }).setup({
+      ...ctx,
+      location: { directory: worktree },
+      session: {
+        hook: () => {
+          sessionHooks += 1
+        },
+      },
+    } as never)
+    return { hooks, sessionHooks: () => sessionHooks }
+  }
+
+  it('paseo_launched_open_code_completed_todo_shows_done_within_one_poll', async () => {
+    const { hooks } = await paseoLaunched()
+    hooks[0]?.callback(inProgress('Implementation'))
+    hooks[0]?.callback({
+      tool: 'todowrite',
+      status: 'completed',
+      input: { todos: [{ content: 'Implementation', status: 'completed' }] },
+    })
+    expect(stepsNow()[0]).toMatchObject({ status: 'done', endedAt: instant.toISOString() })
+  })
+
+  it('paseo_launched_open_code_turn_without_todo_update_leaves_rail_unchanged', async () => {
+    const { hooks } = await paseoLaunched()
+    const before = readFileSync(planPath, 'utf8')
+    hooks[0]?.callback({ tool: 'read', status: 'completed', input: { filePath: 'README.md' } })
+    expect(readFileSync(planPath, 'utf8')).toBe(before)
+  })
+
+  it('paseo_launched_open_code_capture_adds_no_agent_facing_setup', async () => {
+    const { hooks, sessionHooks } = await paseoLaunched()
+    hooks[0]?.callback(inProgress('Implementation'))
+    expect(hooks.map((hook) => hook.name)).toEqual(['execute.after'])
+    expect(sessionHooks()).toBe(0)
+    expect(readdirSync(worktree)).toEqual(['.agent-flow'])
+    expect(readdirSync(join(worktree, '.agent-flow'))).toEqual(['plan.json'])
+  })
+
+  it('paseo_launched_location_without_a_plan_stays_untouched', async () => {
+    rmSync(join(worktree, '.agent-flow'), { recursive: true })
+    const { hooks } = await paseoLaunched()
+    hooks[0]?.callback(inProgress('Implementation'))
+    expect(readdirSync(worktree)).toEqual([])
+  })
+
+  it.each([
+    ['missing', undefined],
+    ['not a string', 7],
+    ['empty', ''],
+    ['relative', '../worktree'],
+  ])('falls back to the configured worktree when the host directory is %s', async (_name, directory) => {
+    const { hooks, ctx } = hostDouble()
+    await createStepTimingPlugin({ worktree, now: () => instant }).setup({ ...ctx, location: { directory } })
+    hooks[0]?.callback(inProgress('Implementation'))
+    expect(stepsNow()[0]).toMatchObject({ status: 'in_progress' })
+  })
+
+  it.each([
+    ['not a string', 7],
+    ['empty', ''],
+    ['relative', '../worktree'],
+  ])('registers nothing without a configured worktree when the host directory is %s', async (_name, directory) => {
+    const { hooks, ctx } = hostDouble()
+    await createStepTimingPlugin({ worktree: undefined, now: () => instant }).setup({ ...ctx, location: { directory } })
+    expect(hooks).toEqual([])
+  })
+
+  it('prefers the host directory over the configured worktree', async () => {
+    const { hooks, ctx } = hostDouble()
+    const other = join(root, 'other')
+    await createStepTimingPlugin({ worktree: other, now: () => instant }).setup({
+      ...ctx,
+      location: { directory: worktree },
+    })
+    hooks[0]?.callback(inProgress('Implementation'))
+    expect(stepsNow()[0]).toMatchObject({ status: 'in_progress' })
+  })
+
+  it('keeps preparing the .agent-flow directory of a configured worktree that has none', async () => {
+    rmSync(join(worktree, '.agent-flow'), { recursive: true })
+    const { hooks, ctx } = hostDouble()
+    await createStepTimingPlugin({ worktree, now: () => instant }).setup(ctx)
+    hooks[0]?.callback(inProgress('Implementation'))
+    expect(readdirSync(worktree)).toEqual(['.agent-flow'])
   })
 
   it('writes nothing after the disposer ran', async () => {
