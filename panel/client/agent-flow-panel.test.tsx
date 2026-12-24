@@ -880,6 +880,33 @@ describe('AgentFlowPanel step facts', () => {
     await panel.unmount()
   })
 
+  it('step_detail_shows_contradicted_badge_label_and_source', async () => {
+    const label = 'Marked done, but the latest run failed: 3 of 5 passed'
+    const completed = {
+      ...step('s1', 'Design', 'done'),
+      ranTool: true,
+      facts: [
+        { origin: 'verified', source: 'vitest', label: '3 of 5 passed' },
+        { origin: 'contradicted', source: 'vitest', label },
+      ],
+    }
+    const panel = await renderPanel(async () => snapshotReply({ steps: [completed] }))
+
+    await panel.press('Design')
+
+    const texts = panel.texts()
+    const start = texts.indexOf('Verified')
+    expect(texts.slice(start, start + 6)).toEqual([
+      'Verified',
+      '3 of 5 passed',
+      'Source: vitest',
+      'Contradicted',
+      label,
+      'Source: vitest',
+    ])
+    await panel.unmount()
+  })
+
   it('keeps the order of the snapshot rather than putting verified facts first', async () => {
     const steps = [stepWithFacts('s1', 'Design', [almostDone, testsPassing])]
     const panel = await renderPanel(async () => snapshotReply({ steps }))

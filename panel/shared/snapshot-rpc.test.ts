@@ -255,6 +255,18 @@ describe('getSnapshotRpc', () => {
     expect(parsed).toMatchObject({ snapshot: { steps: [{ facts: snapshot.steps[0]?.facts }] } })
   })
 
+  it('wire_parses_a_contradicted_fact_and_types_stay_pinned', () => {
+    const contradicted = {
+      origin: 'contradicted',
+      source: 'vitest',
+      label: 'Marked done, but the latest run failed: 3 of 5 passed',
+    } as const
+    const withContradicted = { ...snapshot, steps: [{ ...snapshot.steps[0], facts: [contradicted] }] }
+    const reply = { kind: 'snapshot', snapshot: withContradicted }
+    expect(getSnapshotRpc.output.parse(reply)).toEqual(reply)
+    expectTypeOf<SchemaSnapshot>().toEqualTypeOf<Snapshot>()
+  })
+
   it('rejects an unknown fact origin', () => {
     const bad = { ...snapshot, steps: [{ ...snapshot.steps[0], facts: [{ origin: 'maybe', source: 'decisions.jsonl', label: 'Use a Map' }] }] }
     expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: bad }).success).toBe(false)

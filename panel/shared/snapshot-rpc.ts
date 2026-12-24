@@ -22,7 +22,7 @@ const SnapshotDecisionSchema = z.object({
 }).readonly()
 
 const SnapshotFactSchema = z.object({
-  origin: z.enum(['verified', 'declared', 'observed']),
+  origin: z.enum(['verified', 'declared', 'observed', 'contradicted']),
   source: z.string(),
   label: z.string(),
   // #381: additive and optional — how long before the snapshot the tool ran; absent when no run time is known.

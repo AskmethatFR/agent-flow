@@ -265,7 +265,7 @@ export type SnapshotDecision = {
 }
 
 export type SnapshotFact = {
-  readonly origin: 'verified' | 'declared' | 'observed'
+  readonly origin: 'verified' | 'declared' | 'observed' | 'contradicted'
   readonly source: string
   readonly label: string
   // #381: how long before the snapshot the tool ran; absent when no host-recorded run time is usable.
@@ -338,6 +338,14 @@ const verifiedFactOf = (report: ParsedTestReport): SnapshotFact => ({
   label: `${report.passed} of ${report.total} passed${runFailedSuffixOf(report)}`,
 })
 
+const testRunFailed = ({ passed, total, failedSuites }: ParsedTestReport): boolean => passed < total || failedSuites > 0
+
+const contradictedFactOf = (fact: SnapshotFact): SnapshotFact => ({
+  origin: 'contradicted',
+  source: fact.source,
+  label: `Marked done, but the latest run failed: ${fact.label}`,
+})
+
 const mutationFactOf = (report: ParsedMutationReport): SnapshotFact => ({
   origin: 'verified',
   source: report.source,
@@ -347,8 +355,8 @@ const mutationFactOf = (report: ParsedMutationReport): SnapshotFact => ({
 const latestVerifiedFacts = (
   stepId: string,
   verified: readonly VerifiedFact[],
-): { readonly kept: readonly SnapshotFact[]; readonly omitted: number } => {
-  const facts = verified.filter((entry) => entry.step === stepId).map(({ fact }) => fact)
+): { readonly kept: readonly VerifiedFact[]; readonly omitted: number } => {
+  const facts = verified.filter((entry) => entry.step === stepId)
   const omitted = Math.max(0, facts.length - MAX_DECISIONS_PER_STEP)
   return { kept: facts.slice(omitted), omitted }
 }
@@ -363,6 +371,8 @@ const toSnapshotStep = (
   pendingByStep: ReadonlyMap<string, number>,
 ): SnapshotStep => {
   const { kept, omitted: omittedFacts } = latestVerifiedFacts(step.id, verified)
+  const latest = kept.at(-1)
+  const contradicted = step.status === 'done' && latest?.failed === true ? contradictedFactOf(latest.fact) : null
   const pendingCount = pendingByStep.get(step.id)
   return {
     id: step.id,
@@ -373,7 +383,11 @@ const toSnapshotStep = (
     timeSpent: timeSpentOf(step, now),
     decisions,
     omittedDecisions: omitted,
-    facts: [...decisions.map(declaredFactOf), ...kept],
+    facts: [
+      ...decisions.map(declaredFactOf),
+      ...kept.map(({ fact }) => fact),
+      ...(contradicted === null ? [] : [contradicted]),
+    ],
     omittedFacts,
     ranTool: ranSteps.has(step.id),
     ...(looping.has(step.id) ? { looping: true } : {}),
@@ -497,7 +511,7 @@ const testReportFile = 'test-report'
 const mutationReportFile = 'mutation-report'
 const verifiedFactEntryLabel = 'verified-fact'
 
-type VerifiedFact = { readonly step: string; readonly fact: SnapshotFact }
+type VerifiedFact = { readonly step: string; readonly fact: SnapshotFact; readonly failed: boolean }
 
 type ReadReports = {
   readonly ranSteps: readonly string[]
@@ -507,18 +521,20 @@ type ReadReports = {
 
 type ReportOutcome = { readonly verified: VerifiedFact } | { readonly error: ContractError }
 
-type FactReading = { readonly fact: SnapshotFact } | { readonly message: string }
+type FactReading = { readonly fact: SnapshotFact; readonly failed: boolean } | { readonly message: string }
 
 type ReportReader = (text: string, step: string) => FactReading
 
 const readTestReportFact: ReportReader = (text) => {
   const result = readTestReport(text)
-  return result.accepted ? { fact: verifiedFactOf(result.report) } : { message: result.message }
+  return result.accepted
+    ? { fact: verifiedFactOf(result.report), failed: testRunFailed(result.report) }
+    : { message: result.message }
 }
 
 const readMutationReportFact: ReportReader = (text) => {
   const result = readMutationReport(text)
-  return result.accepted ? { fact: mutationFactOf(result.report) } : { message: result.message }
+  return result.accepted ? { fact: mutationFactOf(result.report), failed: false } : { message: result.message }
 }
 
 const factLineReaderAt = (now: Date): ReportReader => (text, step) => {
@@ -526,8 +542,9 @@ const factLineReaderAt = (now: Date): ReportReader => (text, step) => {
   if (!result.accepted) return { message: result.message }
   const { at, report } = result
   const fact = report.source === 'stryker' ? mutationFactOf(report) : verifiedFactOf(report)
+  const failed = report.source !== 'stryker' && testRunFailed(report)
   const age = ageOf(at, now)
-  return { fact: age === null ? fact : { ...fact, age } }
+  return { fact: age === null ? fact : { ...fact, age }, failed }
 }
 
 const outcomeOfReport = (
@@ -544,7 +561,7 @@ const outcomeOfReport = (
   if ('message' in reading) {
     return { error: { file, location, field: null, message: reading.message } }
   }
-  return { verified: { step, fact: reading.fact } }
+  return { verified: { step, fact: reading.fact, failed: reading.failed } }
 }
 
 const boundErrorsOf = (file: string, skipped: number): readonly ContractError[] =>

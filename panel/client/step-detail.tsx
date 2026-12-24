@@ -9,7 +9,12 @@ type Decision = Snapshot['steps'][number]['decisions'][number]
 
 type Fact = Snapshot['steps'][number]['facts'][number]
 
-const BADGE: Record<Fact['origin'], string> = { verified: 'Verified', declared: 'Declared', observed: 'Observed' }
+const BADGE: Record<Fact['origin'], string> = {
+  verified: 'Verified',
+  declared: 'Declared',
+  observed: 'Observed',
+  contradicted: 'Contradicted',
+}
 
 const KIND_LABELS: Record<NonNullable<Decision['kind']>, string> = {
   decision: 'Decision',
@@ -18,12 +23,13 @@ const KIND_LABELS: Record<NonNullable<Decision['kind']>, string> = {
   deviation: 'Deviation',
 }
 
-// The origin pill: a verified fact is outlined solid, a declared one dashed and muted, an observed one in the accent.
+// Origin pills: verified solid, declared dashed and muted, observed in the accent, contradicted in danger.
 const badgeBordersOf = (colors: ThemeColors) =>
   ({
     verified: { borderColor: colors.border },
     declared: { borderColor: colors.foregroundMuted, borderStyle: 'dashed' },
     observed: { borderColor: colors.accent },
+    contradicted: { borderColor: colors.statusDanger },
   }) as const satisfies Record<Fact['origin'], object>
 
 const kindTagBordersOf = (colors: ThemeColors) =>
