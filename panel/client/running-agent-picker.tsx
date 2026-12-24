@@ -1,4 +1,5 @@
 import { Pressable, Text, View } from 'react-native'
+import type { ViewStyle } from 'react-native'
 import { toDisplayText } from './display-text'
 import { useThemeColors } from './theme-context'
 import type { RunningAgentChoice, RunningAgentSelection } from './use-running-agent-selection'
@@ -6,6 +7,8 @@ import type { RunningAgentChoice, RunningAgentSelection } from './use-running-ag
 type RunningAgentPickerProps = {
   choices: readonly RunningAgentChoice[]
   selected: RunningAgentSelection | null
+  // The last choice was turned down.
+  refused?: boolean
   onChoose: (workspaceId: string) => void
   onOpen?: (workspaceId: string) => void
   onClear?: () => void
@@ -15,9 +18,47 @@ type RunningAgentPickerProps = {
 
 const ROW = { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 8, borderWidth: 1 } as const
 
+type SelectedAgentProps = Pick<RunningAgentPickerProps, 'onOpen' | 'onClear' | 'textColor' | 'accentColor'> & {
+  selected: RunningAgentSelection
+  row: ViewStyle
+}
+
+// The selected agent, which opens its workspace, and the way to drop it.
+const SelectedAgent = ({ selected, onOpen, onClear, textColor, accentColor, row }: SelectedAgentProps) => {
+  const content = (
+    <View>
+      <Text style={{ color: accentColor, fontSize: 12 }}>Selected agent</Text>
+      <Text style={{ color: accentColor }}>{toDisplayText(selected.label)}</Text>
+      <Text style={{ color: textColor, fontSize: 12 }}>{selected.state}</Text>
+    </View>
+  )
+  return (
+    <>
+      {onOpen === undefined ? (
+        content
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          testID={`running-agent-${selected.workspaceId}`}
+          onPress={() => onOpen(selected.workspaceId)}
+          style={{ ...row, borderColor: accentColor }}
+        >
+          {content}
+        </Pressable>
+      )}
+      {onClear === undefined ? null : (
+        <Pressable accessibilityRole="button" testID="clear-running-agent-selection" onPress={onClear} style={row}>
+          <Text style={{ color: textColor }}>Clear selection</Text>
+        </Pressable>
+      )}
+    </>
+  )
+}
+
 export const RunningAgentPicker = ({
   choices,
   selected,
+  refused,
   onChoose,
   onOpen,
   onClear,
@@ -25,43 +66,32 @@ export const RunningAgentPicker = ({
   accentColor,
 }: RunningAgentPickerProps) => {
   const { border } = useThemeColors()
-  if (choices.length === 0 && selected === null) return null
+  if (choices.length === 0 && selected === null && !refused) return null
   const row = { ...ROW, borderColor: border }
   const remaining = choices.filter(({ workspaceId }) => workspaceId !== selected?.workspaceId)
-  const selectedRow =
-    selected === null ? null : (
-      <View>
-        <Text style={{ color: accentColor, fontSize: 12 }}>Selected agent</Text>
-        <Text style={{ color: accentColor }}>{toDisplayText(selected.label)}</Text>
-        <Text style={{ color: textColor, fontSize: 12 }}>{selected.state}</Text>
-      </View>
-    )
-  const selectedContent =
-    selected !== null && onOpen !== undefined ? (
-      <Pressable
-        testID={`running-agent-${selected.workspaceId}`}
-        onPress={() => onOpen(selected.workspaceId)}
-        style={{ ...row, borderColor: accentColor }}
-      >
-        {selectedRow}
-      </Pressable>
-    ) : (
-      selectedRow
-    )
   return (
     <View style={{ gap: 8 }}>
-      {selectedContent}
-      {selected !== null && onClear !== undefined ? (
-        <Pressable
-          testID="clear-running-agent-selection"
-          onPress={onClear}
-          style={row}
-        >
-          <Text style={{ color: textColor }}>Clear selection</Text>
-        </Pressable>
+      <Text accessibilityRole="header" style={{ color: textColor, fontSize: 14, fontWeight: '600' }}>
+        Running agents
+      </Text>
+      {refused ? (
+        <Text accessibilityRole="alert" style={{ color: textColor }}>
+          That agent is no longer available
+        </Text>
       ) : null}
+      {selected === null ? null : (
+        <SelectedAgent
+          selected={selected}
+          onOpen={onOpen}
+          onClear={onClear}
+          textColor={textColor}
+          accentColor={accentColor}
+          row={row}
+        />
+      )}
       {remaining.map((choice) => (
         <Pressable
+          accessibilityRole="button"
           key={choice.workspaceId}
           testID={`running-agent-${choice.workspaceId}`}
           onPress={() => onChoose(choice.workspaceId)}

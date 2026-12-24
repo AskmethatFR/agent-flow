@@ -2571,6 +2571,88 @@ describe('AgentFlowPanel running agent picker', () => {
     await panel.unmount()
   })
 
+  const gone = 'That agent is no longer available'
+
+  // w7 is accepted; w8 is refused, after which the host lists nobody.
+  const refusingInvoke = () => {
+    let listed = [choice('w7'), choice('w8')]
+    let lists = 0
+    const invoke = async (method: string, input: unknown) => {
+      if (method === 'get-running-agents') {
+        lists += 1
+        return { kind: 'running-agents', choices: listed }
+      }
+      if (method === 'select-agent') {
+        const { chosenWorkspaceId } = input as { chosenWorkspaceId: string }
+        if (chosenWorkspaceId === 'w7') return { kind: 'selected', selection: choice('w7') }
+        if (chosenWorkspaceId === 'w9') throw new Error('transport')
+        listed = []
+        return { kind: 'refused', reason: 'ineligible-agent' }
+      }
+      if (method === 'get-active-issues') return emptyActiveIssuesReply
+      return snapshotReply()
+    }
+    return { invoke, lists: () => lists, offer: (...ids: string[]) => (listed = ids.map(choice)) }
+  }
+
+  it('a_refusal_with_nothing_left_to_offer_still_explains_itself', async () => {
+    const host = refusingInvoke()
+    const panel = await renderPanelWithHost(host.invoke, { workspaceId: 'w1' })
+    expect(panel.texts()).not.toContain(gone)
+
+    await panel.press('Running agent · w8')
+
+    expect(panel.texts()).toContain(gone)
+    expect(panel.texts()).not.toContain('Running agent · w8')
+    expect(host.lists()).toBe(2)
+    await panel.unmount()
+  })
+
+  it.each([
+    ['an accepted choice', (panel: Awaited<ReturnType<typeof renderPanelWithHost>>) => panel.press('Running agent · w7')],
+    ['a workspace change', (panel: Awaited<ReturnType<typeof renderPanelWithHost>>) => panel.update('w2')],
+    ['clearing the selection', (panel: Awaited<ReturnType<typeof renderPanelWithHost>>) => panel.press('Clear selection')],
+  ] as const)('the_refusal_message_goes_after_%s', async (_, act_) => {
+    const host = refusingInvoke()
+    // An accepted choice needs a choice still on offer after the refusal, so that case keeps its list.
+    const refusing = host.invoke
+    if (_ === 'an accepted choice') {
+      host.invoke = async (method: string, input: unknown) =>
+        method === 'get-running-agents'
+          ? { kind: 'running-agents', choices: [choice('w7'), choice('w8')] }
+          : refusing(method, input)
+    }
+    const panel = await renderPanelWithHost(host.invoke, { workspaceId: 'w1' })
+    await panel.press('Running agent · w7')
+    host.offer('w7', 'w8')
+    await panel.press('Running agent · w8')
+    expect(panel.texts()).toContain(gone)
+    // Offer w7 again, under another id than the selected one, so that it can be chosen.
+    host.offer('w7')
+    if (_ === 'an accepted choice') {
+      await panel.press('Clear selection')
+      host.offer('w7', 'w8')
+      await panel.press('Running agent · w8')
+    }
+
+    await act_(panel)
+
+    expect(panel.texts()).not.toContain(gone)
+    await panel.unmount()
+  })
+
+  it('a_choice_that_fails_to_reach_the_host_says_nothing_and_does_not_refresh', async () => {
+    const host = refusingInvoke()
+    host.offer('w9')
+    const panel = await renderPanelWithHost(host.invoke, { workspaceId: 'w1' })
+
+    await panel.press('Running agent · w9')
+
+    expect(panel.texts()).not.toContain(gone)
+    expect(host.lists()).toBe(1)
+    await panel.unmount()
+  })
+
   describe('open detail polling', () => {
     beforeEach(() => {
       vi.useFakeTimers()

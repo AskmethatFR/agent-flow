@@ -66,7 +66,7 @@ describe('RunningAgentPicker', () => {
 
   it('lists every choice in order and reports the pressed workspace id', async () => {
     const { renderer, onChoose } = await renderPicker({ choices: [choice('w7'), choice('w8')], selected: null })
-    expect(textsOf(renderer.json())).toEqual(['Running agent · w7', 'Running agent · w8'])
+    expect(textsOf(renderer.json())).toEqual(['Running agents', 'Running agent · w7', 'Running agent · w8'])
 
     const pressables = pressablesOf(renderer)
     expect(pressables.map((node) => node.props.testID)).toEqual(['running-agent-w7', 'running-agent-w8'])
@@ -91,6 +91,7 @@ describe('RunningAgentPicker', () => {
     const { renderer } = await renderPicker({ choices: [choice('w7'), choice('w8')], selected })
 
     expect(textsOf(renderer.json())).toEqual([
+      'Running agents',
       'Selected agent',
       'Running agent · w7',
       'running',
@@ -100,9 +101,41 @@ describe('RunningAgentPicker', () => {
     await act(async () => renderer.unmount())
   })
 
+  it('gives the heading a header role and every action a button role', async () => {
+    const renderer = await renderElement(
+      <RunningAgentPicker
+        choices={[choice('w8')]}
+        selected={choice('w7')}
+        onChoose={vi.fn()}
+        onOpen={vi.fn()}
+        onClear={vi.fn()}
+        textColor="#fff"
+        accentColor="#08f"
+      />,
+    )
+    const [heading] = renderer.findAll((node) => (node.type as string) === 'Text')
+
+    expect(heading?.props.accessibilityRole).toBe('header')
+    expect(heading?.props.style).toEqual({ color: '#fff', fontSize: 14, fontWeight: '600' })
+    expect(pressablesOf(renderer).map((node) => node.props.accessibilityRole)).toEqual(['button', 'button', 'button'])
+    await act(async () => renderer.unmount())
+  })
+
+  it('announces a refused choice even when nothing is left to show', async () => {
+    const renderer = await renderElement(
+      <RunningAgentPicker choices={[]} selected={null} refused onChoose={vi.fn()} textColor="#fff" accentColor="#08f" />,
+    )
+
+    expect(textsOf(renderer.json())).toEqual(['Running agents', 'That agent is no longer available'])
+    const [, message] = renderer.findAll((node) => (node.type as string) === 'Text')
+    expect(message?.props.accessibilityRole).toBe('alert')
+    expect(message?.props.style).toEqual({ color: '#fff' })
+    await act(async () => renderer.unmount())
+  })
+
   it('keeps showing a selection when the choice list no longer offers it', async () => {
     const { renderer } = await renderPicker({ choices: [], selected: choice('w7') })
-    expect(textsOf(renderer.json())).toEqual(['Selected agent', 'Running agent · w7', 'running'])
+    expect(textsOf(renderer.json())).toEqual(['Running agents', 'Selected agent', 'Running agent · w7', 'running'])
     await act(async () => renderer.unmount())
   })
 

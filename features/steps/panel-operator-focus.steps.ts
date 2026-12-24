@@ -5,7 +5,7 @@ import { act } from 'react'
 import { answerRequestRpc } from '../../panel/shared/answer-rpc.ts'
 import { buildSnapshot } from '@agent-flow/core/snapshot'
 import { getActiveIssuesRpc } from '../../panel/shared/active-issues-rpc.ts'
-import { getRunningAgentsRpc } from '../../panel/shared/agent-selection-rpc.ts'
+import { getRunningAgentsRpc, selectAgentRpc } from '../../panel/shared/agent-selection-rpc.ts'
 import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc.ts'
 import { decisionOf, openPanel, stepOf } from '../support/panel-host.ts'
 import type { PanelWorld } from '../support/panel-host.ts'
@@ -641,4 +641,89 @@ Given('an unreadable workspace', function (this: PanelWorld): void {
 Then('{string} shows exactly once', function (this: PanelWorld, message: string): void {
   const texts = this.panel.texts()
   assert.equal(texts.filter((text) => text === message).length, 1, JSON.stringify(texts))
+})
+
+const planOf = (title: string) =>
+  buildSnapshot({ plan: JSON.stringify({ issue: '#409', title, steps: [stepOf('s1', `${title} step`)] }) }, NOW)
+
+Given('an active issue card that says {string}', async function (this: PanelWorld, label: string): Promise<void> {
+  this.daemon = {
+    [getSnapshotRpc.name]: async (input) => ({
+      kind: 'snapshot',
+      snapshot: planOf((input as { workspaceId: string }).workspaceId === 'w8' ? 'Waiting issue' : 'Own issue'),
+    }),
+    [getActiveIssuesRpc.name]: async () => ({
+      kind: 'active-issues',
+      scope: 'current-project',
+      entries: [{ workspaceId: 'w8', snapshot: planOf('Card title'), attention: 'waiting_on_you' }],
+      omittedActiveIssues: 0,
+      attentionRefresh: 'poll',
+    }),
+  }
+  await openPanel(this)
+  assert.ok(this.panel.texts().includes(label), JSON.stringify(this.panel.texts()))
+})
+
+When('the operator presses the card', async function (this: PanelWorld): Promise<void> {
+  await this.panel.press('Card title')
+})
+
+Then("the panel shows that issue's workspace and plan", function (this: PanelWorld): void {
+  const texts = this.panel.texts()
+  assert.ok(texts.includes('Waiting issue') && !texts.includes('Own issue'), JSON.stringify(texts))
+  assert.ok(this.panel.textsIn('plan-steps-row').includes('Waiting issue step'), JSON.stringify(texts))
+})
+
+const agentOf = (workspaceId: string) => ({ workspaceId, label: `Running agent · ${workspaceId}`, state: 'running' as const })
+
+Given('two running agents', function (this: PanelWorld): void {
+  this.daemon = {
+    [getRunningAgentsRpc.name]: async () => ({ kind: 'running-agents', choices: [agentOf('w7'), agentOf('w8')] }),
+    [selectAgentRpc.name]: async () => ({ kind: 'selected', selection: agentOf('w7') }),
+  }
+})
+
+When('the operator selects the first running agent', async function (this: PanelWorld): Promise<void> {
+  await openPanel(this)
+  await this.panel.press('Running agent · w7')
+})
+
+Then('the agent picker has a heading {string}', function (this: PanelWorld, heading: string): void {
+  assert.equal(this.panel.textPropsOf(heading).accessibilityRole, 'header')
+})
+
+Then('every agent action has button role', function (this: PanelWorld): void {
+  for (const action of ['Selected agent', 'Clear selection', 'Running agent · w8']) {
+    assert.equal(this.panel.pressablePropsOf(action).accessibilityRole, 'button', action)
+  }
+})
+
+Given('a selected agent and a choice no longer eligible', async function (this: PanelWorld): Promise<void> {
+  let eligible = ['w7', 'w8']
+  this.daemon = {
+    [getRunningAgentsRpc.name]: async () => ({ kind: 'running-agents', choices: eligible.map(agentOf) }),
+    [selectAgentRpc.name]: async (input) => {
+      const { chosenWorkspaceId } = input as { chosenWorkspaceId: string }
+      if (chosenWorkspaceId === 'w7') return { kind: 'selected', selection: agentOf('w7') }
+      eligible = ['w7', 'w9']
+      return { kind: 'refused', reason: 'ineligible-agent' }
+    },
+  }
+  await openPanel(this)
+  await this.panel.press('Running agent · w7')
+})
+
+When('the operator chooses it and selection is refused', async function (this: PanelWorld): Promise<void> {
+  await this.panel.press('Running agent · w8')
+})
+
+Then('{string} shows', function (this: PanelWorld, message: string): void {
+  assert.ok(this.panel.texts().includes(message), JSON.stringify(this.panel.texts()))
+})
+
+Then('the agent list refreshes with the current selection unchanged', function (this: PanelWorld): void {
+  const texts = this.panel.texts()
+  assert.ok(texts.includes('Running agent · w9') && !texts.includes('Running agent · w8'), JSON.stringify(texts))
+  const selectedAt = texts.indexOf('Selected agent')
+  assert.deepEqual(texts.slice(selectedAt, selectedAt + 3), ['Selected agent', 'Running agent · w7', 'running'])
 })

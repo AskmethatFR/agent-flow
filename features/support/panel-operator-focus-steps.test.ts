@@ -35,10 +35,24 @@ const runScenario = (scenario: string, example = ''): void => {
 
 describe('panel-operator-focus step definitions', () => {
   it('registers_the_scenario_steps', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(18)
-    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(10)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(26)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(21)
+    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(13)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(31)
   })
+})
+
+describe('panel-operator-focus T5 plan', () => {
+  it('waiting_issue_card_opens_workspace', () => {
+    runScenario('S9')
+  }, 30_000)
+
+  it('picker_heading_button_roles', () => {
+    runScenario('S17')
+  }, 30_000)
+
+  it('refused_choice_message_refresh_selection', () => {
+    runScenario('S18')
+  }, 30_000)
 })
 
 describe('panel-operator-focus T8 plan', () => {

@@ -111,6 +111,7 @@ export const AgentFlowPanel = ({ workspaceId, theme, layout }: PluginWorkspacePa
       <RunningAgentPicker
         choices={runningAgents.choices}
         selected={runningAgents.selected}
+        refused={runningAgents.refused}
         onChoose={(chosenWorkspaceId) => {
           void runningAgents.choose(chosenWorkspaceId).then((accepted) => {
             if (accepted) setOpenedWorkspaceId(null)
@@ -130,6 +131,7 @@ export const AgentFlowPanel = ({ workspaceId, theme, layout }: PluginWorkspacePa
         errorColor={theme.colors.statusDanger}
         compact={layout.compact}
         refusalShown={state.kind === 'reply' && state.reply.kind === 'refused'}
+        onOpen={setOpenedWorkspaceId}
       />
     </>
   )

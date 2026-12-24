@@ -10,6 +10,7 @@ export type RunningAgentSelection = Extract<SelectAgentReply, { kind: 'selected'
 export type RunningAgentSelectionState = {
   readonly choices: readonly RunningAgentChoice[]
   readonly selected: RunningAgentSelection | null
+  readonly refused: boolean
   readonly choose: (chosenWorkspaceId: string) => Promise<boolean>
   readonly clear: () => void
 }
@@ -21,9 +22,13 @@ export const useRunningAgentSelection = (
 ): RunningAgentSelectionState => {
   const [choices, setChoices] = useState<readonly RunningAgentChoice[]>([])
   const [selected, setSelected] = useState<RunningAgentSelection | null>(null)
+  const [refused, setRefused] = useState(false)
+  // Bumped on a refusal, so that the list is read again.
+  const [refusals, setRefusals] = useState(0)
 
   useEffect(() => {
     setSelected(null)
+    setRefused(false)
   }, [workspaceId])
 
   useEffect(() => {
@@ -40,12 +45,16 @@ export const useRunningAgentSelection = (
     return () => {
       active = false
     }
-  }, [getRunningAgents, workspaceId])
+  }, [getRunningAgents, workspaceId, refusals])
 
   const choose = async (chosenWorkspaceId: string): Promise<boolean> => {
     try {
       const reply = await selectAgent({ workspaceId, chosenWorkspaceId })
-      if (reply.kind !== 'selected') return false
+      setRefused(reply.kind !== 'selected')
+      if (reply.kind !== 'selected') {
+        setRefusals((count) => count + 1)
+        return false
+      }
       setSelected(reply.selection)
       return true
     } catch {
@@ -53,7 +62,10 @@ export const useRunningAgentSelection = (
     }
   }
 
-  const clear = (): void => setSelected(null)
+  const clear = (): void => {
+    setSelected(null)
+    setRefused(false)
+  }
 
-  return { choices, selected, choose, clear }
+  return { choices, selected, refused, choose, clear }
 }

@@ -124,6 +124,26 @@ Feature: Keep operator attention and answering usable
     Then "3 pending" sits beside "To decide"
     And "Blocking" appears first in a warning colour
 
+  @scenario:S9
+  Scenario: A waiting issue card opens its workspace
+    Given an active issue card that says "Waiting on you"
+    When the operator presses the card
+    Then the panel shows that issue's workspace and plan
+
+  @scenario:S17
+  Scenario: The agent picker has a heading and every agent action is a button
+    Given two running agents
+    When the operator selects the first running agent
+    Then the agent picker has a heading "Running agents"
+    And every agent action has button role
+
+  @scenario:S18
+  Scenario: A refused agent choice explains and refreshes
+    Given a selected agent and a choice no longer eligible
+    When the operator chooses it and selection is refused
+    Then "That agent is no longer available" shows
+    And the agent list refreshes with the current selection unchanged
+
   @scenario:S23
   Scenario: Role, status and contradiction labels and colours stay consistent
     Given a running dev-a step in progress beside a step with a contradicted claim
