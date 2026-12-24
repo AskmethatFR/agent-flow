@@ -123,3 +123,23 @@ Feature: Keep operator attention and answering usable
     When the operator opens the Agent Flow panel
     Then "3 pending" sits beside "To decide"
     And "Blocking" appears first in a warning colour
+
+  @scenario:S23
+  Scenario: Role, status and contradiction labels and colours stay consistent
+    Given a running dev-a step in progress beside a step with a contradicted claim
+    When the operator reads it on the compact and the wide view
+    Then role, status and contradiction read with the same labels on both views
+    And each of them keeps one colour across summary, step row, step detail and Agents card
+
+  @scenario:S19
+  Scenario: A rejected plan shows its error and corrective guidance first
+    Given a workspace whose plan.json is rejected as malformed
+    When the operator opens the plan
+    Then the plan error renders at the top with what to fix
+    And no "No steps yet." shows
+
+  @scenario:S20
+  Scenario: An unreadable workspace is reported once
+    Given an unreadable workspace
+    When the operator opens the plan
+    Then "Agent Flow cannot read this workspace." shows exactly once

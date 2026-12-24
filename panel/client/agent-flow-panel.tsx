@@ -129,6 +129,7 @@ export const AgentFlowPanel = ({ workspaceId, theme, layout }: PluginWorkspacePa
         textColor={theme.colors.foreground}
         errorColor={theme.colors.statusDanger}
         compact={layout.compact}
+        refusalShown={state.kind === 'reply' && state.reply.kind === 'refused'}
       />
     </>
   )

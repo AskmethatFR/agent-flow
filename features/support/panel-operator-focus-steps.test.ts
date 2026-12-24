@@ -35,10 +35,24 @@ const runScenario = (scenario: string, example = ''): void => {
 
 describe('panel-operator-focus step definitions', () => {
   it('registers_the_scenario_steps', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(15)
-    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(9)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(22)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(18)
+    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(10)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(26)
   })
+})
+
+describe('panel-operator-focus T8 plan', () => {
+  it('labels_colours_consistent_views_layouts', () => {
+    runScenario('S23')
+  }, 30_000)
+
+  it('rejected_plan_error_top_with_fix_no_empty', () => {
+    runScenario('S19')
+  }, 30_000)
+
+  it('unreadable_workspace_reported_once', () => {
+    runScenario('S20')
+  }, 30_000)
 })
 
 describe('panel-operator-focus T7 plan', () => {

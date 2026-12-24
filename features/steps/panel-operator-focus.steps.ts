@@ -496,3 +496,149 @@ Then(
     assert.ok(verdict.endsWith(`; ${scenarios}; ${waiting}`), verdict)
   },
 )
+
+type ViewReading = { texts: string[]; labels: string[]; colors: Record<string, unknown> }
+type ViewsWorld = PanelWorld & { views?: { compact: ViewReading; wide: ViewReading } }
+
+Given('a running dev-a step in progress beside a step with a contradicted claim', function (this: PanelWorld): void {
+  const built = buildSnapshot(
+    {
+      plan: JSON.stringify({
+        issue: '#408',
+        title: 'Operator focus',
+        steps: [
+          stepOf('s1', 'Design', 'done'),
+          stepOf('s2', 'Build', 'in_progress', '2026-12-24T11:00:00Z'),
+          stepOf('s3', 'Ship'),
+        ],
+      }),
+      decisions: JSON.stringify(decisionOf('s1', 'Use zod')),
+    },
+    NOW,
+    'running',
+  )
+  assert.ok(built.summary !== undefined)
+  const facts = [{ origin: 'contradicted', source: 'vitest', label: 'Marked done, but the latest run failed' }] as const
+  const snapshot = {
+    ...built,
+    steps: built.steps.map((step) => (step.id === 's1' ? { ...step, facts } : step)),
+    summary: {
+      ...built.summary,
+      segments: ['contradicted', 'in_progress', 'todo'] as const,
+      contradictedClaims: '1 claim contradicted',
+    },
+  }
+  this.daemon = { [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot }) }
+})
+
+const styleOfText = (world: PanelWorld, text: string): Record<string, unknown> =>
+  world.panel.textPropsOf(text).style as Record<string, unknown>
+
+// The first 'Running' and 'Dev A' on screen belong to the step row on compact and to the Agents card on wide.
+const sharedColorsOf = (world: PanelWorld): Record<string, unknown> => {
+  const markers = world.panel.hostStyles().filter(({ style }) => style.width === 14)
+  return {
+    role: styleOfText(world, 'Dev A').color,
+    agentRole: styleOfText(world, 'Agent: Dev A').color,
+    state: styleOfText(world, 'Running').color,
+    inProgress: markers[1]?.style.backgroundColor,
+    todo: markers[2]?.style.borderColor,
+    claimPill: styleOfText(world, '1 claim contradicted').backgroundColor,
+    badge: styleOfText(world, 'Contradicted').borderColor,
+  }
+}
+
+const readingOf = (world: PanelWorld): ViewReading => ({
+  texts: world.panel.texts(),
+  labels: [],
+  colors: sharedColorsOf(world),
+})
+
+When('the operator reads it on the compact and the wide view', async function (this: ViewsWorld): Promise<void> {
+  this.compact = true
+  await openPanel(this)
+  const segments = segmentsOf(this)
+  const summary = {
+    labels: segments.map(({ props }) => String(props.accessibilityLabel)),
+    contradictedSegment: segments[0]?.props.style.backgroundColor,
+    inProgressSegment: segments[1]?.props.style.backgroundColor,
+    todoSegment: segments[2]?.props.style.backgroundColor,
+    contradictedLine: styleOfText(this, '1 claim contradicted').color,
+  }
+  await this.panel.press('Open plan and decisions')
+  await this.panel.press('Design')
+  const compact = readingOf(this)
+  const { labels, ...summaryColors } = summary
+  compact.labels = labels
+  compact.colors = { ...compact.colors, ...summaryColors }
+  await this.panel.unmount()
+  mock.timers.reset()
+  this.compact = false
+  await openPanel(this)
+  await this.panel.press('Design')
+  this.views = { compact, wide: readingOf(this) }
+})
+
+Then('role, status and contradiction read with the same labels on both views', function (this: ViewsWorld): void {
+  const views = this.views as NonNullable<ViewsWorld['views']>
+  assert.deepEqual(views.compact.labels, ['Step 1: Contradicted', 'Step 2: In progress', 'Step 3: Upcoming'])
+  for (const { texts } of [views.compact, views.wide]) {
+    for (const text of ['Agent: Dev A', 'Running', 'In progress', 'Upcoming', '1 claim contradicted', 'Contradicted']) {
+      assert.ok(texts.includes(text), `${text} in ${JSON.stringify(texts)}`)
+    }
+    // The Agents card and the step detail.
+    assert.equal(texts.filter((text) => text === 'Dev A').length, 2, JSON.stringify(texts))
+    assert.ok(!texts.includes('dev-a') && !texts.includes('running'), JSON.stringify(texts))
+  }
+})
+
+Then(
+  'each of them keeps one colour across summary, step row, step detail and Agents card',
+  function (this: ViewsWorld): void {
+    const { compact, wide } = this.views as NonNullable<ViewsWorld['views']>
+    const shared = {
+      role: '#fff',
+      agentRole: '#fff',
+      state: '#aaa',
+      inProgress: '#08f',
+      todo: '#aaa',
+      claimPill: '#f00',
+      badge: '#f00',
+    }
+    assert.deepEqual(wide.colors, shared)
+    assert.deepEqual(compact.colors, {
+      ...shared,
+      contradictedSegment: '#f00',
+      inProgressSegment: '#08f',
+      todoSegment: '#aaa',
+      contradictedLine: '#f00',
+    })
+  },
+)
+
+Given('a workspace whose plan.json is rejected as malformed', function (this: PanelWorld): void {
+  const snapshot = buildSnapshot({ plan: '{ not json' }, NOW)
+  assert.equal(snapshot.issue, null)
+  assert.ok(snapshot.errors.some(({ file }) => file === 'plan.json'))
+  this.daemon = { [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot }) }
+})
+
+Then('the plan error renders at the top with what to fix', function (this: PanelWorld): void {
+  const texts = this.panel.texts()
+  assert.deepEqual(
+    texts.slice(0, 3),
+    ['No active issues.', 'Snapshot errors', 'Fix .agent-flow/plan.json: correct what each line below names.'],
+    JSON.stringify(texts),
+  )
+  assert.ok(texts[3]?.startsWith('plan.json · '), JSON.stringify(texts))
+})
+
+Given('an unreadable workspace', function (this: PanelWorld): void {
+  const refused = async () => ({ kind: 'refused', reason: 'unknown-worktree' })
+  this.daemon = { [getSnapshotRpc.name]: refused, [getActiveIssuesRpc.name]: refused }
+})
+
+Then('{string} shows exactly once', function (this: PanelWorld, message: string): void {
+  const texts = this.panel.texts()
+  assert.equal(texts.filter((text) => text === message).length, 1, JSON.stringify(texts))
+})

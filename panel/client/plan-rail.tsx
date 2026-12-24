@@ -5,7 +5,7 @@ import { toDisplayText } from './display-text.ts'
 import { MobileSummary } from './mobile-summary.tsx'
 import { CompactQueueContext } from './queue-list'
 import { snapshotErrorLines } from './snapshot-error-line'
-import { FactDetail, StepDetail } from './step-detail'
+import { agentRowOf, FactDetail, roleLabelOf, StepDetail } from './step-detail'
 import { cardStyle, decorative, pillStyle, useThemeColors } from './theme-context'
 import type { ThemeColors } from './theme-context'
 import type { SnapshotReply } from './use-snapshot-polling.ts'
@@ -126,6 +126,17 @@ const StepPills = ({ step, snapshot, accentColor }: { step: RailStep; snapshot: 
   )
 }
 
+// Role and state in the Agents card's words and colours.
+const CurrentAgentLines = ({ agent, agents, textColor }: { agent: NonNullable<Snapshot['currentAgent']>; agents: Snapshot['agents']; textColor: string }) => {
+  const { foregroundMuted } = useThemeColors()
+  return (
+    <>
+      <Text style={{ color: textColor, fontSize: 12 }}>{`Agent: ${toDisplayText(roleLabelOf(agents, agent.role))}`}</Text>
+      <Text style={{ color: foregroundMuted, fontSize: 12 }}>{toDisplayText(agentRowOf(agents, agent.role)?.state ?? agent.state)}</Text>
+    </>
+  )
+}
+
 const StepSummary = ({ step, snapshot, textColor, accentColor }: StepSummaryProps) => (
   <>
     <StepMarker step={step} />
@@ -139,16 +150,14 @@ const StepSummary = ({ step, snapshot, textColor, accentColor }: StepSummaryProp
     )}
     <StepPills step={step} snapshot={snapshot} accentColor={accentColor} />
     {step.id === snapshot.currentStepId && snapshot.currentAgent !== null ? (
-      <>
-        <Text style={{ color: textColor, fontSize: 12 }}>{`Agent: ${toDisplayText(snapshot.currentAgent.role)}`}</Text>
-        <Text style={{ color: textColor, fontSize: 12 }}>{snapshot.currentAgent.state}</Text>
-      </>
+      <CurrentAgentLines agent={snapshot.currentAgent} agents={snapshot.agents} textColor={textColor} />
     ) : null}
   </>
 )
 
 const detailOf = (step: RailStep, snapshot: Snapshot, textColor: string) => (
   <StepDetail
+    agents={snapshot.agents}
     heading={`Step ${snapshot.steps.indexOf(step) + 1} · ${titleOf(step)}`}
     status={step.status}
     ranTool={step.ranTool}
@@ -197,13 +206,19 @@ const StepsRow = ({ snapshot, compact, selectedStepId, onPress, textColor, accen
   )
 }
 
-const SnapshotErrors = ({ errors, errorColor }: { errors: Snapshot['errors']; errorColor: string }) => {
+// Core gives a rejected plan.json no issue: its errors lead the panel instead of closing it.
+const isPlanRejected = ({ issue, errors }: Snapshot): boolean => issue === null && errors.some(({ file }) => file === 'plan.json')
+
+type SnapshotErrorsProps = { errors: Snapshot['errors']; errorColor: string; guidance?: string }
+
+const SnapshotErrors = ({ errors, errorColor, guidance }: SnapshotErrorsProps) => {
   const colors = useThemeColors()
   return errors.length === 0 ? null : (
     <View style={{ ...cardStyle(colors), borderColor: errorColor }}>
       <Text accessibilityRole="header" style={{ color: errorColor, fontSize: 14, fontWeight: '600' }}>
         Snapshot errors
       </Text>
+      {guidance === undefined ? null : <Text style={{ color: colors.foreground, fontSize: 14 }}>{guidance}</Text>}
       {snapshotErrorLines(errors).map((row) => (
         <Text key={row.key} style={{ color: errorColor }}>
           {row.line}
@@ -220,7 +235,7 @@ const RailFooter = ({ snapshot, textColor, errorColor }: { snapshot: Snapshot; t
           <FactDetail key={`${fact.origin}-${fact.source}-${fact.label}`} fact={fact} textColor={textColor} />
         ))
       : null}
-    <SnapshotErrors errors={snapshot.errors} errorColor={errorColor} />
+    {isPlanRejected(snapshot) ? null : <SnapshotErrors errors={snapshot.errors} errorColor={errorColor} />}
   </>
 )
 
@@ -277,12 +292,22 @@ const DecisionColumns = ({
   )
 }
 
-const PlanCard = (props: StepsRowProps) => (
-  <View style={cardStyle(useThemeColors())}>
-    <PlanHeader snapshot={props.snapshot} compact={props.compact} textColor={props.textColor} />
-    {props.snapshot.steps.length === 0 ? null : <StepsRow {...props} />}
-  </View>
-)
+// A rejected plan with no observed step has nothing for a plan card to hold.
+const PlanCard = (props: StepsRowProps) => {
+  const card = cardStyle(useThemeColors())
+  const empty = props.snapshot.steps.length === 0
+  return empty && isPlanRejected(props.snapshot) ? null : (
+    <View style={card}>
+      <PlanHeader snapshot={props.snapshot} compact={props.compact} textColor={props.textColor} />
+      {empty ? null : <StepsRow {...props} />}
+    </View>
+  )
+}
+
+const RejectedPlanNotice = ({ snapshot, errorColor }: { snapshot: Snapshot; errorColor: string }) =>
+  isPlanRejected(snapshot) ? (
+    <SnapshotErrors errors={snapshot.errors} errorColor={errorColor} guidance="Fix .agent-flow/plan.json: correct what each line below names." />
+  ) : null
 
 // The button that swaps the compact summary and the full plan.
 const ViewButton = ({ label, textColor, onPress }: { label: string; textColor: string; onPress: () => void }) => {
@@ -382,7 +407,8 @@ export const PlanRail = ({ snapshot, toDecide, compact, textColor, errorColor, a
   // row-reverse puts To decide on the right of the step detail. Compact keeps the plain vertical order.
   return (
     <View style={{ gap: 20 }}>
-      {fromSummary ? <ViewButton label="Back to summary" textColor={textColor} onPress={() => setFullPlanOpen(false)} /> : null}
+      <RejectedPlanNotice snapshot={snapshot} errorColor={errorColor} />
+      {fromSummary ?<ViewButton label="Back to summary" textColor={textColor} onPress={() => setFullPlanOpen(false)} /> : null}
       <View testID="plan-layout" style={compact ? { gap: 20 } : { flexDirection: 'column-reverse', gap: 20 }}>
         {fromSummary ? [planCard, columns] : [columns, planCard]}
       </View>

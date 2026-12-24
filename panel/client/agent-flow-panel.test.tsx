@@ -275,15 +275,15 @@ describe('AgentFlowPanel states', () => {
     await panel.unmount()
   })
 
-  it('shows the empty-plan copy and the errors when a rejected plan has no steps', async () => {
+  it('shows the fix guidance and the errors, without the empty-plan copy, when a plan is rejected', async () => {
     const errors = [{ file: 'plan.json', location: null, field: null, message: 'malformed' }]
     const panel = await renderPanel(async () =>
       snapshotReply({ issue: null, title: null, steps: [], errors }),
     )
 
     const texts = panel.texts()
-    expect(texts).toContain('No steps yet.')
-    expect(texts).toContain('plan.json · malformed')
+    expect(texts).not.toContain('No steps yet.')
+    expect(texts.slice(1)).toEqual(['Snapshot errors', 'Fix .agent-flow/plan.json: correct what each line below names.', 'plan.json · malformed'])
     expect(texts).not.toContain('#42')
     await panel.unmount()
   })
@@ -1512,6 +1512,9 @@ describe('AgentFlowPanel to decide queue', () => {
 
     expect(panel.texts()).toEqual([
       'No active issues.',
+      'Snapshot errors',
+      'Fix .agent-flow/plan.json: correct what each line below names.',
+      'plan.json · malformed',
       'To decide',
       'Blocking',
       'Request: Which table?',
@@ -1519,9 +1522,6 @@ describe('AgentFlowPanel to decide queue', () => {
       '38 min',
       'Blocking',
       'Send',
-      'No steps yet.',
-      'Snapshot errors',
-      'plan.json · malformed',
     ])
     await panel.unmount()
   })
@@ -1649,11 +1649,11 @@ describe('AgentFlowPanel current agent', () => {
     await panel.unmount()
   })
 
-  it('draws the role and the state in the foreground colour whatever the state', async () => {
+  it('draws the role in the foreground and the state muted, as the Agents card does, whatever the state', async () => {
     for (const state of ['running', 'stopped', 'unknown']) {
       const panel = await renderPanel(async () => withAgent(agentOf(state)))
       expect(panel.styleOf('Agent: dev-a')?.color).toBe('#fff')
-      expect(panel.styleOf(state)?.color).toBe('#fff')
+      expect(panel.styleOf(state)?.color).toBe('#aaa')
       await panel.unmount()
     }
   })

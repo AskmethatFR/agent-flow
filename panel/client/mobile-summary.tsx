@@ -20,10 +20,9 @@ type Segment = Summary['segments'][number]
 const NOTHING_WAITING = 'Nothing is waiting for you.'
 
 const segmentColorOf = (segment: Segment, colors: ThemeColors, accentColor: string): string => {
-  if (segment === 'contradicted') return colors.statusWarning
+  if (segment === 'contradicted') return colors.statusDanger
   if (segment === 'in_progress') return accentColor
-  if (segment === 'done') return colors.foregroundMuted
-  return colors.border
+  return colors.foregroundMuted
 }
 
 // Each status has its own height and corner, so segments still differ without colour.
@@ -91,7 +90,7 @@ const EvidenceLines = ({ summary, colors }: Pick<LinesProps, 'summary' | 'colors
       <Text style={{ color: colors.foregroundMuted, fontSize: 13 }}>{toDisplayText(summary.scenarios)}</Text>
     )}
     {summary.contradictedClaims === undefined ? null : (
-      <Text style={{ color: colors.statusWarning, fontSize: 13 }}>{toDisplayText(summary.contradictedClaims)}</Text>
+      <Text style={{ color: colors.statusDanger, fontSize: 13 }}>{toDisplayText(summary.contradictedClaims)}</Text>
     )}
     {summary.proposedSteps === undefined ? null : (
       <Text style={{ color: colors.statusWarning, fontSize: 13 }}>{toDisplayText(summary.proposedSteps)}</Text>

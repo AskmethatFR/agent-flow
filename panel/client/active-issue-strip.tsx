@@ -10,6 +10,8 @@ type ActiveIssueStripProps = {
   textColor: string
   errorColor: string
   compact: boolean
+  // The panel body already says the workspace cannot be read, so the strip does not say it again.
+  refusalShown?: boolean
 }
 
 type Entry = Extract<Extract<ActiveIssuesState, { kind: 'reply' }>['reply'], { kind: 'active-issues' }>['entries'][number]
@@ -51,11 +53,14 @@ const IssueCards = ({ entries, ...card }: Omit<IssueCardProps, 'entry'> & { entr
   </View>
 )
 
-export const ActiveIssueStrip = ({ state, textColor, errorColor, compact }: ActiveIssueStripProps) => {
+const Refusal = ({ shown, color }: { shown: boolean | undefined; color: string }) =>
+  shown ? null : <Text style={{ color }}>Agent Flow cannot read this workspace.</Text>
+
+export const ActiveIssueStrip =({ state, textColor, errorColor, compact, refusalShown }: ActiveIssueStripProps) => {
   const { foregroundMuted } = useThemeColors()
   if (state.kind === 'loading') return <Text style={{ color: textColor, fontSize: 13 }}>Loading active issues…</Text>
   if (state.kind === 'unreachable') return <Text style={{ color: errorColor }}>Active issues could not be loaded.</Text>
-  if (state.reply.kind === 'refused') return <Text style={{ color: errorColor }}>Agent Flow cannot read this workspace.</Text>
+  if (state.reply.kind === 'refused') return <Refusal shown={refusalShown} color={errorColor} />
   return (
     <View>
       {state.reply.scope === 'current-workspace-only' ? (

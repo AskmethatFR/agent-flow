@@ -76,8 +76,8 @@ describe('MobileSummary', () => {
     ])
     const segments = renderer.findAll((node) => node.props.testID === 'mobile-step-segment')
     expect(segments.map((node) => (node.props.style as { backgroundColor: string }).backgroundColor)).toEqual([
-      colors.border,
-      colors.statusWarning,
+      colors.foregroundMuted,
+      colors.statusDanger,
       colors.accent,
       colors.foregroundMuted,
     ])
