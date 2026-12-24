@@ -22,7 +22,7 @@ import type { AgentRow, RoleContext } from './agents'
 import type { AgentFlowFile, FileUnavailable } from './agent-flow-file'
 import { readCiStatus } from './ci-status'
 import type { CiState } from './ci-status'
-import { readFactLine } from './fact-line'
+import { ageOf, readFactLine } from './fact-line'
 import { isLongWait, waitingLabelOf } from './queued-request'
 import type { QueuedRequest } from './queued-request'
 import { mutationLabelOf, readMutationReport } from './mutation-report'
@@ -268,6 +268,8 @@ export type SnapshotFact = {
   readonly origin: 'verified' | 'declared' | 'observed'
   readonly source: string
   readonly label: string
+  // #381: how long before the snapshot the tool ran; absent when no host-recorded run time is usable.
+  readonly age?: string
 }
 
 export type CiFact = {
@@ -519,11 +521,13 @@ const readMutationReportFact: ReportReader = (text) => {
   return result.accepted ? { fact: mutationFactOf(result.report) } : { message: result.message }
 }
 
-const readFactLineFact: ReportReader = (text, step) => {
+const factLineReaderAt = (now: Date): ReportReader => (text, step) => {
   const result = readFactLine(text, step)
   if (!result.accepted) return { message: result.message }
-  const { report } = result
-  return { fact: report.source === 'stryker' ? mutationFactOf(report) : verifiedFactOf(report) }
+  const { at, report } = result
+  const fact = report.source === 'stryker' ? mutationFactOf(report) : verifiedFactOf(report)
+  const age = ageOf(at, now)
+  return { fact: age === null ? fact : { ...fact, age } }
 }
 
 const outcomeOfReport = (
@@ -762,7 +766,7 @@ export const buildSnapshot = (
   const { perStep, models, errors } = groupDecisions(plan.steps, files.decisions, files.offsetMinutesAt)
   const testReports = readReports(testReportFile, readTestReportFact, plan.steps, files.testReports ?? [])
   const mutationReports = readReports(mutationReportFile, readMutationReportFact, plan.steps, files.mutationReports ?? [])
-  const factLines = readReports(verifiedFactEntryLabel, readFactLineFact, plan.steps, files.verifiedFacts?.entries ?? [])
+  const factLines = readReports(verifiedFactEntryLabel, factLineReaderAt(now), plan.steps, files.verifiedFacts?.entries ?? [])
   const verified = [...testReports.verified, ...mutationReports.verified, ...factLines.verified]
   const ranSteps = new Set([...testReports.ranSteps, ...mutationReports.ranSteps, ...factLines.ranSteps])
   // S22: the loop counter reads the verified-facts entries only; the test-report and mutation-report

@@ -115,6 +115,7 @@ decided_in:
 | **CI fact** | The issue-level verified fact for the CI status of one head commit, with source `gh` and one state. `failed`: any check concluded as failure, timed out, cancelled, action required, startup failure or stale. Otherwise `pending`: any check not finished. Otherwise `passed`: every check finished as success, neutral or skipped. The check names and links are not part of it. |
 | **fact source** | Where a fact comes from: the decisions file for a declared fact, the tool that ran for a verified fact. It is what separates verified from declared, not a field of the decisions log. |
 | **fact label** | The short text identifying a fact; for a declared fact, the title of the decision behind it. |
+| **fact age** | How long before the snapshot the tool behind a step's verified fact ran, from the time the capture host recorded, never negative. A declared fact has none. |
 
 ## Consequences / Constraints
 

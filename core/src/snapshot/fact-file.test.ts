@@ -288,11 +288,13 @@ describe('the fact of an entry against the fact of its report', () => {
       )
       const { entries, errors } = recordedEntriesOf(`${lineOfReport(kind, text)}\n`)
       const fromLine = factsOf(entries, 's1')
+      // A report holds no run time, so the line's fact is the report's fact plus its age (#381).
+      const expected = fromReport.steps[0]?.facts.map((fact) => ({ ...fact, age: 'just now' }))
       const same =
         fromReport.steps[0]?.facts.length === 1 &&
         errors.length === 0 &&
         fromLine.errors.length === 0 &&
-        JSON.stringify(fromLine.steps[0]?.facts) === JSON.stringify(fromReport.steps[0]?.facts)
+        JSON.stringify(fromLine.steps[0]?.facts) === JSON.stringify(expected)
       return same ? [] : [name]
     })
     expect(reports).toHaveLength(63 + 15 + 143)
@@ -304,7 +306,7 @@ describe('buildSnapshot verified-facts entries', () => {
   it('gives a step the fact of its vitest line', () => {
     const snapshot = factsOf([{ step: 's1', text: factLine() }], 's1')
     expect(snapshot.steps[0]?.facts).toEqual([
-      { origin: 'verified', source: 'vitest', label: '5 of 5 passed' },
+      { origin: 'verified', source: 'vitest', label: '5 of 5 passed', age: 'just now' },
     ])
     expect(snapshot.errors).toEqual([])
   })
@@ -312,7 +314,7 @@ describe('buildSnapshot verified-facts entries', () => {
   it('accepts a valid line followed by a trailing newline', () => {
     const snapshot = factsOf([{ step: 's1', text: `${factLine()}\n` }], 's1')
     expect(snapshot.steps[0]?.facts).toEqual([
-      { origin: 'verified', source: 'vitest', label: '5 of 5 passed' },
+      { origin: 'verified', source: 'vitest', label: '5 of 5 passed', age: 'just now' },
     ])
     expect(snapshot.errors).toEqual([])
   })
@@ -320,7 +322,7 @@ describe('buildSnapshot verified-facts entries', () => {
   it('gives a stryker line the fact of its mutation score', () => {
     const snapshot = factsOf([{ step: 's1', text: strykerLine(9, 2) }], 's1')
     expect(snapshot.steps[0]?.facts).toEqual([
-      { origin: 'verified', source: 'stryker', label: '81.81% mutation score, 2 surviving' },
+      { origin: 'verified', source: 'stryker', label: '81.81% mutation score, 2 surviving', age: 'just now' },
     ])
     expect(snapshot.errors).toEqual([])
   })
@@ -329,7 +331,7 @@ describe('buildSnapshot verified-facts entries', () => {
     const text = factLine({ tool: 'cucumber-js', passed: 3, total: 4 })
     const snapshot = factsOf([{ step: 's1', text }], 's1')
     expect(snapshot.steps[0]?.facts).toEqual([
-      { origin: 'verified', source: 'cucumber-js', label: '3 of 4 passed' },
+      { origin: 'verified', source: 'cucumber-js', label: '3 of 4 passed', age: 'just now' },
     ])
   })
 
@@ -529,6 +531,63 @@ describe('buildSnapshot verified-facts entries', () => {
     expect(snapshot.unattachedFacts).toEqual([{ origin: 'verified', source: 'vitest', label: '5 of 5 passed' }])
     expect(snapshot.steps[0]?.facts.map((fact) => fact.label)).toEqual(['5 of 5 passed'])
     expect(snapshot.errors).toEqual([])
+  })
+})
+
+describe('buildSnapshot, the age of a verified fact (#381)', () => {
+  const factsAt = (text: string, at: Date) =>
+    buildSnapshot({ plan: planOf('s1'), verifiedFacts: recordedEntriesOf(`${text}\n`) }, at).steps[0]?.facts
+
+  it('ages_a_confirmed_vitest_line_by_its_run_time', () => {
+    expect(factsAt(factLine({ at: '2026-11-23T11:58:00.000Z', passed: 3 }), now)).toEqual([
+      { origin: 'verified', source: 'vitest', label: '3 of 5 passed', age: '2 min ago' },
+    ])
+  })
+
+  it('ages_a_stryker_line_by_its_run_time', () => {
+    const line = strykerLine(8, 2).replace('T12:00:00.000Z', 'T11:55:00.000Z')
+    expect(factsAt(line, now)).toEqual([
+      { origin: 'verified', source: 'stryker', label: '80.00% mutation score, 2 surviving', age: '5 min ago' },
+    ])
+  })
+
+  it.each([
+    ['0 seconds', '2026-11-23T12:00:00.000Z', 'just now'],
+    ['59 seconds', '2026-11-23T11:59:01.000Z', 'just now'],
+    ['60 seconds', '2026-11-23T11:59:00.000Z', '1 min ago'],
+  ])('words_a_run_under_one_minute_just_now_and_one_minute_as_1_min_ago: %s', (_name, at, age) => {
+    expect(factsAt(factLine({ at }), now)?.[0]?.age).toBe(age)
+  })
+
+  it('words_a_run_time_after_now_just_now', () => {
+    expect(factsAt(factLine({ at: '2026-11-23T12:10:00.000Z' }), now)?.[0]?.age).toBe('just now')
+  })
+
+  it('gives_a_declared_fact_no_age', () => {
+    const decisions = JSON.stringify({
+      at: '2026-11-23T11:58:00.000Z',
+      step: 's1',
+      role: 'dev-a',
+      kind: 'decision',
+      title: 'scenario 4 is almost done',
+      why: 'three of four pass',
+      confidence: 'high',
+    })
+    const facts = buildSnapshot({ plan: planOf('s1'), decisions }, now).steps[0]?.facts
+    expect(facts).toStrictEqual([{ origin: 'declared', source: 'decisions.jsonl', label: 'scenario 4 is almost done' }])
+  })
+
+  it.each([
+    ['a day the month does not have', '2026-02-30T11:58:00.000Z', now],
+    ['an invalid now', '2026-11-23T11:58:00.000Z', new Date(Number.NaN)],
+  ])('gives_no_age_to_an_impossible_run_time_or_an_invalid_now: %s', (_name, at, clock) => {
+    expect(factsAt(factLine({ at }), clock)).toStrictEqual([{ origin: 'verified', source: 'vitest', label: '5 of 5 passed' }])
+  })
+
+  it('gives_the_older_age_in_a_later_snapshot', () => {
+    const line = factLine({ at: '2026-11-23T11:58:00.000Z' })
+    const later = new Date(now.getTime() + 2 * 60_000)
+    expect([factsAt(line, now)?.[0]?.age, factsAt(line, later)?.[0]?.age]).toEqual(['2 min ago', '4 min ago'])
   })
 })
 

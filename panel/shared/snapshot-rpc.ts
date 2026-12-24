@@ -25,6 +25,8 @@ const SnapshotFactSchema = z.object({
   origin: z.enum(['verified', 'declared', 'observed']),
   source: z.string(),
   label: z.string(),
+  // #381: additive and optional — how long before the snapshot the tool ran; absent when no run time is known.
+  age: z.string().optional(),
 }).readonly()
 
 const CiFactSchema = z.object({

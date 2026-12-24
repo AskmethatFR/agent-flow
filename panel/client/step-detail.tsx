@@ -36,13 +36,16 @@ const kindTagBordersOf = (colors: ThemeColors) =>
 
 const blockStyle = (colors: ThemeColors) => ({ borderTopWidth: 1, borderColor: colors.border, paddingVertical: 12, gap: 4 })
 
-export const FactDetail = ({ fact: { origin, source, label }, textColor }: { fact: Fact; textColor: string }) => {
+export const FactDetail = ({ fact: { origin, source, label, age }, textColor }: { fact: Fact; textColor: string }) => {
   const colors = useThemeColors()
   return (
     <View style={blockStyle(colors)}>
       <Text style={{ ...pillStyle, ...badgeBordersOf(colors)[origin], borderWidth: 1, color: textColor }}>{BADGE[origin]}</Text>
       <Text style={{ color: textColor, fontSize: 14 }}>{toDisplayText(label)}</Text>
-      <Text style={{ color: textColor, fontSize: 12 }}>{`Source: ${toDisplayText(source)}`}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <Text style={{ color: textColor, fontSize: 12 }}>{`Source: ${toDisplayText(source)}`}</Text>
+        {age === undefined ? null : <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(age)}</Text>}
+      </View>
     </View>
   )
 }
