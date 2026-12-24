@@ -440,6 +440,7 @@ describe('buildSnapshot', () => {
       | 'issue'
       | 'title'
       | 'verdict'
+      | 'scenarios'
       | 'steps'
       | 'stepSource'
       | 'currentStepId'

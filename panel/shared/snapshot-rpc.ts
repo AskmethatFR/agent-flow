@@ -77,6 +77,7 @@ export const SnapshotSchema = z.object({
   issue: z.string().nullable(),
   title: z.string().nullable(),
   verdict: z.string().optional(),
+  scenarios: z.object({ green: z.number(), total: z.number() }).readonly().optional(),
   steps: z.array(SnapshotStepSchema).readonly(),
   stepSource: z.literal('observed').optional(),
   currentStepId: z.string().nullable(),

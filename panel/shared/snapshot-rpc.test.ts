@@ -86,6 +86,15 @@ describe('getSnapshotRpc', () => {
     expect(getSnapshotRpc.output.parse(refused)).toEqual(refused)
   })
 
+  it('snapshot_wire_keeps_scenarios_and_accepts_absent_key', () => {
+    const withScenarios = { ...snapshot, scenarios: { green: 3, total: 5 } }
+    expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot: withScenarios })).toEqual({
+      kind: 'snapshot',
+      snapshot: withScenarios,
+    })
+    expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot })).toEqual({ kind: 'snapshot', snapshot })
+  })
+
   // Q8: an issue-level drift item has no step; its role is empty.
   it('accepts an issue-level queued item, whose step is null, and rejects a missing step', () => {
     const issueLevel = { ...snapshot, queue: [{ ...snapshot.queue[1], step: null, role: '' }] }

@@ -307,6 +307,7 @@ export type Snapshot = {
   readonly issue: string | null
   readonly title: string | null
   readonly verdict?: string
+  readonly scenarios?: { readonly green: number; readonly total: number }
   readonly steps: readonly SnapshotStep[]
   readonly stepSource?: 'observed'
   readonly currentStepId: string | null
@@ -322,6 +323,8 @@ export type Snapshot = {
   readonly requestsUnreadable: boolean
   readonly errors: readonly ContractError[]
 }
+
+type ScenarioCount = NonNullable<Snapshot['scenarios']>
 
 const declaredFactOf = (decision: SnapshotDecision): SnapshotFact => ({
   origin: 'declared',
@@ -497,7 +500,7 @@ const testReportFile = 'test-report'
 const mutationReportFile = 'mutation-report'
 const verifiedFactEntryLabel = 'verified-fact'
 
-type VerifiedFact = { readonly step: string; readonly fact: SnapshotFact }
+type VerifiedFact = { readonly step: string; readonly fact: SnapshotFact; readonly scenarios?: ScenarioCount }
 
 type ReadReports = {
   readonly ranSteps: readonly string[]
@@ -507,7 +510,7 @@ type ReadReports = {
 
 type ReportOutcome = { readonly verified: VerifiedFact } | { readonly error: ContractError }
 
-type FactReading = { readonly fact: SnapshotFact } | { readonly message: string }
+type FactReading = { readonly fact: SnapshotFact; readonly scenarios?: ScenarioCount } | { readonly message: string }
 
 type ReportReader = (text: string, step: string) => FactReading
 
@@ -527,7 +530,10 @@ const factLineReaderAt = (now: Date): ReportReader => (text, step) => {
   const { at, report } = result
   const fact = report.source === 'stryker' ? mutationFactOf(report) : verifiedFactOf(report)
   const age = ageOf(at, now)
-  return { fact: age === null ? fact : { ...fact, age } }
+  return {
+    fact: age === null ? fact : { ...fact, age },
+    scenarios: report.source === 'cucumber-js' ? { green: report.passed, total: report.total } : undefined,
+  }
 }
 
 const outcomeOfReport = (
@@ -544,7 +550,13 @@ const outcomeOfReport = (
   if ('message' in reading) {
     return { error: { file, location, field: null, message: reading.message } }
   }
-  return { verified: { step, fact: reading.fact } }
+  return {
+    verified: {
+      step,
+      fact: reading.fact,
+      ...(reading.scenarios === undefined ? {} : { scenarios: reading.scenarios }),
+    },
+  }
 }
 
 const boundErrorsOf = (file: string, skipped: number): readonly ContractError[] =>
@@ -736,6 +748,11 @@ const roleContextOf = (
   currentLoops: current !== null && looping.has(current.id),
 })
 
+const scenariosFieldOf = (facts: readonly VerifiedFact[]): { readonly scenarios?: ScenarioCount } => {
+  const scenarios = facts.find((entry) => entry.scenarios !== undefined)?.scenarios
+  return scenarios === undefined ? {} : { scenarios }
+}
+
 export const buildSnapshot = (
   files: SnapshotFiles,
   now: Date,
@@ -797,6 +814,7 @@ export const buildSnapshot = (
     issue: plan.issue,
     title: plan.title,
     ...verdictFieldsOf(steps, current, shownQueue, omitted, requestsUnreadable),
+    ...scenariosFieldOf(factLines.verified),
     steps,
     currentStepId: current?.id ?? null,
     currentAgent,
