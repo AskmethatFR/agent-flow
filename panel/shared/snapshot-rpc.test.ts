@@ -260,6 +260,15 @@ describe('getSnapshotRpc', () => {
     expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: bad }).success).toBe(false)
   })
 
+  it('wire_keeps_a_fact_age_and_refuses_a_non_string_age', () => {
+    const withAge = (age: unknown) => ({
+      kind: 'snapshot',
+      snapshot: { ...snapshot, steps: [{ ...snapshot.steps[0], facts: [{ origin: 'verified', source: 'vitest', label: 'tests: 2/7 PASS', age }] }] },
+    })
+    expect(getSnapshotRpc.output.parse(withAge('2 min ago'))).toEqual(withAge('2 min ago'))
+    for (const age of [2, null]) expect(getSnapshotRpc.output.safeParse(withAge(age)).success).toBe(false)
+  })
+
   it('rejects a step without facts', () => {
     const { facts: _, ...withoutFacts } = snapshot.steps[0] as Snapshot['steps'][number]
     const bad = { ...snapshot, steps: [withoutFacts] }

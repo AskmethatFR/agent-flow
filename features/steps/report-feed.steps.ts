@@ -192,9 +192,10 @@ Then(
   function (this: ReportFeedWorld, id: string, label: string, source: string): void {
     const step = this.snapshot.steps.find((candidate) => candidate.id === id)
     assert.ok(step !== undefined)
+    // Every line here ran after the fixed clock of the snapshot, so its age is "just now" (#381).
     assert.deepEqual(
       step.facts.filter(({ origin }) => origin === 'verified'),
-      [{ origin: 'verified', source, label }],
+      [{ origin: 'verified', source, label, age: 'just now' }],
     )
   },
 )

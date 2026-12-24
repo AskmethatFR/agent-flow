@@ -383,7 +383,7 @@ describe('getSnapshot', () => {
       const snapshot = await snapshotOf(worktree)
       expect(snapshot.errors).toEqual([])
       expect(snapshot.steps[0]?.facts).toEqual([
-        { origin: 'verified', source: 'vitest', label: '1791 of 1791 passed' },
+        { origin: 'verified', source: 'vitest', label: '1791 of 1791 passed', age: '50 min ago' },
       ])
     })
 
@@ -411,7 +411,7 @@ describe('getSnapshot', () => {
         { origin: 'verified', source: 'vitest', label: '9 of 1791 passed' },
       ])
       expect(snapshot.steps[0]?.facts).toEqual([
-        { origin: 'verified', source: 'vitest', label: '1791 of 1791 passed' },
+        { origin: 'verified', source: 'vitest', label: '1791 of 1791 passed', age: '50 min ago' },
       ])
       expect(snapshot.steps[0]?.ranTool).toBe(true)
     })
@@ -423,7 +423,22 @@ describe('getSnapshot', () => {
       writeRecord(worktree, `${factLine('s1')}\n`)
       const snapshot = await snapshotOf(worktree)
       expect(snapshot.steps[0]?.facts).toEqual([
-        { origin: 'verified', source: 'vitest', label: '1791 of 1791 passed' },
+        { origin: 'verified', source: 'vitest', label: '1791 of 1791 passed', age: '50 min ago' },
+      ])
+      expect(snapshot.errors).toEqual([
+        { file: 'verified-facts.jsonl', location: 2, field: null, message: 'is not confirmed by the capture host' },
+      ])
+    })
+
+    it('daemon_ages_a_host_recorded_line_and_shows_no_fact_for_an_edited_run_time', async () => {
+      const worktree = worktreeWith('a', planWith('#1', 'todo'))
+      const recorded = factLine('s1').replace('T09:10:', 'T09:58:')
+      const edited = recorded.replace('T09:58:', 'T09:59:')
+      writeFileSync(join(worktree, '.agent-flow', 'verified-facts.jsonl'), `${recorded}\n${edited}\n`)
+      writeRecord(worktree, `${recorded}\n`)
+      const snapshot = await snapshotOf(worktree)
+      expect(snapshot.steps[0]?.facts).toEqual([
+        { origin: 'verified', source: 'vitest', label: '1791 of 1791 passed', age: '2 min ago' },
       ])
       expect(snapshot.errors).toEqual([
         { file: 'verified-facts.jsonl', location: 2, field: null, message: 'is not confirmed by the capture host' },

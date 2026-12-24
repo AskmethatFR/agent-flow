@@ -199,8 +199,12 @@ carries an empty list, never an absent one.
   not described in this catalog. The CI status is the one verified fact that
   belongs to no step: see the next capability. The list that will hold
   [[glossary]] unattached facts (#112) does not exist.
+- A verified fact of a step carries its [[glossary]] fact age, shown beside its
+  source in the step detail. The label is unchanged, and a declared fact shows no
+  age.
 
-Acceptance: `snapshot-facts` S1-S5 (`features/phase-3/snapshot-facts.feature`).
+Acceptance: `snapshot-facts` S1-S5 (`features/phase-3/snapshot-facts.feature`),
+`verified-fact-age` S1, S3-S7 (`features/phase-9/verified-fact-age.feature`).
 
 ### Capability: the CI status of the head commit is an issue-level verified fact
 

@@ -859,6 +859,27 @@ describe('AgentFlowPanel step facts', () => {
     await panel.unmount()
   })
 
+  it('step_detail_shows_the_age_as_its_own_text_after_the_source', async () => {
+    const aged = { ...fact('verified', 'vitest', 'tests: 2/7 PASS'), age: '2 min ago' }
+    const panel = await renderPanel(async () => snapshotReply({ steps: [stepWithFacts('s1', 'Design', [aged, almostDone])] }))
+
+    await panel.press('Design')
+
+    const texts = panel.texts()
+    const start = texts.indexOf('Verified')
+    expect(texts.slice(start, start + 7)).toEqual([
+      'Verified',
+      'tests: 2/7 PASS',
+      'Source: vitest',
+      '2 min ago',
+      'Declared',
+      'scenario 4 is almost done',
+      'Source: decisions.jsonl',
+    ])
+    expect(panel.styleOf('2 min ago')?.color).toBe('#fff')
+    await panel.unmount()
+  })
+
   it('keeps the order of the snapshot rather than putting verified facts first', async () => {
     const steps = [stepWithFacts('s1', 'Design', [almostDone, testsPassing])]
     const panel = await renderPanel(async () => snapshotReply({ steps }))

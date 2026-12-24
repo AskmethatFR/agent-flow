@@ -18,6 +18,7 @@ decided_in:
   - "#109"
   - "#114"
   - "#124"
+  - "#381"
 ---
 
 # Snapshot facts: per-step shape, declared facts first
@@ -40,6 +41,7 @@ Corrected here, not edited there (closed records):
 | Placement | one per-step field `facts`, after `omittedDecisions`, followed by its count `omittedFacts` (#124), in core `SnapshotStep` (`core/src/snapshot/snapshot.ts:65`) and in the wire `SnapshotStepSchema` (`panel/shared/snapshot-rpc.ts:32`); no top-level field | additive under `snapshot-contract.md:38`; a step reader needs no lookup, as for decisions (`snapshot-decisions.md:41`) |
 | Required | `facts` is always present, `[]` when empty, never `null` or omitted; the wire schema has no `.default` | the `omittedDecisions` precedent; a wire that defaults would hide a daemon/panel skew the type pin exists to catch |
 | Fact shape | `SnapshotFact = { origin: 'verified' \| 'declared', source: string, label: string }` (`snapshot.ts:52-56`, `snapshot-rpc.ts:19-23`) | the minimum #113 shows: which side, from where, what. Extra metadata (`why`, `role`, `confidence`, instants) is not copied: the step's `decisions` already carry it, and no placeholder ships before its slice |
+| Fact age (#381) | optional `age: string`, additive, absent when there is none: core words the time since the run (`just now` under one minute or for a run time after `now`, else `N min ago`) from the `at` of a `verified-facts.jsonl` line the host record confirms (`ageOf`, `core/src/snapshot/fact-line.ts`). No age for a declared, observed, CI or unattached fact, an impossible date or an invalid `now` | the age comes only from the host-recorded run time, never from an agent's claim; the label stays as it was, and the panel computes nothing |
 | Origin | fact-level `origin` only; the step field `origin: planned \| proposed` keeps its frozen meaning and type | `verified-facts.md` S4; `snapshot-contract.md:37`, `:62`; approved by the Security lane on #109 |
 | Declared facts | one fact per decision the step **keeps** (`declaredFactOf` `snapshot.ts:93-97`, `:133`): `origin` `declared`, `source` the `decisionsFile` constant (`:196`), `label` the decision title verbatim | one source of truth: a fact is a view of a kept decision, never a second parse of `decisions.jsonl` |
 | Count | a step has at most `MAX_DECISIONS_PER_STEP` declared facts, never counted in `omittedFacts`; verified facts have their own cap and count, `omittedFacts` ([[verified-facts]] S10, #124) | declared facts derive from the already-capped bucket; the dropped decisions are already counted in `omittedDecisions` (`snapshot-decisions.md:43`) |
