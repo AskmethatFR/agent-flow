@@ -2788,4 +2788,20 @@ describe('AgentFlowPanel answer button states', () => {
     expect(panel.pressableStyleOf('Option A').borderColor).toBe('#333')
     await panel.unmount()
   })
+
+  it('shows an option as pressed while it is held', async () => {
+    const request = { ...queued('r-1', 'Which database?'), options: ['Option A'] }
+    const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [request] }))
+
+    expect(panel.pressableStyleOf('Option A', true).opacity).toBe(0.6)
+    expect(panel.pressableStyleOf('Option A').opacity).toBeUndefined()
+    await panel.unmount()
+  })
+
+  it('draws no side column when a wide plan-less panel has nothing to decide', async () => {
+    const panel = await renderPanel(async () => snapshotReply({ issue: null, title: null, steps: [], queue: [] }))
+
+    expect(() => panel.propsOf('side-column')).toThrow()
+    await panel.unmount()
+  })
 })

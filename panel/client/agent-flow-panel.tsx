@@ -10,7 +10,7 @@ import { getSnapshotRpc } from '../shared/snapshot-rpc.ts'
 import { ActiveIssueStrip } from './active-issue-strip'
 import { AgentsCard } from './agents-card.tsx'
 import { useAnswers } from './answer-form.tsx'
-import type { AnswerReply } from './answer-form.tsx'
+import type { AnswerReply, Answers } from './answer-form.tsx'
 import { PlanRail } from './plan-rail.tsx'
 import { QueueList } from './queue-list.tsx'
 import { RunningAgentPicker } from './running-agent-picker'
@@ -18,7 +18,7 @@ import { ThemeColorsContext } from './theme-context'
 import { useActiveIssues } from './use-active-issues'
 import { useRunningAgentSelection } from './use-running-agent-selection'
 import { useSnapshotPolling } from './use-snapshot-polling.ts'
-import type { PanelState } from './use-snapshot-polling.ts'
+import type { PanelState, SnapshotReply } from './use-snapshot-polling.ts'
 
 const NOTICE: Record<'loading' | 'refused' | 'unreachable', string> = {
   loading: 'Loading the plan…',
@@ -51,39 +51,60 @@ const Notice = ({ text, color }: { text: string; color: string }) => <Text style
 const RetryingBanner = ({ retrying, color }: { retrying: true | undefined; color: string }) =>
   retrying ? <Notice text={NOTICE.unreachable} color={color} /> : null
 
+type SnapshotBodyProps = Pick<BodyProps, 'theme' | 'compact'> & {
+  snapshot: Extract<SnapshotReply, { kind: 'snapshot' }>['snapshot']
+  answers: Answers
+  agentsAfter: boolean
+}
+
+const SnapshotBody = ({ snapshot, answers, agentsAfter, theme, compact }: SnapshotBodyProps) => {
+  const { issue, queue, pendingTotal, requestsUnreadable, agents } = snapshot
+  // A plan-less workspace with nothing to decide drops the To decide card rather than say so.
+  const nothingToShow = issue === null && queue.length === 0 && answers.last === null && !requestsUnreadable
+  const agentsCard = agents === undefined ? null : <AgentsCard agents={agents} />
+  // Compact: Agents sit above the plan rail, whose snapshot errors close the panel, unless attention comes first.
+  // Wide: the rail draws them under To decide.
+  return (
+    <Beside extra={compact ? agentsCard : null} after={agentsAfter}>
+      <PlanRail
+        snapshot={snapshot}
+        agentsCard={compact ? null : agentsCard}
+        toDecide={
+          nothingToShow ? null : (
+            <QueueList
+              queue={queue}
+              omittedRequests={snapshot.omittedRequests}
+              pendingTotal={pendingTotal}
+              requestsUnreadable={requestsUnreadable}
+              answers={answers}
+              textColor={theme.colors.foreground}
+              accentColor={theme.colors.accent}
+            />
+          )
+        }
+        compact={compact}
+        textColor={theme.colors.foreground}
+        errorColor={theme.colors.statusDanger}
+        accentColor={theme.colors.accent}
+      />
+    </Beside>
+  )
+}
+
 // The answers live here, above the poll states, so a failed poll keeps them; the panel keys Body by workspace.
 const Body = ({ state, send, theme, compact }: BodyProps) => {
   const answers = useAnswers(send)
   if (state.kind === 'reply' && state.reply.kind === 'snapshot') {
-    const { issue, queue, pendingTotal, requestsUnreadable } = state.reply.snapshot
-    // A plan-less workspace with nothing to decide drops the To decide card rather than say so.
-    const nothingToShow = issue === null && queue.length === 0 && answers.last === null && !requestsUnreadable
     return (
       <>
         <RetryingBanner retrying={state.retrying} color={theme.colors.foregroundMuted} />
-        {/* Agents sit above the plan rail, whose snapshot errors close the panel, unless attention comes first. */}
-        <Beside extra={<AgentsCard agents={state.reply.snapshot.agents} />} after={attentionFirst(state, compact)}>
-          <PlanRail
-            snapshot={state.reply.snapshot}
-            toDecide={
-              nothingToShow ? null : (
-                <QueueList
-                  queue={queue}
-                  omittedRequests={state.reply.snapshot.omittedRequests}
-                  pendingTotal={pendingTotal}
-                  requestsUnreadable={requestsUnreadable}
-                  answers={answers}
-                  textColor={theme.colors.foreground}
-                  accentColor={theme.colors.accent}
-                />
-              )
-            }
-            compact={compact}
-            textColor={theme.colors.foreground}
-            errorColor={theme.colors.statusDanger}
-            accentColor={theme.colors.accent}
-          />
-        </Beside>
+        <SnapshotBody
+          snapshot={state.reply.snapshot}
+          answers={answers}
+          agentsAfter={attentionFirst(state, compact)}
+          theme={theme}
+          compact={compact}
+        />
       </>
     )
   }

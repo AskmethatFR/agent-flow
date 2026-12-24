@@ -90,6 +90,12 @@ type AnswerFormProps = {
 const BUTTON = { minHeight: 44, paddingHorizontal: 14, borderRadius: 8, borderWidth: 1, justifyContent: 'center', alignSelf: 'flex-start' } as const
 const FIELD = { minHeight: 44, padding: 12, borderRadius: 8, borderWidth: 1 } as const
 
+// A Pressable style that dims while the press is held.
+export const pressedStyle =
+  <Style extends object>(style: Style) =>
+  ({ pressed }: { pressed: boolean }) =>
+    pressed ? { ...style, opacity: 0.6 } : style
+
 // A tap on an option only fills the one answer field, so a typed answer replaces it and Send sends what the field holds.
 export const AnswerForm = ({ requestId, requestText, options, answers, textColor, accentColor }: AnswerFormProps) => {
   const { answer, reply, sending } = answers.draftOf(requestId)
@@ -104,7 +110,7 @@ export const AnswerForm = ({ requestId, requestText, options, answers, textColor
           accessibilityRole="button"
           accessibilityState={{ selected: answer === option }}
           onPress={() => answers.change(requestId, option)}
-          style={answer === option ? { ...button, borderColor: accentColor } : button}
+          style={pressedStyle(answer === option ? { ...button, borderColor: accentColor } : button)}
         >
           <Text style={{ color: textColor }}>{toDisplayText(option)}</Text>
         </Pressable>
@@ -123,7 +129,7 @@ export const AnswerForm = ({ requestId, requestText, options, answers, textColor
         accessibilityRole="button"
         disabled={sending || reply?.kind === 'answered'}
         onPress={() => answers.submit(requestId, requestText)}
-        style={{ ...button, borderColor: accentColor, backgroundColor: accentColor }}
+        style={pressedStyle({ ...button, borderColor: accentColor, backgroundColor: accentColor })}
       >
         <Text style={{ color: colors.accentForeground, fontWeight: '600' }}>{sending ? 'Sending…' : 'Send'}</Text>
       </Pressable>

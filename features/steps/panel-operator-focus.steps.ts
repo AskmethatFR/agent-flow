@@ -643,6 +643,81 @@ Then('{string} shows exactly once', function (this: PanelWorld, message: string)
   assert.equal(texts.filter((text) => text === message).length, 1, JSON.stringify(texts))
 })
 
+Given('a wide panel with a title, a verdict, a pending request and an Agents card', function (this: PanelWorld): void {
+  const snapshot = snapshotOf()
+  assert.ok(snapshot.verdict !== undefined && snapshot.agents !== undefined && snapshot.agents.length > 0)
+  this.compact = false
+  this.snapshotReply = { kind: 'snapshot', snapshot }
+  this.daemon = { [getSnapshotRpc.name]: async () => this.snapshotReply }
+})
+
+// column-reverse draws the last child, the plan card, on top of the columns that hold To decide and the Agents card.
+Then(
+  'the title and verdict render above the Agents card and the Agents card sits under To decide',
+  function (this: PanelWorld): void {
+    assert.equal((this.panel.propsOf('plan-layout').style as { flexDirection?: string }).flexDirection, 'column-reverse')
+    const layout = this.panel.textsIn('plan-layout')
+    const columns = this.panel.textsIn('panel-columns')
+    assert.deepEqual(layout.slice(0, columns.length), columns, JSON.stringify(layout))
+    const planCard = layout.slice(columns.length)
+    const [verdict = ''] = this.panel.textsIn('panel-verdict')
+    assert.ok(planCard.includes('Operator focus') && planCard.includes(verdict), JSON.stringify(layout))
+    const side = this.panel.textsIn('side-column')
+    assert.equal(side[0], 'To decide', JSON.stringify(side))
+    assert.ok(side.indexOf('Agents') > 0, JSON.stringify(side))
+    assert.equal((this.panel.propsOf('side-column').style as { flexDirection?: string }).flexDirection, undefined)
+    assert.equal(this.panel.texts().filter((text) => text === 'Agents').length, 1)
+  },
+)
+
+const sevenTitles = Array.from({ length: 7 }, (_, at) => `Wide step ${at + 1}`)
+
+Given('a wide panel with 7 steps', function (this: PanelWorld): void {
+  const steps = sevenTitles.map((title, at) => stepOf(`s${at + 1}`, title))
+  const snapshot = buildSnapshot({ plan: JSON.stringify({ issue: '#410', title: 'Operator focus', steps }) }, NOW)
+  this.compact = false
+  this.daemon = { [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot }) }
+})
+
+type CellElement = { props: { style: { minWidth?: number } } }
+
+Then('each step is at least 140 px wide and only the steps row scrolls', function (this: PanelWorld): void {
+  const cells = this.panel.propsOf('plan-steps-row').children as CellElement[]
+  assert.equal(cells.length, 7)
+  for (const { props } of cells) assert.ok(Number(props.style.minWidth) >= 140, JSON.stringify(props.style))
+  assert.equal(this.panel.hostStyles().filter(({ horizontal }) => horizontal === true).length, 1)
+  const scroll = this.panel.propsOf('plan-steps-scroll')
+  assert.equal(scroll.horizontal, true)
+  // The row still fills the card when the steps fit.
+  assert.deepEqual(scroll.contentContainerStyle, { flexGrow: 1 })
+  const scrolled = this.panel.textsIn('plan-steps-scroll')
+  assert.ok(sevenTitles.every((title) => scrolled.includes(title)), JSON.stringify(scrolled))
+  assert.ok(!scrolled.includes('Operator focus') && !scrolled.includes('To decide'), JSON.stringify(scrolled))
+  assert.notEqual(this.panel.propsOf('panel-scroll').horizontal, true)
+})
+
+type HeldWorld = PanelWorld & { rest?: Record<string, unknown>; held?: Record<string, unknown> }
+
+const HELD_CONTENT = { step: STEP_TITLE, button: 'Send' } as const
+
+Given('a wide panel with a step and a button', async function (this: PanelWorld): Promise<void> {
+  const snapshot = snapshotOf()
+  this.compact = false
+  this.daemon = { [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot }) }
+  await openPanel(this)
+})
+
+When(/^the operator presses and holds the (step|button)$/, function (this: HeldWorld, target: keyof typeof HELD_CONTENT): void {
+  this.rest = this.panel.pressableStyleOf(HELD_CONTENT[target])
+  this.held = this.panel.pressableStyleOf(HELD_CONTENT[target], true)
+})
+
+Then(/^the (?:step|button) shows a visible pressed state$/, function (this: HeldWorld): void {
+  const { rest = {}, held = {} } = this
+  assert.equal(rest.opacity, undefined, JSON.stringify(rest))
+  assert.deepEqual(held, { ...rest, opacity: 0.6 })
+})
+
 const planOf = (title: string) =>
   buildSnapshot({ plan: JSON.stringify({ issue: '#409', title, steps: [stepOf('s1', `${title} step`)] }) }, NOW)
 

@@ -43,6 +43,29 @@ Feature: Keep operator attention and answering usable
     When the operator chooses "Open plan and decisions"
     Then the opened plan renders before To decide
 
+  @scenario:S10
+  Scenario: Wide attention and title come before the Agents card
+    Given a wide panel with a title, a verdict, a pending request and an Agents card
+    When the operator opens the Agent Flow panel
+    Then the title and verdict render above the Agents card and the Agents card sits under To decide
+
+  @scenario:S15
+  Scenario: Seven wide steps keep their minimum width
+    Given a wide panel with 7 steps
+    When the operator opens the plan
+    Then each step is at least 140 px wide and only the steps row scrolls
+
+  @scenario:S16
+  Scenario Outline: Steps and buttons show a pressed state
+    Given a wide panel with a step and a button
+    When the operator presses and holds the <target>
+    Then the <target> shows a visible pressed state
+
+    Examples:
+      | target |
+      | step   |
+      | button |
+
   @scenario:S3
   Scenario Outline: Long request text and decision reasons can be read in full
     Given a <view> longer than 200 characters

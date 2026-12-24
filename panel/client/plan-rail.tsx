@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, ScrollView, Text, View } from 'react-native'
+import { pressedStyle } from './answer-form.tsx'
 import { toDisplayText } from './display-text.ts'
 import { MobileSummary } from './mobile-summary.tsx'
 import { CompactQueueContext } from './queue-list'
@@ -15,6 +16,8 @@ type Snapshot = Extract<SnapshotReply, { kind: 'snapshot' }>['snapshot']
 type PlanRailProps = {
   snapshot: Snapshot
   toDecide: ReactNode
+  // Wide draws it under To decide; left out when the caller places it itself, or there are no agents.
+  agentsCard?: ReactNode
   compact: boolean
   textColor: string
   errorColor: string
@@ -187,15 +190,15 @@ const cellStyleOf = (step: RailStep, selected: boolean, colors: ThemeColors) => 
 
 const StepsRow = ({ snapshot, compact, selectedStepId, onPress, textColor, accentColor }: StepsRowProps) => {
   const colors = useThemeColors()
-  return (
-    <View testID="plan-steps-row" style={compact ? { gap: 8 } : { flexDirection: 'row', gap: 8 }}>
+  const row = (
+    <View testID="plan-steps-row" style={compact ? { gap: 8 } : { flexDirection: 'row', flexGrow: 1, gap: 8 }}>
       {snapshot.steps.map((step) => (
-        <View key={step.id} style={compact ? { gap: 8 } : { flex: 1, minWidth: 0 }}>
+        <View key={step.id} style={compact ? { gap: 8 } : { flex: 1, minWidth: 140 }}>
           <Pressable
             onPress={() => onPress(step.id)}
             accessibilityRole="button"
             accessibilityState={{ expanded: step.id === selectedStepId }}
-            style={cellStyleOf(step, step.id === selectedStepId, colors)}
+            style={pressedStyle(cellStyleOf(step, step.id === selectedStepId, colors))}
           >
             <StepSummary step={step} snapshot={snapshot} textColor={textColor} accentColor={accentColor} />
           </Pressable>
@@ -203,6 +206,14 @@ const StepsRow = ({ snapshot, compact, selectedStepId, onPress, textColor, accen
         </View>
       ))}
     </View>
+  )
+  // Wide: too many steps scroll inside their own row, never the whole page.
+  return compact ? (
+    row
+  ) : (
+    <ScrollView horizontal testID="plan-steps-scroll" contentContainerStyle={{ flexGrow: 1 }}>
+      {row}
+    </ScrollView>
   )
 }
 
@@ -243,7 +254,7 @@ const RailFooter = ({ snapshot, textColor, errorColor }: { snapshot: Snapshot; t
 const ToDecideCard = ({ toDecide, compact }: { toDecide: ReactNode; compact: boolean }) => {
   const card = cardStyle(useThemeColors())
   return toDecide === null ? null : (
-    <View testID="to-decide" style={compact ? card : { ...card, flex: 1 }}>
+    <View testID="to-decide" style={card}>
       <CompactQueueContext.Provider value={compact}>{toDecide}</CompactQueueContext.Provider>
     </View>
   )
@@ -265,16 +276,27 @@ const selectedStepOf = (
 const pressedAfter = (pressed: string | null, stepId: string, compact: boolean): string | null =>
   compact && pressed === stepId ? null : stepId
 
+// Wide only: To decide with the Agents card under it, in one column.
+const SideColumn = ({ toDecide, agentsCard }: { toDecide: ReactNode; agentsCard: ReactNode }) =>
+  toDecide === null && agentsCard === null ? null : (
+    <View testID="side-column" style={{ flex: 1, gap: 20 }}>
+      <ToDecideCard toDecide={toDecide} compact={false} />
+      {agentsCard}
+    </View>
+  )
+
 // To decide, with the selected step's detail beside it on wide.
 const DecisionColumns = ({
   snapshot,
   toDecide,
+  agentsCard,
   compact,
   selectedStep,
   textColor,
 }: {
   snapshot: Snapshot
   toDecide: ReactNode
+  agentsCard: ReactNode
   compact: boolean
   selectedStep: RailStep | undefined
   textColor: string
@@ -282,7 +304,7 @@ const DecisionColumns = ({
   const card = cardStyle(useThemeColors())
   return (
     <View testID="panel-columns" style={compact ? { gap: 20 } : { flexDirection: 'row-reverse', gap: 20 }}>
-      <ToDecideCard toDecide={toDecide} compact={compact} />
+      {compact ? <ToDecideCard toDecide={toDecide} compact /> : <SideColumn toDecide={toDecide} agentsCard={agentsCard} />}
       {!compact && selectedStep !== undefined ? (
         <View testID="step-detail" style={{ ...card, flex: 2 }}>
           {detailOf(selectedStep, snapshot, textColor)}
@@ -361,7 +383,7 @@ const SummaryView = ({ snapshot, summary, toDecide, textColor, errorColor, accen
   )
 }
 
-export const PlanRail = ({ snapshot, toDecide, compact, textColor, errorColor, accentColor }: PlanRailProps) => {
+export const PlanRail = ({ snapshot, toDecide, agentsCard = null, compact, textColor, errorColor, accentColor }: PlanRailProps) => {
   const [pressedStepId, setPressedStepId] = useState<string | null>(null)
   const [fullPlanOpen, setFullPlanOpen] = useState(false)
   // Wide opens on the current step until the operator presses one; compact shows nothing until a press.
@@ -387,6 +409,7 @@ export const PlanRail = ({ snapshot, toDecide, compact, textColor, errorColor, a
       key="columns"
       snapshot={snapshot}
       toDecide={toDecide}
+      agentsCard={agentsCard}
       compact={compact}
       selectedStep={selectedStep}
       textColor={textColor}
