@@ -13,7 +13,7 @@ import '../steps/verified-fact-age.steps'
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 describe('verified-fact-age scenarios', () => {
-  it.each(['S1', 'S3', 'S4', 'S5', 'S6', 'S7'])('passes %s', (scenario) => {
+  it.each(['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7'])('passes %s', (scenario) => {
     const reportPath = join(repoRoot, 'reports', 'cucumber', `verified-fact-age-${scenario}.json`)
     mkdirSync(dirname(reportPath), { recursive: true })
     rmSync(reportPath, { force: true })
