@@ -46,6 +46,11 @@ const Beside = ({ extra, after, children }: { extra: ReactNode; after: boolean; 
   </>
 )
 
+const Notice = ({ text, color }: { text: string; color: string }) => <Text style={{ color, fontSize: 14 }}>{text}</Text>
+
+const RetryingBanner = ({ retrying, color }: { retrying: true | undefined; color: string }) =>
+  retrying ? <Notice text={NOTICE.unreachable} color={color} /> : null
+
 // The answers live here, above the poll states, so a failed poll keeps them; the panel keys Body by workspace.
 const Body = ({ state, send, theme, compact }: BodyProps) => {
   const answers = useAnswers(send)
@@ -54,33 +59,36 @@ const Body = ({ state, send, theme, compact }: BodyProps) => {
     // A plan-less workspace with nothing to decide drops the To decide card rather than say so.
     const nothingToShow = issue === null && queue.length === 0 && answers.last === null && !requestsUnreadable
     return (
-      // Agents sit above the plan rail, whose snapshot errors close the panel, unless attention comes first.
-      <Beside extra={<AgentsCard agents={state.reply.snapshot.agents} />} after={attentionFirst(state, compact)}>
-        <PlanRail
-          snapshot={state.reply.snapshot}
-          toDecide={
-            nothingToShow ? null : (
-              <QueueList
-                queue={queue}
-                omittedRequests={state.reply.snapshot.omittedRequests}
-                pendingTotal={pendingTotal}
-                requestsUnreadable={requestsUnreadable}
-                answers={answers}
-                textColor={theme.colors.foreground}
-                accentColor={theme.colors.accent}
-              />
-            )
-          }
-          compact={compact}
-          textColor={theme.colors.foreground}
-          errorColor={theme.colors.statusDanger}
-          accentColor={theme.colors.accent}
-        />
-      </Beside>
+      <>
+        <RetryingBanner retrying={state.retrying} color={theme.colors.foregroundMuted} />
+        {/* Agents sit above the plan rail, whose snapshot errors close the panel, unless attention comes first. */}
+        <Beside extra={<AgentsCard agents={state.reply.snapshot.agents} />} after={attentionFirst(state, compact)}>
+          <PlanRail
+            snapshot={state.reply.snapshot}
+            toDecide={
+              nothingToShow ? null : (
+                <QueueList
+                  queue={queue}
+                  omittedRequests={state.reply.snapshot.omittedRequests}
+                  pendingTotal={pendingTotal}
+                  requestsUnreadable={requestsUnreadable}
+                  answers={answers}
+                  textColor={theme.colors.foreground}
+                  accentColor={theme.colors.accent}
+                />
+              )
+            }
+            compact={compact}
+            textColor={theme.colors.foreground}
+            errorColor={theme.colors.statusDanger}
+            accentColor={theme.colors.accent}
+          />
+        </Beside>
+      </>
     )
   }
   const notice = state.kind === 'reply' ? 'refused' : state.kind
-  return <Text style={{ color: theme.colors.foregroundMuted, fontSize: 14 }}>{NOTICE[notice]}</Text>
+  return <Notice text={NOTICE[notice]} color={theme.colors.foregroundMuted} />
 }
 
 export const AgentFlowPanel = ({ workspaceId, theme, layout }: PluginWorkspacePanelProps) => {

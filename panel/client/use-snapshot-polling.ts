@@ -6,7 +6,14 @@ export const SNAPSHOT_POLL_INTERVAL_MS = 2_000
 
 export type SnapshotReply = z.output<typeof getSnapshotRpc.output>
 
-export type PanelState = { kind: 'loading' } | { kind: 'reply'; reply: SnapshotReply } | { kind: 'unreachable' }
+export type PanelState =
+  | { kind: 'loading' }
+  | { kind: 'reply'; reply: SnapshotReply; retrying?: true }
+  | { kind: 'unreachable' }
+
+// Only a snapshot is worth keeping through a failed poll; a refusal or nothing gives way to the notice.
+const afterFailure = (previous: PanelState): PanelState =>
+  previous.kind === 'reply' && previous.reply.kind === 'snapshot' ? { ...previous, retrying: true } : { kind: 'unreachable' }
 
 export const useSnapshotPolling = (
   getSnapshot: (input: { workspaceId: string }) => Promise<SnapshotReply>,
@@ -22,11 +29,11 @@ export const useSnapshotPolling = (
       void getSnapshot({ workspaceId })
         .then(
           (reply): PanelState => ({ kind: 'reply', reply }),
-          (): PanelState => ({ kind: 'unreachable' }),
+          () => null,
         )
         .then((next) => {
           if (active) {
-            setState(next)
+            setState(next ?? afterFailure)
             timer = setTimeout(poll, SNAPSHOT_POLL_INTERVAL_MS)
           }
         })

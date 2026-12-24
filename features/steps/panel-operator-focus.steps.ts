@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { Given, Then, When } from '@cucumber/cucumber'
+import { mock } from 'node:test'
 import { act } from 'react'
 import { answerRequestRpc } from '../../panel/shared/answer-rpc.ts'
 import { buildSnapshot } from '@agent-flow/core/snapshot'
@@ -71,6 +72,92 @@ Then(
     }
   },
 )
+
+type PlaceWorld = PanelWorld & { before?: string[] }
+
+const STEP_TITLE = 'Answer the request'
+const STEP_HEADING = `Step 1 · ${STEP_TITLE}`
+
+const onCompactSnapshot = (world: PanelWorld): void => {
+  const snapshot = snapshotOf()
+  assert.ok(snapshot.summary !== undefined)
+  world.compact = true
+  world.daemon = { [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot }) }
+}
+
+const openCompactPlan = async (world: PanelWorld): Promise<void> => {
+  onCompactSnapshot(world)
+  await openPanel(world)
+  await world.panel.press('Open plan and decisions')
+}
+
+const openCompactStep = async (world: PanelWorld): Promise<void> => {
+  await openCompactPlan(world)
+  await world.panel.press(STEP_TITLE)
+  assert.ok(world.panel.texts().includes(STEP_HEADING), JSON.stringify(world.panel.texts()))
+}
+
+Given('the last snapshot with a step selected and the plan open', async function (this: PlaceWorld): Promise<void> {
+  await openCompactStep(this)
+  this.before = this.panel.texts()
+})
+
+When('one poll fails', async function (this: PanelWorld): Promise<void> {
+  this.snapshotUnreachable = true
+  await act(async () => {
+    mock.timers.tick(2_000)
+  })
+})
+
+Then('the last snapshot stays on screen with a {string} banner', function (this: PanelWorld, banner: string): void {
+  const texts = this.panel.texts()
+  assert.ok(texts.includes('Operator focus'), JSON.stringify(texts))
+  assert.ok(
+    texts.some((text) => text.includes(banner)),
+    JSON.stringify(texts),
+  )
+})
+
+Then('the selected step and opened plan are unchanged', function (this: PlaceWorld): void {
+  const texts = this.panel.texts().filter((text) => !text.includes('Retrying'))
+  assert.deepEqual(texts, this.before)
+})
+
+Given('a compact full plan with a step open', async function (this: PanelWorld): Promise<void> {
+  await openCompactStep(this)
+})
+
+When('the operator taps that step again', async function (this: PanelWorld): Promise<void> {
+  await this.panel.press(STEP_TITLE)
+})
+
+Then('the step detail closes and the full plan stays open', function (this: PanelWorld): void {
+  const texts = this.panel.texts()
+  assert.ok(!texts.includes(STEP_HEADING), JSON.stringify(texts))
+  assert.ok(!texts.includes('Open plan and decisions'), JSON.stringify(texts))
+  assert.ok(this.panel.textsIn('plan-steps-row').includes(STEP_TITLE), JSON.stringify(texts))
+})
+
+Given('a compact full plan open', async function (this: PanelWorld): Promise<void> {
+  await openCompactPlan(this)
+})
+
+Then('the summary shows and the plan closes', function (this: PanelWorld): void {
+  const texts = this.panel.texts()
+  assert.ok(texts.includes('Open plan and decisions'), JSON.stringify(texts))
+  assert.ok(!texts.includes('Back to summary') && !texts.includes('In progress'), JSON.stringify(texts))
+})
+
+Given('a compact summary with a pending request', async function (this: PanelWorld): Promise<void> {
+  onCompactSnapshot(this)
+  await openPanel(this)
+})
+
+Then('the opened plan renders before To decide', function (this: PanelWorld): void {
+  const texts = this.panel.texts()
+  const planAt = texts.indexOf('In progress')
+  assert.ok(planAt >= 0 && planAt < texts.indexOf('To decide'), JSON.stringify(texts))
+})
 
 type OperatorFocusWorld = PanelWorld & { releaseAnswer?: (reply: unknown) => void }
 

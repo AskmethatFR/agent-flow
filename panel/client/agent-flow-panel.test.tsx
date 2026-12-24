@@ -333,17 +333,36 @@ describe('AgentFlowPanel states', () => {
       await panel.unmount()
     })
 
-    it('keeps the last good plan on screen no longer than the next reply: a later failure shows unreachable', async () => {
+    it('keeps the last good plan on screen with a Retrying banner when a later poll fails, until one succeeds', async () => {
       let failing = false
       const invoke = vi.fn(async () => {
         if (failing) throw new Error('down')
         return snapshotReply()
       })
       const panel = await renderPanel(invoke)
-      expect(panel.texts()).toContain('Add login')
+      const shown = panel.texts()
+      expect(shown).toContain('Add login')
 
       failing = true
       await settle(2_000)
+      expect(panel.texts()).toContain('The Agent Flow server did not answer. Retrying.')
+      expect(panel.texts().filter((text) => !text.includes('Retrying'))).toEqual(shown)
+
+      failing = false
+      await settle(2_000)
+      expect(panel.texts()).toEqual(shown)
+      await panel.unmount()
+    })
+
+    it('never shows the previous workspace snapshot when the first poll of a new one fails', async () => {
+      const invoke = vi.fn(async (_method: string, input: unknown) => {
+        if ((input as { workspaceId: string }).workspaceId === 'w2') throw new Error('down')
+        return snapshotReply()
+      })
+      const panel = await renderPanel(invoke, { workspaceId: 'w1' })
+      expect(panel.texts()).toContain('Add login')
+
+      await panel.update('w2')
       expect(panel.texts()).toEqual(['No active issues.', 'The Agent Flow server did not answer. Retrying.'])
       await panel.unmount()
     })
@@ -1903,16 +1922,16 @@ describe('AgentFlowPanel answer form', () => {
     }
 
     it.each([
-      ['gets no answer', () => Promise.reject(new Error('down'))],
-      ['is refused', () => ({ kind: 'refused', reason: 'unknown-worktree' })],
-    ])('keeps a typed draft through a poll that %s', async (_outcome, outage) => {
+      ['gets no answer', () => Promise.reject(new Error('down')), true],
+      ['is refused', () => ({ kind: 'refused', reason: 'unknown-worktree' }), false],
+    ])('keeps a typed draft through a poll that %s', async (_outcome, outage, snapshotStays) => {
       const { state, invoke } = hostWithOutage(outage)
       const panel = await renderPanel(invoke)
       await panel.changeText('answer-r-1', 'Use Postgres')
 
       state.down = true
       await settle(2_000)
-      expect(panel.texts()).toHaveLength(2)
+      expect(panel.texts().includes('Add login')).toBe(snapshotStays)
       state.down = false
       await settle(2_000)
 

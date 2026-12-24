@@ -35,10 +35,32 @@ const runScenario = (scenario: string, example = ''): void => {
 
 describe('panel-operator-focus step definitions', () => {
   it('registers_the_scenario_steps', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(9)
-    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(7)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(13)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(13)
+    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(9)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(18)
   })
+})
+
+describe('panel-operator-focus T2 plan', () => {
+  it('failed_poll_keeps_snapshot_retrying_banner', () => {
+    runScenario('S2', '@example:snapshot')
+  }, 30_000)
+
+  it('failed_poll_keeps_step_and_plan', () => {
+    runScenario('S2', '@example:place')
+  }, 30_000)
+
+  it('second_tap_closes_compact_step', () => {
+    runScenario('S12')
+  }, 30_000)
+
+  it('back_to_summary_closes_plan', () => {
+    runScenario('S13')
+  }, 30_000)
+
+  it('opened_compact_plan_before_to_decide', () => {
+    runScenario('S14')
+  }, 30_000)
 })
 
 describe('panel-operator-focus T4 plan', () => {

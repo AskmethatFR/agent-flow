@@ -9,6 +9,40 @@ Feature: Keep operator attention and answering usable
     When the operator opens the Agent Flow panel
     Then the summary and To decide render above the agent picker, issue card and Agents card
 
+  @scenario:S2
+  Scenario Outline: A failed poll preserves the last snapshot and the operator's place
+    Given the last snapshot with a step selected and the plan open
+    When one poll fails
+    Then <outcome>
+
+    @example:snapshot
+    Examples:
+      | outcome                                                  |
+      | the last snapshot stays on screen with a "Retrying" banner |
+
+    @example:place
+    Examples:
+      | outcome                                      |
+      | the selected step and opened plan are unchanged |
+
+  @scenario:S12
+  Scenario: A second tap closes an open compact step
+    Given a compact full plan with a step open
+    When the operator taps that step again
+    Then the step detail closes and the full plan stays open
+
+  @scenario:S13
+  Scenario: Back to summary closes the compact full plan
+    Given a compact full plan open
+    When the operator chooses "Back to summary"
+    Then the summary shows and the plan closes
+
+  @scenario:S14
+  Scenario: The opened compact plan comes before To decide
+    Given a compact summary with a pending request
+    When the operator chooses "Open plan and decisions"
+    Then the opened plan renders before To decide
+
   @scenario:S3
   Scenario Outline: Long request text and decision reasons can be read in full
     Given a <view> longer than 200 characters

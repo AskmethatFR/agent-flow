@@ -248,6 +248,65 @@ const selectedStepOf = (
   return { selectedStepId, selectedStep: snapshot.steps.find((step) => step.id === selectedStepId) }
 }
 
+// Compact closes the open step on a second tap; wide always keeps one selected.
+const pressedAfter = (pressed: string | null, stepId: string, compact: boolean): string | null =>
+  compact && pressed === stepId ? null : stepId
+
+// To decide, with the selected step's detail beside it on wide.
+const DecisionColumns = ({
+  snapshot,
+  toDecide,
+  compact,
+  selectedStep,
+  textColor,
+}: {
+  snapshot: Snapshot
+  toDecide: ReactNode
+  compact: boolean
+  selectedStep: RailStep | undefined
+  textColor: string
+}) => {
+  const card = cardStyle(useThemeColors())
+  return (
+    <View testID="panel-columns" style={compact ? { gap: 20 } : { flexDirection: 'row-reverse', gap: 20 }}>
+      <ToDecideCard toDecide={toDecide} compact={compact} />
+      {!compact && selectedStep !== undefined ? (
+        <View testID="step-detail" style={{ ...card, flex: 2 }}>
+          {detailOf(selectedStep, snapshot, textColor)}
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
+const PlanCard = (props: StepsRowProps) => (
+  <View style={cardStyle(useThemeColors())}>
+    <PlanHeader snapshot={props.snapshot} compact={props.compact} textColor={props.textColor} />
+    {props.snapshot.steps.length === 0 ? null : <StepsRow {...props} />}
+  </View>
+)
+
+// The button that swaps the compact summary and the full plan.
+const ViewButton = ({ label, textColor, onPress }: { label: string; textColor: string; onPress: () => void }) => {
+  const colors = useThemeColors()
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={{
+        minHeight: 44,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: colors.border,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Text style={{ color: textColor, fontSize: 14, fontWeight: '500' }}>{label}</Text>
+    </Pressable>
+  )
+}
+
 type SummaryViewProps = {
   snapshot: Snapshot
   summary: NonNullable<Snapshot['summary']>
@@ -273,20 +332,7 @@ const SummaryView = ({ snapshot, summary, toDecide, textColor, errorColor, accen
         />
       </View>
       <ToDecideCard toDecide={toDecide} compact />
-      <Pressable
-        onPress={onOpen}
-        accessibilityRole="button"
-        style={{
-          minHeight: 44,
-          borderRadius: 8,
-          borderWidth: 1,
-          borderColor: colors.border,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Text style={{ color: textColor, fontSize: 14, fontWeight: '500' }}>Open plan and decisions</Text>
-      </Pressable>
+      <ViewButton label="Open plan and decisions" textColor={textColor} onPress={onOpen} />
       <RailFooter snapshot={snapshot} textColor={textColor} errorColor={errorColor} />
     </View>
   )
@@ -297,8 +343,6 @@ export const PlanRail = ({ snapshot, toDecide, compact, textColor, errorColor, a
   const [fullPlanOpen, setFullPlanOpen] = useState(false)
   // Wide opens on the current step until the operator presses one; compact shows nothing until a press.
   const { selectedStepId, selectedStep } = selectedStepOf(snapshot, pressedStepId, compact)
-  const colors = useThemeColors()
-  const card = cardStyle(colors)
   const summary = summaryToShow(snapshot, compact, fullPlanOpen)
   if (summary !== undefined) {
     return (
@@ -313,32 +357,36 @@ export const PlanRail = ({ snapshot, toDecide, compact, textColor, errorColor, a
       />
     )
   }
+  // Compact with a summary: the full plan was opened from it, so it comes before To decide and offers the way back.
+  const fromSummary = compact && snapshot.summary !== undefined
+  const columns = (
+    <DecisionColumns
+      key="columns"
+      snapshot={snapshot}
+      toDecide={toDecide}
+      compact={compact}
+      selectedStep={selectedStep}
+      textColor={textColor}
+    />
+  )
+  const planCard = (
+    <PlanCard
+      key="plan"
+      snapshot={snapshot}
+      compact={compact}
+      selectedStepId={selectedStepId}
+      onPress={(stepId) => setPressedStepId((pressed) => pressedAfter(pressed, stepId, compact))}
+      textColor={textColor}
+      accentColor={accentColor}
+    />
+  )
   // Wide: column-reverse draws the plan block (header, steps row) on top while To decide stays first in reading order;
   // row-reverse puts To decide on the right of the step detail. Compact keeps the plain vertical order.
   return (
     <View style={{ gap: 20 }}>
+      {fromSummary ? <ViewButton label="Back to summary" textColor={textColor} onPress={() => setFullPlanOpen(false)} /> : null}
       <View testID="plan-layout" style={compact ? { gap: 20 } : { flexDirection: 'column-reverse', gap: 20 }}>
-        <View testID="panel-columns" style={compact ? { gap: 20 } : { flexDirection: 'row-reverse', gap: 20 }}>
-          <ToDecideCard toDecide={toDecide} compact={compact} />
-          {!compact && selectedStep !== undefined ? (
-            <View testID="step-detail" style={{ ...card, flex: 2 }}>
-              {detailOf(selectedStep, snapshot, textColor)}
-            </View>
-          ) : null}
-        </View>
-        <View style={card}>
-          <PlanHeader snapshot={snapshot} compact={compact} textColor={textColor} />
-          {snapshot.steps.length === 0 ? null : (
-            <StepsRow
-              snapshot={snapshot}
-              compact={compact}
-              selectedStepId={selectedStepId}
-              onPress={setPressedStepId}
-              textColor={textColor}
-              accentColor={accentColor}
-            />
-          )}
-        </View>
+        {fromSummary ? [planCard, columns] : [columns, planCard]}
       </View>
       <RailFooter snapshot={snapshot} textColor={textColor} errorColor={errorColor} />
     </View>
