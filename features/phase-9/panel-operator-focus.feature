@@ -109,3 +109,17 @@ Feature: Keep operator attention and answering usable
     When the operator opens the Agent Flow panel
     Then the segments differ by shape or pattern as well as colour
     And each segment has an accessibility label naming its step and status
+
+  @scenario:S22
+  Scenario: The verdict is one sentence with verified scenarios before waiting
+    Given a plan with a current step, verified scenario evidence and pending requests
+    When the operator opens the Agent Flow panel
+    Then the verdict is one punctuated sentence
+    And its scenarios clause includes "(verified)" and comes before its waiting clause, matching the summary wording
+
+  @scenario:S24
+  Scenario: The pending count and blocking marker sit beside To decide
+    Given 3 pending requests, one of them blocking
+    When the operator opens the Agent Flow panel
+    Then "3 pending" sits beside "To decide"
+    And "Blocking" appears first in a warning colour

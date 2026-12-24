@@ -199,7 +199,7 @@ describe('getSnapshot', () => {
       snapshot: {
         issue: '#1',
         title: 'Plan #1',
-        verdict: 'Step 1 of 1, Implementation for 60 min. Nothing is waiting for you.',
+        verdict: 'Step 1 of 1, Implementation for 60 min; nothing is waiting for you.',
         summary: {
           segments: ['in_progress'],
           stepPosition: 'Step 1 of 1',

@@ -7,26 +7,26 @@ Feature: See at a glance what waits for a decision
   Scenario: The badge shows how many decisions wait
     Given a queue of 3 pending requests
     When the operator opens the Agent Flow panel
-    Then the To decide badge shows "3" in the amber style
+    Then the To decide badge shows "3 pending" in the amber style
 
   @scenario:S2
   Scenario: The badge counts the requests not shown
     Given 51 pending requests, 50 listed and 1 omitted
     When the operator opens the Agent Flow panel
-    Then the To decide badge shows "51"
+    Then the To decide badge shows "51 pending"
     And "Requests not shown: 1" still ends the section
 
   @scenario:S3
   Scenario: Nothing to decide gives a calm badge
     Given no pending request
     When the operator opens the Agent Flow panel
-    Then the To decide badge shows "0" in the muted style
+    Then the To decide badge shows "0 pending" in the muted style
 
   @scenario:S4
   Scenario: An answered request leaves the badge on the next poll
     Given 2 pending requests "r-1" and "r-2" and the panel open
     When an answer to "r-1" is written and the panel polls
-    Then the To decide badge shows "1"
+    Then the To decide badge shows "1 pending"
 
   @scenario:S5
   Scenario: The badge does not change the queue order
@@ -45,7 +45,7 @@ Feature: See at a glance what waits for a decision
   Scenario: An issue-level request counts in the badge but on no step
     Given one pending request with no step
     When the operator opens the Agent Flow panel
-    Then the To decide badge shows "1"
+    Then the To decide badge shows "1 pending"
     And no step shows a pill
 
   @scenario:S8

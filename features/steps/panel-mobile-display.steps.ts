@@ -178,7 +178,7 @@ Given('the layout is {word}', function (this: PanelMobileWorld, layout: string):
 Then(
   'the copy, the order, the Blocking, Detected and Current markers and the 2 s poll are the desktop ones',
   async function (this: PanelMobileWorld): Promise<void> {
-    const desktop = ['To decide', 'Request: Which table?', 'Blocking', 'Detected: Refactor the logger', 'Current']
+    const desktop = ['To decide', 'Blocking', 'Request: Which table?', 'Detected: Refactor the logger', 'Current']
     const at = desktop.map((text) => this.texts.indexOf(text))
     assert.deepEqual(at, [...at].sort((a, b) => a - b), JSON.stringify(this.texts))
     assert.ok(!at.includes(-1), JSON.stringify(this.texts))

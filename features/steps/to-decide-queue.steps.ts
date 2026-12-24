@@ -37,7 +37,7 @@ export const queueTexts = (world: PanelWorld): string[] => {
   const end = world.texts.indexOf(issue)
   assert.ok(end > start, `no plan below the queue in ${JSON.stringify(world.texts)}`)
   // The section's own rows: on a wide screen the step detail column sits between them and the plan.
-  return world.panel.textsIn('to-decide').slice(2)
+  return world.panel.textsIn('to-decide').slice(world.panel.textsIn('to-decide-heading').length)
 }
 
 // The request texts of the queue, in the order shown: the rows labelled "Request: ", label removed.

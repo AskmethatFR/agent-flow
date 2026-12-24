@@ -19,7 +19,22 @@ const inputOf = (overrides: Partial<VerdictInput> = {}): VerdictInput => ({
 
 describe('verdictOf', () => {
   it('verdict_reads_step_position_title_and_minutes', () => {
-    expect(verdictOf(inputOf())).toContain('Step 4 of 7, Implementation for 38 min.')
+    expect(verdictOf(inputOf())).toBe('Step 4 of 7, Implementation for 38 min; nothing is waiting for you.')
+  })
+
+  it('verdict_joins_the_verified_scenarios_before_the_waiting_clause', () => {
+    const input = inputOf({ scenarios: { green: 3, total: 5 }, queue: [{ waitingTime: null }] })
+    expect(verdictOf(input)).toBe(
+      'Step 4 of 7, Implementation for 38 min; 3 of 5 scenarios green (verified); 1 decision is waiting for you.',
+    )
+  })
+
+  it.each([
+    [{ currentStepId: null }, 'Nothing is waiting for you.'],
+    [{ currentStepId: null, requestsUnreadable: true }, ''],
+    [{ requestsUnreadable: true }, 'Step 4 of 7, Implementation for 38 min.'],
+  ])('verdict_stays_one_sentence_when_a_clause_is_missing', (overrides, expected) => {
+    expect(verdictOf(inputOf(overrides))).toBe(expected)
   })
 
   it('step_awaiting_approval_left_out_of_position_and_total', () => {
@@ -33,7 +48,7 @@ describe('verdictOf', () => {
       timeSpent: null,
     }
     const steps = [...planned.slice(0, 3), awaiting, ...planned.slice(3)]
-    expect(verdictOf({ ...input, steps }).startsWith('Step 4 of 6, Implementation for 38 min.')).toBe(true)
+    expect(verdictOf({ ...input, steps }).startsWith('Step 4 of 6, Implementation for 38 min;')).toBe(true)
   })
 
   it('current_step_awaiting_approval_gives_no_position', () => {
@@ -62,14 +77,14 @@ describe('verdictOf', () => {
     const steps = input.steps.map((step) =>
       step.id === 's4' ? { ...step, timeSpent: { milliseconds, label: 'ignored' } } : step,
     )
-    expect(verdictOf({ ...input, steps })).toContain(`Implementation for ${expected}.`)
+    expect(verdictOf({ ...input, steps })).toContain(`Implementation for ${expected};`)
   })
 
   it('current_step_without_time_drops_the_for_part', () => {
     const input = inputOf()
     const steps = input.steps.map((step) => (step.id === 's4' ? { ...step, timeSpent: null } : step))
     const verdict = verdictOf({ ...input, steps })
-    expect(verdict).toContain('Step 4 of 7, Implementation.')
+    expect(verdict).toContain('Step 4 of 7, Implementation;')
     expect(verdict).not.toContain('Implementation for')
   })
 
@@ -80,7 +95,7 @@ describe('verdictOf', () => {
   ])('long_title_capped_and_blank_title_reads_untitled_step', (title, expected) => {
     const input = inputOf()
     const steps = input.steps.map((step) => (step.id === 's4' ? { ...step, title } : step))
-    expect(verdictOf({ ...input, steps })).toContain(`Step 4 of 7, ${expected} for 38 min.`)
+    expect(verdictOf({ ...input, steps })).toContain(`Step 4 of 7, ${expected} for 38 min;`)
   })
 
   it('verdict_one_waiting_item_is_singular_with_oldest_wait', () => {
@@ -104,6 +119,6 @@ describe('verdictOf', () => {
   })
 
   it('verdict_says_nothing_is_waiting_on_an_empty_queue', () => {
-    expect(verdictOf(inputOf()).endsWith('Nothing is waiting for you.')).toBe(true)
+    expect(verdictOf(inputOf()).endsWith('nothing is waiting for you.')).toBe(true)
   })
 })

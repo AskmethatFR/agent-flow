@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { toDisplayText } from './display-text.ts'
 import { MobileSummary } from './mobile-summary.tsx'
+import { CompactQueueContext } from './queue-list'
 import { snapshotErrorLines } from './snapshot-error-line'
 import { FactDetail, StepDetail } from './step-detail'
 import { cardStyle, decorative, pillStyle, useThemeColors } from './theme-context'
@@ -36,9 +37,6 @@ const statusWordOf = (step: RailStep): string => {
 const emptyStepsCopyOf = (stepSource: Snapshot['stepSource']): string =>
   stepSource === 'observed' ? 'No steps observed' : 'No steps yet.'
 
-const verdictTextOf = (verdict: string, scenarios: Snapshot['scenarios']): string =>
-  scenarios === undefined ? verdict : `${verdict} ${scenarios.green} of ${scenarios.total} scenarios green`
-
 const ObservedRole = ({ step }: { step: RailStep }) => {
   const colors = useThemeColors()
   return step.origin === 'observed' ? (
@@ -65,7 +63,7 @@ const PlanHeader = ({ snapshot, compact, textColor }: { snapshot: Snapshot; comp
       )}
       {snapshot.verdict === undefined ? null : (
         <View testID="panel-verdict">
-          <Text style={{ color: textColor, fontSize: 14 }}>{toDisplayText(verdictTextOf(snapshot.verdict, snapshot.scenarios))}</Text>
+          <Text style={{ color: textColor, fontSize: 14 }}>{toDisplayText(snapshot.verdict)}</Text>
         </View>
       )}
       {snapshot.steps.length === 0 ? (
@@ -231,7 +229,7 @@ const ToDecideCard = ({ toDecide, compact }: { toDecide: ReactNode; compact: boo
   const card = cardStyle(useThemeColors())
   return toDecide === null ? null : (
     <View testID="to-decide" style={compact ? card : { ...card, flex: 1 }}>
-      {toDecide}
+      <CompactQueueContext.Provider value={compact}>{toDecide}</CompactQueueContext.Provider>
     </View>
   )
 }

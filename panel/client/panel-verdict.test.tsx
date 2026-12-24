@@ -244,7 +244,7 @@ describe('panel verdict', () => {
   it('bdd_panel_verdict_s1_through_panel', async () => {
     const panel = await renderSnapshot({ plan: planOf() })
     const [verdict = ''] = panel.textsIn('panel-verdict')
-    expect(verdict.startsWith('Step 4 of 7, Implementation for 38 min.')).toBe(true)
+    expect(verdict.startsWith('Step 4 of 7, Implementation for 38 min;')).toBe(true)
     await panel.unmount()
   })
 
@@ -265,7 +265,9 @@ describe('panel verdict', () => {
       verifiedFacts: { entries: [{ step: 's4', text }], unattached: [], errors: [] },
     })
     const [verdict = ''] = panel.textsIn('panel-verdict')
-    expect(verdict).toContain('3 of 5 scenarios green')
+    expect(verdict).toBe(
+      'Step 4 of 7, Implementation for 38 min; 3 of 5 scenarios green (verified); nothing is waiting for you.',
+    )
     await panel.unmount()
   })
 
@@ -293,7 +295,7 @@ describe('panel verdict', () => {
       },
     })
     const [verdict = ''] = panel.textsIn('panel-verdict')
-    expect(verdict).toContain('4 of 5 scenarios green')
+    expect(verdict).toContain('4 of 5 scenarios green (verified);')
     await panel.unmount()
   })
 
@@ -367,7 +369,7 @@ describe('panel verdict', () => {
   it('bdd_panel_verdict_s3_through_panel', async () => {
     const panel = await renderSnapshot({ plan: planOf() })
     const [verdict = ''] = panel.textsIn('panel-verdict')
-    expect(verdict.endsWith('Nothing is waiting for you.')).toBe(true)
+    expect(verdict.endsWith('nothing is waiting for you.')).toBe(true)
     await panel.unmount()
   })
 })

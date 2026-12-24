@@ -1152,8 +1152,8 @@ describe('AgentFlowPanel to decide queue', () => {
     const queue = [queued('r-1', 'First'), queued('r-2', 'Second'), queued('r-3', 'Third')]
     const panel = await renderPanel(async () => snapshotReply({ queue, pendingTotal: 3 }))
 
-    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '3'])
-    expect(panel.textPropsOf('3').style).toMatchObject({ backgroundColor: '#fa0', color: '#000' })
+    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '3 pending'])
+    expect(panel.textPropsOf('3 pending').style).toMatchObject({ backgroundColor: '#fa0', color: '#000' })
     await panel.unmount()
   })
 
@@ -1162,7 +1162,7 @@ describe('AgentFlowPanel to decide queue', () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue, omittedRequests: 1, pendingTotal: 51 }))
 
     const section = panel.textsIn('to-decide')
-    expect(section.slice(0, 2)).toEqual(['To decide', '51'])
+    expect(section.slice(0, 2)).toEqual(['To decide', '51 pending'])
     expect(section.at(-1)).toBe('Requests not shown: 1')
     await panel.unmount()
   })
@@ -1170,8 +1170,8 @@ describe('AgentFlowPanel to decide queue', () => {
   it('badge_shows_0_muted', async () => {
     const panel = await renderPanel(async () => snapshotReply({ pendingTotal: 0 }))
 
-    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '0'])
-    expect(panel.textPropsOf('0').style).toMatchObject({ backgroundColor: '#333', color: '#aaa' })
+    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '0 pending'])
+    expect(panel.textPropsOf('0 pending').style).toMatchObject({ backgroundColor: '#333', color: '#aaa' })
     await panel.unmount()
   })
 
@@ -1185,10 +1185,10 @@ describe('AgentFlowPanel to decide queue', () => {
         snapshotReply({ queue: answered ? [second] : [first, second], pendingTotal: answered ? 1 : 2 }),
       )
 
-      expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '2'])
+      expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '2 pending'])
       answered = true
       await settle(2_000)
-      expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '1'])
+      expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '1 pending'])
       await panel.unmount()
     } finally {
       vi.useRealTimers()
@@ -1200,7 +1200,7 @@ describe('AgentFlowPanel to decide queue', () => {
     const panel = await renderPanel(async () => snapshotReply({ queue, pendingTotal: 2 }))
 
     const section = panel.textsIn('to-decide')
-    expect(section.slice(0, 2)).toEqual(['To decide', '2'])
+    expect(section.slice(0, 2)).toEqual(['To decide', '2 pending'])
     expect(section.indexOf('Request: Request r-b')).toBeLessThan(section.indexOf('Request: Request r-a'))
     await panel.unmount()
   })
@@ -1218,7 +1218,7 @@ describe('AgentFlowPanel to decide queue', () => {
     const item = { ...queued('r-1', 'daemon/src/main.ts'), step: null, type: 'out_of_scope', origin: 'detected' }
     const panel = await renderPanel(async () => snapshotReply({ queue: [item], pendingTotal: 1 }))
 
-    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '1'])
+    expect(panel.textsIn('to-decide').slice(0, 2)).toEqual(['To decide', '1 pending'])
     expect(panel.textsIn('plan-steps-row').filter((text) => text.endsWith(' to decide'))).toEqual([])
     await panel.unmount()
   })
@@ -1289,6 +1289,7 @@ describe('AgentFlowPanel to decide queue', () => {
     expect(panel.texts()).toEqual([
       'No active issues.',
       'To decide',
+      'Blocking',
       'Request: Is the link valid on two devices?',
       'Question · dev-a · s4',
       '38 min',
@@ -1317,7 +1318,7 @@ describe('AgentFlowPanel to decide queue', () => {
   it('shows no waiting line for a request with no waiting time', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue: [queued('r-1', 'No instant')] }))
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Request: No instant', 'Question · dev-a · s4', 'Blocking', 'Send', '#42', 'Add login', 'No steps yet.'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Blocking', 'Request: No instant', 'Question · dev-a · s4', 'Blocking', 'Send', '#42', 'Add login', 'No steps yet.'])
     await panel.unmount()
   })
 
@@ -1345,6 +1346,7 @@ describe('AgentFlowPanel to decide queue', () => {
     expect(panel.texts()).toEqual([
       'No active issues.',
       'To decide',
+      'Blocking',
       'Request: No instant',
       'Question · dev-a · s4',
       'Blocking',
@@ -1457,6 +1459,7 @@ describe('AgentFlowPanel to decide queue', () => {
     expect(panel.texts()).toEqual([
       'No active issues.',
       'To decide',
+      'Blocking',
       'Request: Which table?',
       'Question · dev-a · s4',
       '38 min',
@@ -1471,7 +1474,7 @@ describe('AgentFlowPanel to decide queue', () => {
     await panel.unmount()
   })
 
-  it('marks only the blocking request with a Blocking line in the accent colour, after its own rows', async () => {
+  it('marks only the blocking request with a Blocking line in the warning colour, after its own rows', async () => {
     const queue = [queued('r-1', 'Approve the rollout?', waiting), { ...queued('r-2', 'FYI only'), blocking: false }]
     const panel = await renderPanel(async () => snapshotReply({ steps: [], queue }))
 
@@ -1479,6 +1482,7 @@ describe('AgentFlowPanel to decide queue', () => {
     expect(texts.slice(0, texts.indexOf('#42'))).toEqual([
       'No active issues.',
       'To decide',
+      'Blocking',
       'Request: Approve the rollout?',
       'Question · dev-a · s4',
       '38 min',
@@ -1488,7 +1492,7 @@ describe('AgentFlowPanel to decide queue', () => {
       'Question · dev-a · s4',
       'Send',
     ])
-    expect(panel.styleOf('Blocking')?.color).toBe('#08f')
+    expect(panel.textPropsOf('Blocking').style).toMatchObject({ backgroundColor: '#fa0', color: '#000' })
     expect(panel.styleOf('Request: Approve the rollout?')?.color).toBe('#fff')
     expect(panel.styleOf('Request: FYI only')?.color).toBe('#fff')
     await panel.unmount()
@@ -1509,6 +1513,7 @@ describe('AgentFlowPanel to decide queue', () => {
     expect(panel.texts()).toEqual([
       'No active issues.',
       'To decide',
+      'Blocking',
       'Request: Which table?',
       'Question · dev-a · s4',
       '38 min',
@@ -2003,6 +2008,7 @@ describe('AgentFlowPanel answer form', () => {
       expect(texts.slice(0, texts.indexOf('#42'))).toEqual([
         'No active issues.',
         'To decide',
+        'Blocking',
         'Request: Which port?',
         'Question · dev-a · s4',
         'Blocking',

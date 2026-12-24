@@ -416,3 +416,83 @@ Then('each segment has an accessibility label naming its step and status', funct
   )
   assert.ok(segments.every(({ props }) => props.accessible === true))
 })
+
+const requestLineOf = (id: string, blocking: boolean): string =>
+  JSON.stringify({
+    id,
+    at: '2026-12-24T11:00:00Z',
+    step: 's1',
+    role: 'dev-a',
+    type: 'question',
+    text: `Question ${id}`,
+    blocking,
+  })
+
+const glancePlan = (): string =>
+  JSON.stringify({
+    issue: '#407',
+    title: 'Operator focus',
+    steps: [stepOf('s1', STEP_TITLE, 'in_progress', '2026-12-24T11:00:00Z')],
+  })
+
+// The blocking request comes last, so the marker beside the heading cannot be the first card's own.
+Given('3 pending requests, one of them blocking', function (this: PanelWorld): void {
+  const requests = [requestLineOf('r-1', false), requestLineOf('r-2', false), requestLineOf('r-3', true)].join('\n')
+  const snapshot = buildSnapshot({ plan: glancePlan(), requests }, NOW)
+  this.daemon = { [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot }) }
+})
+
+Then('{string} sits beside {string}', function (this: PanelWorld, count: string, heading: string): void {
+  const row = this.panel.propsOf('to-decide-heading').style as { flexDirection?: string }
+  assert.equal(row.flexDirection, 'row')
+  assert.deepEqual(this.panel.textsIn('to-decide-heading').slice(0, 2), [heading, count])
+})
+
+Then('{string} appears first in a warning colour', function (this: PanelWorld, marker: string): void {
+  const section = this.panel.textsIn('to-decide')
+  const firstRequestAt = section.findIndex((text) => text.startsWith('Request: '))
+  const markerAt = section.indexOf(marker)
+  assert.ok(markerAt >= 0 && markerAt < firstRequestAt, JSON.stringify(section))
+  const style = this.panel.textPropsOf(marker).style as { backgroundColor?: string }
+  assert.equal(style.backgroundColor, '#fa0')
+})
+
+Given('a plan with a current step, verified scenario evidence and pending requests', function (this: PanelWorld): void {
+  const text = JSON.stringify({
+    at: NOW.toISOString(),
+    tool: 'cucumber-js',
+    step: 's1',
+    attachment: 'role',
+    role: 'dev-a',
+    roleFrom: 'agent',
+    passed: 3,
+    total: 5,
+    failedSuites: 0,
+  })
+  const snapshot = buildSnapshot(
+    {
+      plan: glancePlan(),
+      requests: [requestLineOf('r-1', false), requestLineOf('r-2', true)].join('\n'),
+      verifiedFacts: { entries: [{ step: 's1', text }], unattached: [], errors: [] },
+    },
+    NOW,
+  )
+  this.snapshotReply = { kind: 'snapshot', snapshot }
+  this.daemon = { [getSnapshotRpc.name]: async () => this.snapshotReply }
+})
+
+Then('the verdict is one punctuated sentence', function (this: PanelWorld): void {
+  const [verdict = ''] = this.panel.textsIn('panel-verdict')
+  assert.match(verdict, /^Step 1 of 1, [^.]+\.$/)
+})
+
+Then(
+  'its scenarios clause includes {string} and comes before its waiting clause, matching the summary wording',
+  function (this: PanelWorld, suffix: string): void {
+    const { snapshot } = this.snapshotReply as { snapshot: ReturnType<typeof buildSnapshot> }
+    const { scenarios = '', waiting = '' } = snapshot.summary ?? {}
+    assert.ok(scenarios.endsWith(suffix) && waiting !== '', JSON.stringify(snapshot.summary))
+    const [verdict = ''] = this.panel.textsIn('panel-verdict')
+    assert.ok(verdict.endsWith(`; ${scenarios}; ${waiting}`), verdict)
+  },
+)
