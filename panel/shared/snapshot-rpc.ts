@@ -73,12 +73,27 @@ const SnapshotStepSchema = z.object({
   pendingCount: z.number().int().nonnegative().optional(),
 }).readonly()
 
+const SnapshotSummarySchema = z
+  .object({
+    segments: z.array(z.enum(['todo', 'in_progress', 'done', 'contradicted'])).readonly(),
+    stepPosition: z.string().optional(),
+    stepTitle: z.string().optional(),
+    stepTime: z.string().optional(),
+    scenarios: z.string().optional(),
+    contradictedClaims: z.string().optional(),
+    proposedSteps: z.string().optional(),
+    waiting: z.string().optional(),
+  })
+  .readonly()
+
 export const SnapshotSchema = z.object({
   issue: z.string().nullable(),
   title: z.string().nullable(),
   // #380: additive and optional — the worktree's checked-out branch, bounded and control-free; null when unreadable.
   worktreeBranch: z.string().nullable().optional(),
   verdict: z.string().optional(),
+  // #396: additive and optional — absent when no plan is readable.
+  summary: SnapshotSummarySchema.optional(),
   scenarios: z.object({ green: z.number(), total: z.number() }).readonly().optional(),
   steps: z.array(SnapshotStepSchema).readonly(),
   stepSource: z.literal('observed').optional(),

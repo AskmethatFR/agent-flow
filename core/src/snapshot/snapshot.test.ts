@@ -1,5 +1,7 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { MAX_DECISIONS_PER_STEP, MAX_REPORTS_PER_BUILD, MAX_UNATTACHED_FACTS, buildSnapshot } from './index'
+import { summaryOf } from './summary'
+import type { SummaryInput, SummaryStep } from './summary'
 import type { AgentStatusUnavailable, Snapshot, SnapshotStep } from './index'
 import { digestOf } from '../drift'
 
@@ -48,6 +50,11 @@ describe('buildSnapshot', () => {
       issue: '#38',
       title: 'Core snapshot',
       verdict: '1 decision is waiting for you.',
+      summary: {
+        segments: ['todo'],
+        proposedSteps: '1 proposed step',
+        waiting: '1 decision is waiting for you.',
+      },
       steps: [
         { id: 's1', title: 'Design', role: 'architect', status: 'todo', origin: 'planned', timeSpent: null, decisions: [], omittedDecisions: 0, facts: [], omittedFacts: 0, ranTool: false },
         { id: 's2', title: 'Build', role: 'dev-a', status: 'todo', origin: 'proposed', timeSpent: null, decisions: [], omittedDecisions: 0, facts: [], omittedFacts: 0, ranTool: false, pendingCount: 1 },
@@ -505,6 +512,7 @@ describe('buildSnapshot', () => {
       | 'title'
       | 'worktreeBranch'
       | 'verdict'
+      | 'summary'
       | 'scenarios'
       | 'steps'
       | 'stepSource'
@@ -2945,4 +2953,191 @@ describe('buildSnapshot with the standard step titles', () => {
       { file: 'standard-steps.json', location: null, field: null, message: 'must be a JSON object whose titles are an array of strings' },
     ])
   })
+})
+
+describe('summaryOf', () => {
+  const summaryStep = (overlay: Partial<SummaryStep> = {}): SummaryStep => ({
+    id: 's1',
+    title: 'Step 1',
+    status: 'todo',
+    origin: 'planned',
+    timeSpent: null,
+    facts: [],
+    ...overlay,
+  })
+
+  const summaryInput = (overrides: Partial<SummaryInput> = {}): SummaryInput => ({
+    steps: [],
+    currentStepId: null,
+    queue: [],
+    omittedRequests: 0,
+    requestsUnreadable: false,
+    ...overrides,
+  })
+
+  const waitOf = (minutes: number) => ({ milliseconds: minutes * 60_000, label: 'ignored' })
+
+  it('summarizes proven status, evidence counts and the waiting sentence', () => {
+    const planned = [
+      summaryStep({ id: 's1', facts: [{ origin: 'declared' }] }),
+      summaryStep({ id: 's2', status: 'done', facts: [{ origin: 'verified' }, { origin: 'contradicted' }] }),
+      summaryStep({ id: 's3', facts: [{ origin: 'verified' }] }),
+      summaryStep({ id: 's4', title: 'Implementation', status: 'in_progress', timeSpent: waitOf(38) }),
+      summaryStep({ id: 's5' }),
+      summaryStep({ id: 's6' }),
+      summaryStep({ id: 's7' }),
+    ]
+    const proposed = summaryStep({ id: 'p1', origin: 'proposed' })
+    const summary = summaryOf(
+      summaryInput({
+        steps: [...planned, proposed],
+        currentStepId: 's4',
+        scenarios: { green: 3, total: 5 },
+        queue: [68, 50, 20, 5].map((minutes) => ({ waitingTime: waitOf(minutes) })),
+      }),
+    )
+    expect(summary).toEqual({
+      segments: ['todo', 'contradicted', 'todo', 'in_progress', 'todo', 'todo', 'todo'],
+      stepPosition: 'Step 4 of 7',
+      stepTitle: 'Implementation',
+      stepTime: '38 min',
+      scenarios: '3 of 5 scenarios green (verified)',
+      contradictedClaims: '1 claim contradicted',
+      proposedSteps: '1 proposed step',
+      waiting: '4 decisions are waiting for you, the oldest for 68 min.',
+    })
+  })
+
+  it('leaves unavailable evidence lines out and says nothing is waiting', () => {
+    const summary = summaryOf(
+      summaryInput({
+        steps: [summaryStep({ id: 's1' }), summaryStep({ id: 's2', title: 'Build' })],
+      }),
+    )
+    expect(summary).toEqual({
+      segments: ['todo', 'todo'],
+      waiting: 'Nothing is waiting for you.',
+    })
+  })
+
+  it('pluralizes contradicted claims and proposed steps', () => {
+    const summary = summaryOf(
+      summaryInput({
+        steps: [
+          summaryStep({ id: 's1', origin: 'proposed' }),
+          summaryStep({ id: 's2', origin: 'proposed' }),
+          summaryStep({ id: 's3', status: 'done', facts: [{ origin: 'contradicted' }, { origin: 'contradicted' }] }),
+        ],
+      }),
+    )
+    expect(summary).toEqual({
+      segments: ['contradicted'],
+      contradictedClaims: '2 claims contradicted',
+      proposedSteps: '2 proposed steps',
+      waiting: 'Nothing is waiting for you.',
+    })
+  })
+
+  it('counts only an unapproved proposed step and places the current visible step', () => {
+    const summary = summaryOf(
+      summaryInput({
+        steps: [
+          summaryStep({ id: 's1' }),
+          summaryStep({ id: 's2', title: 'Approved', origin: 'proposed', status: 'in_progress', timeSpent: waitOf(1) }),
+          summaryStep({ id: 's3', origin: 'proposed' }),
+          summaryStep({ id: 's4', origin: 'proposed', status: 'done' }),
+        ],
+        currentStepId: 's2',
+      }),
+    )
+    expect(summary).toEqual({
+      segments: ['todo', 'in_progress', 'done'],
+      stepPosition: 'Step 2 of 3',
+      stepTitle: 'Approved',
+      stepTime: '1 min',
+      proposedSteps: '1 proposed step',
+      waiting: 'Nothing is waiting for you.',
+    })
+  })
+
+  it('drops the time line when the current step has no readable time', () => {
+    const summary = summaryOf(
+      summaryInput({
+        steps: [summaryStep({ id: 's1', title: 'Design' })],
+        currentStepId: 's1',
+      }),
+    )
+    expect(summary).toEqual({
+      segments: ['todo'],
+      stepPosition: 'Step 1 of 1',
+      stepTitle: 'Design',
+      waiting: 'Nothing is waiting for you.',
+    })
+  })
+
+  it('gives no position when the current step is an unapproved proposed step', () => {
+    const summary = summaryOf(
+      summaryInput({
+        steps: [summaryStep({ id: 'p1', origin: 'proposed' })],
+        currentStepId: 'p1',
+      }),
+    )
+    expect(summary).toEqual({
+      segments: [],
+      proposedSteps: '1 proposed step',
+      waiting: 'Nothing is waiting for you.',
+    })
+  })
+
+  it('leaves the waiting line out when the requests cannot be read', () => {
+    const summary = summaryOf(
+      summaryInput({
+        steps: [summaryStep()],
+        queue: [{ waitingTime: waitOf(12) }],
+        requestsUnreadable: true,
+      }),
+    )
+    expect(summary).toEqual({ segments: ['todo'] })
+  })
+})
+
+describe('buildSnapshot summary field', () => {
+  it('carries the summary of a readable plan with its scenarios', () => {
+    const plan = planText(
+      step({ id: 's1', title: 'Design' }),
+      step({ id: 's2', title: 'Implementation', status: 'in_progress', startedAt: '2026-10-22T10:00:00Z' }),
+      step({ id: 's3', title: 'Review', origin: 'proposed' }),
+    )
+    const cucumber = JSON.stringify({
+      at: now.toISOString(),
+      tool: 'cucumber-js',
+      step: 's2',
+      attachment: 'role',
+      role: 'dev-a',
+      roleFrom: 'agent',
+      passed: 3,
+      total: 5,
+      failedSuites: 0,
+    })
+    const snapshot = buildSnapshot(
+      { plan, verifiedFacts: { entries: [{ step: 's2', text: cucumber }], unattached: [], errors: [] } },
+      now,
+    )
+    expect(snapshot.summary).toEqual({
+      segments: ['todo', 'in_progress'],
+      stepPosition: 'Step 2 of 2',
+      stepTitle: 'Implementation',
+      stepTime: '38 min',
+      scenarios: '3 of 5 scenarios green (verified)',
+      proposedSteps: '1 proposed step',
+      waiting: '1 decision is waiting for you.',
+    })
+  })
+
+  it.each([{ unavailable: 'missing' }, { unavailable: 'unreadable' }] as const)(
+    'leaves the summary out when the plan is %s',
+    (plan) => {
+      expect(buildSnapshot({ plan }, now).summary).toBeUndefined()
+    },
+  )
 })

@@ -44,7 +44,7 @@ Feature: Read the plan on a desktop
   @scenario:S6
   Scenario: A compact screen keeps the vertical layout
     Given a plan with 7 steps and the layout is compact
-    When the operator opens the Agent Flow panel
+    When the operator opens the Agent Flow panel and opens the full plan
     Then the 7 steps appear one under the other in plan order
     And a selected step opens its detail directly under it
 

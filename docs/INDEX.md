@@ -27,6 +27,7 @@
 | `snapshot-decisions` | Snapshot decisions: per-step grouping, orphans, decisions-file failures | current | 2026-11-02 | [[snapshot-contract]], [[decisions-jsonl-schema]], [[snapshot-rpc]], [[host-adapter-boundary]], [[glossary]] | `docs/technical/decisions/snapshot-decisions.md` |
 | `snapshot-facts` | Snapshot facts: per-step shape, declared facts first, deferrals | current | 2026-11-11 | [[snapshot-contract]], [[snapshot-decisions]], [[verified-facts]], [[snapshot-rpc]], [[decisions-jsonl-schema]] | `docs/technical/decisions/snapshot-facts.md` |
 | `snapshot-rpc` | Snapshot RPC: workspaceId addressing, wire, reader chain, packaging | current | 2026-11-02 | [[host-adapter-boundary]], [[snapshot-contract]], [[paseo-api-version]], [[plan-writer-confinement]], [[workspace-layout-core-boundary]], [[paseo-agent-state]] | `docs/technical/decisions/snapshot-rpc.md` |
+| `snapshot-summary` | Snapshot summary: phone card precomputed in core, compact summary-first reveal | current | 2026-12-24 | [[snapshot-contract]], [[snapshot-rpc]], [[snapshot-facts]], [[queue-snapshot]] | `docs/technical/decisions/snapshot-summary.md` |
 | `standalone-active-issue-discovery` | Standalone active issue discovery: local host adapter and safe labels | current | 2026-12-20 | [[active-issue-discovery]], [[active-issue-attention]], [[host-adapter-boundary]], [[glossary]] | `docs/technical/decisions/standalone-active-issue-discovery.md` |
 | `standalone-real-issue-run` | Standalone real-issue run: launch-to-done proof, evidence and verdicts | current | 2026-12-20 | [[standalone-active-issue-discovery]], [[snapshot-contract]], [[host-adapter-boundary]], [[real-issue-run]] | `docs/technical/local/standalone-real-issue-run.md` |
 
@@ -79,6 +80,7 @@
 - `features/phase-0/host-agent-message.feature` — #27 Paseo host spike: daemon delivers a message to a running agent (S1)
 - `features/phase-0/host-panel-mobile.feature` — #31 Paseo host spike: empty panel renders on mobile (S1)
 - `features/phase-9/panel-mobile-display.feature` — #300 panel display on a phone (S1-S10); the mobile host question is issue #299
+- `features/phase-9/panel-mobile-summary.feature` — #356, #396 summary-first mobile view: the precomputed summary and the full-plan reveal (S1, S4)
 
 ## T4
 

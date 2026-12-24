@@ -67,6 +67,17 @@ const snapshot: Snapshot = {
   ],
 }
 
+const summary = {
+  segments: ['todo', 'contradicted', 'in_progress', 'done'] as const,
+  stepPosition: 'Step 4 of 7',
+  stepTitle: 'Implementation',
+  stepTime: '38 min',
+  scenarios: '3 of 5 scenarios green (verified)',
+  contradictedClaims: '1 claim contradicted',
+  proposedSteps: '1 proposed step',
+  waiting: '4 decisions are waiting for you, the oldest for 68 min.',
+}
+
 describe('getSnapshotRpc', () => {
   it('is named get-snapshot, the closest name defineRpc accepts to getSnapshot', () => {
     expect(getSnapshotRpc.name).toBe('get-snapshot')
@@ -84,6 +95,31 @@ describe('getSnapshotRpc', () => {
     })
     const refused = { kind: 'refused', reason: 'unknown-worktree' }
     expect(getSnapshotRpc.output.parse(refused)).toEqual(refused)
+  })
+
+  it('wire_keeps_the_phone_summary_and_accepts_it_absent', () => {
+    const withSummary = { ...snapshot, summary }
+    expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot: withSummary })).toEqual({
+      kind: 'snapshot',
+      snapshot: withSummary,
+    })
+    expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot })).toEqual({ kind: 'snapshot', snapshot })
+    expectTypeOf<SchemaSnapshot>().toEqualTypeOf<Snapshot>()
+  })
+
+  it.each([
+    ['an unknown segment', { ...summary, segments: ['todo', 'blocked'] }],
+    ['segments that are not a list', { ...summary, segments: 'todo' }],
+    ['a non-string position', { ...summary, stepPosition: 4 }],
+    ['a non-string title', { ...summary, stepTitle: 4 }],
+    ['a non-string time', { ...summary, stepTime: 38 }],
+    ['non-string scenarios', { ...summary, scenarios: 3 }],
+    ['non-string contradicted claims', { ...summary, contradictedClaims: 1 }],
+    ['non-string proposed steps', { ...summary, proposedSteps: 1 }],
+    ['a non-string waiting line', { ...summary, waiting: 4 }],
+  ])('rejects a summary with %s', (_, badSummary) => {
+    const bad = { ...snapshot, summary: badSummary }
+    expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: bad }).success).toBe(false)
   })
 
   it('snapshot_wire_keeps_scenarios_and_accepts_absent_key', () => {

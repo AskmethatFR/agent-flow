@@ -3,7 +3,7 @@ id: "feature-catalog"
 type: "functional"
 owner: "pm"
 status: "current"
-updated: "2026-12-20"
+updated: "2026-12-24"
 links:
   - "glossary"
   - "real-issue-run"
@@ -629,6 +629,20 @@ Acceptance: `panel-mobile-display` S1-S10
 (`features/phase-9/panel-mobile-display.feature`). Whether the Paseo mobile app
 hosts the panel is issue #299, open; the 0.13.0 desktop-only ruling stays in
 `docs/technical/paseo/mobile.md` as history.
+
+### Capability: summary first on a phone
+
+The compact panel opens on a precomputed summary instead of the full plan: the
+issue and title, one status segment per visible plan step, the current step's
+position, title and time, the verified scenario line, contradicted-claim and
+proposed-step counts, and the waiting sentence. Unavailable evidence lines are
+left out rather than shown as placeholders. The full plan with its decision-detail
+buttons opens only when the operator chooses "Open plan and decisions". The wide
+layout is unchanged.
+
+Acceptance: `panel-mobile-summary` S1, S4
+(`features/phase-9/panel-mobile-summary.feature`); S2 and S3 belong to the
+next slice of the story.
 
 ## Consequences / Constraints
 

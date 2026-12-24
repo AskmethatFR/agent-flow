@@ -23,6 +23,13 @@ const agentChoice = { workspaceId: 'w7', label: 'Running agent · w7', state: 'r
 const decisionTitle = 'Use SQLite'
 const decisionEnd = 'Confidence: high'
 const nextStep = 'Write the store'
+const openPlanLabel = 'Open plan and decisions'
+
+const openFullPlan = async (world: PanelMobileWorld): Promise<void> => {
+  if (!world.panel.texts().includes(openPlanLabel)) return
+  await world.panel.press(openPlanLabel)
+  world.texts = world.panel.texts()
+}
 
 Given(
   'a plan with {int} steps and a screen {int} px wide',
@@ -185,8 +192,17 @@ Then(
 
 When('the operator taps the step', async function (this: PanelMobileWorld): Promise<void> {
   await openPanel(this)
+  await openFullPlan(this)
   await selectStep(this, rowOf(this.expectedStep))
 })
+
+When(
+  'the operator opens the Agent Flow panel and opens the full plan',
+  async function (this: PanelMobileWorld): Promise<void> {
+    await openPanel(this)
+    await openFullPlan(this)
+  },
+)
 
 Then(
   'the {int} steps appear one under the other in plan order',
@@ -358,7 +374,8 @@ When('the next poll succeeds', async function (this: PanelMobileWorld): Promise<
   this.texts = this.panel.texts()
 })
 
-Then('the panel shows the plan again', function (this: PanelMobileWorld): void {
+Then('the panel shows the plan again', async function (this: PanelMobileWorld): Promise<void> {
+  await openFullPlan(this)
   assert.ok(this.texts.includes(rowOf(this.expectedStep)), JSON.stringify(this.texts))
   assert.equal(this.texts.includes(unreachableNotice), false, JSON.stringify(this.texts))
 })
