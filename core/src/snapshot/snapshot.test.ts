@@ -505,6 +505,7 @@ describe('buildSnapshot', () => {
       | 'title'
       | 'worktreeBranch'
       | 'verdict'
+      | 'scenarios'
       | 'steps'
       | 'stepSource'
       | 'currentStepId'

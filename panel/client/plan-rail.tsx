@@ -35,6 +35,9 @@ const statusWordOf = (step: RailStep): string => {
 const emptyStepsCopyOf = (stepSource: Snapshot['stepSource']): string =>
   stepSource === 'observed' ? 'No steps observed' : 'No steps yet.'
 
+const verdictTextOf = (verdict: string, scenarios: Snapshot['scenarios']): string =>
+  scenarios === undefined ? verdict : `${verdict} ${scenarios.green} of ${scenarios.total} scenarios green`
+
 const ObservedRole = ({ step }: { step: RailStep }) => {
   const colors = useThemeColors()
   return step.origin === 'observed' ? (
@@ -61,7 +64,7 @@ const PlanHeader = ({ snapshot, compact, textColor }: { snapshot: Snapshot; comp
       )}
       {snapshot.verdict === undefined ? null : (
         <View testID="panel-verdict">
-          <Text style={{ color: textColor, fontSize: 14 }}>{toDisplayText(snapshot.verdict)}</Text>
+          <Text style={{ color: textColor, fontSize: 14 }}>{toDisplayText(verdictTextOf(snapshot.verdict, snapshot.scenarios))}</Text>
         </View>
       )}
       {snapshot.steps.length === 0 ? (

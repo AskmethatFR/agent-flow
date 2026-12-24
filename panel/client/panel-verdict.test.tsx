@@ -248,6 +248,83 @@ describe('panel verdict', () => {
     await panel.unmount()
   })
 
+  it('panel_verdict_says_three_of_five_scenarios_green', async () => {
+    const text = JSON.stringify({
+      at: '2026-10-22T10:38:00.000Z',
+      tool: 'cucumber-js',
+      step: 's4',
+      attachment: 'role',
+      role: 'dev-a',
+      roleFrom: 'agent',
+      passed: 3,
+      total: 5,
+      failedSuites: 0,
+    })
+    const panel = await renderSnapshot({
+      plan: planOf(),
+      verifiedFacts: { entries: [{ step: 's4', text }], unattached: [], errors: [] },
+    })
+    const [verdict = ''] = panel.textsIn('panel-verdict')
+    expect(verdict).toContain('3 of 5 scenarios green')
+    await panel.unmount()
+  })
+
+  it('panel_verdict_says_four_of_five_scenarios_green', async () => {
+    const entry = (passed: number) => JSON.stringify({
+      at: '2026-10-22T10:38:00.000Z',
+      tool: 'cucumber-js',
+      step: 's4',
+      attachment: 'role',
+      role: 'dev-a',
+      roleFrom: 'agent',
+      passed,
+      total: 5,
+      failedSuites: 0,
+    })
+    const panel = await renderSnapshot({
+      plan: planOf(),
+      verifiedFacts: {
+        entries: [
+          { step: 's4', text: entry(3) },
+          { step: 's4', text: entry(4) },
+        ],
+        unattached: [],
+        errors: [],
+      },
+    })
+    const [verdict = ''] = panel.textsIn('panel-verdict')
+    expect(verdict).toContain('4 of 5 scenarios green')
+    await panel.unmount()
+  })
+
+  it('panel_verdict_omits_scenarios_with_vitest_fact_alone', async () => {
+    const text = JSON.stringify({
+      at: '2026-10-22T10:38:00.000Z',
+      tool: 'vitest',
+      step: 's4',
+      attachment: 'role',
+      role: 'dev-a',
+      roleFrom: 'agent',
+      passed: 3,
+      total: 5,
+      failedSuites: 0,
+    })
+    const panel = await renderSnapshot({
+      plan: planOf(),
+      verifiedFacts: { entries: [{ step: 's4', text }], unattached: [], errors: [] },
+    })
+    const [verdict = ''] = panel.textsIn('panel-verdict')
+    expect(verdict).not.toContain('scenarios green')
+    await panel.unmount()
+  })
+
+  it('panel_verdict_omits_scenarios_without_fact', async () => {
+    const panel = await renderSnapshot({ plan: planOf() })
+    const [verdict = ''] = panel.textsIn('panel-verdict')
+    expect(verdict).not.toContain('scenarios green')
+    await panel.unmount()
+  })
+
   it('bdd_panel_verdict_s5_through_panel', async () => {
     const panel = await renderSnapshot({ plan: planWithProposedOf() })
     const [verdict = ''] = panel.textsIn('panel-verdict')

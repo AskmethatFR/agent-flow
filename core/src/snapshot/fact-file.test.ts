@@ -335,6 +335,44 @@ describe('buildSnapshot verified-facts entries', () => {
     ])
   })
 
+  it('build_snapshot_gives_scenarios_for_cucumber_line', () => {
+    const text = factLine({ tool: 'cucumber-js', passed: 3, total: 5 })
+    const snapshot = factsOf([{ step: 's1', text }], 's1')
+    expect(snapshot).toMatchObject({ scenarios: { green: 3, total: 5 } })
+  })
+
+  it('build_snapshot_takes_last_cucumber_line_in_file_order', () => {
+    const first = factLine({ tool: 'cucumber-js', passed: 3, total: 5 })
+    const later = factLine({ tool: 'cucumber-js', passed: 4, total: 5 })
+    const snapshot = factsOf([
+      { step: 's1', text: first },
+      { step: 's1', text: later },
+    ], 's1')
+    expect(snapshot.scenarios).toEqual({ green: 4, total: 5 })
+  })
+
+  it('build_snapshot_ignores_vitest_line_for_scenarios', () => {
+    const text = factLine({ tool: 'vitest', passed: 3, total: 5 })
+    const snapshot = factsOf([{ step: 's1', text }], 's1')
+    expect(snapshot.scenarios).toBeUndefined()
+  })
+
+  it('build_snapshot_has_no_scenarios_without_fact_or_plan', () => {
+    const text = factLine({ tool: 'cucumber-js', passed: 3, total: 5 })
+    const withoutPlan = buildSnapshot(
+      { plan: { unavailable: 'missing' }, verifiedFacts: recordedEntriesOf(`${text}\n`) },
+      now,
+    )
+    expect(factsOf([], 's1').scenarios).toBeUndefined()
+    expect(withoutPlan.scenarios).toBeUndefined()
+  })
+
+  it('build_snapshot_ignores_cucumber_line_on_unknown_step', () => {
+    const text = factLine({ tool: 'cucumber-js', step: 'ghost', passed: 3, total: 5 })
+    const snapshot = factsOf([{ step: 'ghost', text }], 's1')
+    expect(snapshot.scenarios).toBeUndefined()
+  })
+
   it('marks a run that passed every test but failed a suite', () => {
     const text = factLine({ failedSuites: 2 })
     const snapshot = factsOf([{ step: 's1', text }], 's1')
