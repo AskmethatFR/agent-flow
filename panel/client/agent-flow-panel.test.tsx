@@ -1940,6 +1940,51 @@ describe('AgentFlowPanel answer form', () => {
   })
 })
 
+describe('AgentFlowPanel, the contradicted claim mark (S5)', () => {
+  const contradictedStep = (id: string, title: string) => ({
+    ...step(id, title, 'done'),
+    facts: [
+      {
+        origin: 'contradicted' as const,
+        source: 'vitest',
+        label: 'Marked done, but the latest run failed: 3 of 5 passed',
+      },
+    ],
+  })
+
+  it('shows_claim_contradicted_on_the_contradicted_step_only', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({
+        steps: [contradictedStep('s1', 'Write tests'), step('s2', 'Implement', 'done')],
+      }),
+    )
+
+    const row = panel.textsIn('plan-steps-row')
+    const mark = '1 claim contradicted'
+    expect(row.filter((text) => text === mark)).toHaveLength(1)
+    expect(row.indexOf(mark)).toBeGreaterThan(row.indexOf('Write tests'))
+    expect(row.indexOf(mark)).toBeLessThan(row.indexOf('Implement'))
+    await panel.unmount()
+  })
+
+  it('shows_no_claim_contradicted_when_no_step_is_contradicted', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({
+        steps: [
+          {
+            ...step('s1', 'Write tests', 'done'),
+            facts: [{ origin: 'verified' as const, source: 'vitest', label: '5 of 5 passed' }],
+          },
+          step('s2', 'Implement', 'done'),
+        ],
+      }),
+    )
+
+    expect(panel.textsIn('plan-steps-row').filter((text) => text.endsWith('claim contradicted'))).toEqual([])
+    await panel.unmount()
+  })
+})
+
 // S22 (F2 of the feature barrier): the plan rail shows the loop mark, and only on a looping step.
 describe('AgentFlowPanel, the loop mark (S22)', () => {
   const loopingStep = (id: string, title: string) => ({ ...step(id, title), looping: true })

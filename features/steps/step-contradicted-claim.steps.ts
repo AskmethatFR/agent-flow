@@ -21,6 +21,7 @@ type ContradictedWorld = PanelWorld & {
 type TestCounts = { readonly passed: number; readonly total: number; readonly failedSuites: number }
 
 const stepTitle = 'Design'
+const secondStepTitle = 'Implement'
 const runs: Readonly<Record<string, TestCounts>> = {
   '3 of 5 passed': { passed: 3, total: 5, failedSuites: 1 },
   '5 of 5 passed': { passed: 5, total: 5, failedSuites: 0 },
@@ -51,8 +52,13 @@ const strykerLine = (): string =>
     surviving: 2,
   })
 
-const prepare = (world: ContradictedWorld, status: string, lines: readonly string[]): void => {
-  writePlan(world, { issue: '#367', title: 'Contradicted claims', steps: [stepOf('s1', stepTitle, status)] })
+const prepare = (
+  world: ContradictedWorld,
+  status: string,
+  lines: readonly string[],
+  steps?: readonly Record<string, unknown>[],
+): void => {
+  writePlan(world, { issue: '#367', title: 'Contradicted claims', steps: steps ?? [stepOf('s1', stepTitle, status)] })
   world.expectedStep = stepTitle
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'step-contradicted-home-')))
   world.factsHome = home
@@ -111,6 +117,13 @@ Given('a failed vitest run that matched no step, and a step marked done', functi
   prepare(this, 'done', [testLine('vitest', null, runs['3 of 5 passed'] as TestCounts)])
 })
 
+Given('a plan with two steps marked done, only one with a failed latest run', function (this: ContradictedWorld) {
+  prepare(this, 'done', [testLine('vitest', 's1', runs['3 of 5 passed'] as TestCounts)], [
+    stepOf('s1', stepTitle, 'done'),
+    stepOf('s2', secondStepTitle, 'done'),
+  ])
+})
+
 When('the operator selects the step in the Agent Flow panel', async function (this: ContradictedWorld) {
   await openPanel(this)
   await selectStep(this, stepTitle)
@@ -138,4 +151,13 @@ Then("the run's own Verified fact still shows", function (this: ContradictedWorl
 
 Then('the step detail shows no Contradicted fact', function (this: ContradictedWorld) {
   assert.equal(this.panel.textsIn('step-detail').includes('Contradicted'), false)
+})
+
+Then('{string} shows on the contradicted step and on no other step', function (this: ContradictedWorld, mark: string) {
+  const row = this.panel.textsIn('plan-steps-row')
+  const contradictedAt = row.indexOf(stepTitle)
+  const otherAt = row.indexOf(secondStepTitle)
+  const markAt = row.indexOf(mark)
+  assert.ok(contradictedAt >= 0 && otherAt >= 0 && markAt > contradictedAt && markAt < otherAt, JSON.stringify(row))
+  assert.equal(row.filter((text) => text === mark).length, 1, JSON.stringify(row))
 })

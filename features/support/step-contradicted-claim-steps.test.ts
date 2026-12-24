@@ -28,4 +28,20 @@ describe('step-contradicted-claim scenarios', () => {
     expect(report).toContain('"name": "@scenario:S2"')
     expect(report).toContain('"status": "passed"')
   }, 120_000)
+
+  it('feature_row_mark_through_daemon_and_panel', () => {
+    const reportPath = join(repoRoot, 'reports', 'cucumber', 'step-contradicted-claim-row.json')
+    mkdirSync(dirname(reportPath), { recursive: true })
+    rmSync(reportPath, { force: true })
+    const run = spawnSync('npm', ['run', 'bdd', '--', '--tags', '@feature:step-contradicted-claim and @scenario:S5'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      timeout: 120_000,
+      env: { ...process.env, CUCUMBER_REPORT_PATH: reportPath },
+    })
+    expect(run.status, `${run.stdout}${run.stderr}`).toBe(0)
+    const report = readFileSync(reportPath, 'utf8')
+    expect(report).toContain('"name": "@scenario:S5"')
+    expect(report).toContain('"status": "passed"')
+  }, 120_000)
 })

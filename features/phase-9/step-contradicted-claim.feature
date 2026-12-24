@@ -27,3 +27,9 @@ Feature: A done step whose latest run failed shows a Contradicted fact
       | a step marked done that ran no tool                               |
       | a step marked done whose only run is a Stryker run with survivors |
       | a failed vitest run that matched no step, and a step marked done  |
+
+  @scenario:S5
+  Scenario: The step row carries the contradiction mark, on that step only
+    Given a plan with two steps marked done, only one with a failed latest run
+    When the operator opens the Agent Flow panel
+    Then "1 claim contradicted" shows on the contradicted step and on no other step
