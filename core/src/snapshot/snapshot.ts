@@ -39,6 +39,42 @@ export const MAX_DECISIONS_PER_STEP = 50
 export const MAX_REPORTS_PER_BUILD = 200
 export const MAX_UNATTACHED_FACTS = 50
 export const MAX_QUEUED_REQUESTS = 50
+const MAX_BRANCH_LENGTH = 200
+
+const UNSAFE_BRANCH_RANGES: readonly (readonly [number, number])[] = [
+  [0x0000, 0x001f],
+  [0x007f, 0x009f],
+  [0x061c, 0x061c],
+  [0x200b, 0x200f],
+  [0x2028, 0x202e],
+  [0x2060, 0x2064],
+  [0x2066, 0x206f],
+  [0xfeff, 0xfeff],
+  [0xe0000, 0xe007f],
+]
+
+const unsafeBranchCodePoint = (codePoint: number): boolean =>
+  UNSAFE_BRANCH_RANGES.some(([low, high]) => codePoint >= low && codePoint <= high)
+
+const safeBranchCodePointsOf = (branch: string): string[] => {
+  const kept: string[] = []
+  for (const character of branch) {
+    if (!unsafeBranchCodePoint(character.codePointAt(0) ?? 0)) kept.push(character)
+  }
+  return kept
+}
+
+const branchOf = (branch: string | null | undefined): string | null => {
+  if (typeof branch !== 'string') return null
+  const codePoints = safeBranchCodePointsOf(branch)
+  if (codePoints.length === 0) return null
+  return codePoints.length > MAX_BRANCH_LENGTH
+    ? `${codePoints.slice(0, MAX_BRANCH_LENGTH - 1).join('')}\u2026`
+    : codePoints.join('')
+}
+
+const branchFieldsOf = (branch: string | null | undefined): Pick<Snapshot, 'worktreeBranch'> =>
+  branch === undefined ? {} : { worktreeBranch: branchOf(branch) }
 
 export type { AgentFlowFile, FileUnavailable }
 
@@ -59,6 +95,8 @@ export type VerifiedFactEntry = StepReport
 
 export type SnapshotFiles = {
   readonly plan: AgentFlowFile
+  // The worktree's checked-out branch as the daemon read it; untrusted text, bounded by branchOf.
+  readonly worktreeBranch?: string | null
   readonly decisions?: AgentFlowFile
   readonly testReports?: readonly TestReport[]
   readonly mutationReports?: readonly MutationReport[]
@@ -306,6 +344,8 @@ export type CurrentAgent = {
 export type Snapshot = {
   readonly issue: string | null
   readonly title: string | null
+  // #380: absent from older readers; null when no branch could be read.
+  readonly worktreeBranch?: string | null
   readonly verdict?: string
   readonly steps: readonly SnapshotStep[]
   readonly stepSource?: 'observed'
@@ -700,6 +740,7 @@ const planlessSnapshotOf = (files: SnapshotFiles, parts: PlanlessParts): Snapsho
   return {
     issue: null,
     title: null,
+    ...branchFieldsOf(files.worktreeBranch),
     steps: observed === null ? [] : observed.steps,
     ...(observed === null ? {} : { stepSource: 'observed' as const }),
     currentStepId: observed === null ? null : observed.currentStepId,
@@ -804,6 +845,7 @@ export const buildSnapshot = (
   return {
     issue: plan.issue,
     title: plan.title,
+    ...branchFieldsOf(files.worktreeBranch),
     ...verdictFieldsOf(steps, current, shownQueue, omitted, requestsUnreadable),
     steps,
     currentStepId: current?.id ?? null,

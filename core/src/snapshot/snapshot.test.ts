@@ -144,6 +144,57 @@ describe('buildSnapshot', () => {
     expect(snapshot.stepPosition).toBe('Step 3/6')
   })
 
+  it('carries the worktree branch from the files and omits it when none was read', () => {
+    const withBranch = buildSnapshot({ plan: planText(step()), worktreeBranch: 'feat/magic-link' }, now)
+    expect(withBranch.worktreeBranch).toBe('feat/magic-link')
+    expect(withBranch.issue).toBe('#38')
+    expect(withBranch.title).toBe('Core snapshot')
+    expect(buildSnapshot({ plan: planText(step()) }, now).worktreeBranch).toBeUndefined()
+    expect(
+      buildSnapshot({ plan: { unavailable: 'missing' }, worktreeBranch: 'feat/planless' }, now).worktreeBranch,
+    ).toBe('feat/planless')
+    expect(buildSnapshot({ plan: planText(step()), worktreeBranch: null }, now).worktreeBranch).toBeNull()
+  })
+
+  describe('the worktree branch trust boundary (#380)', () => {
+    it('branch_is_bounded_and_control_free_while_issue_and_title_stay_readable', () => {
+      const hostile = `${'x'.repeat(300)}\u0007\u202e\u001b`
+      const snapshot = buildSnapshot({ plan: planText(step()), worktreeBranch: hostile }, now)
+      expect(Array.from(snapshot.worktreeBranch ?? '')).toHaveLength(200)
+      expect(snapshot.worktreeBranch).toBe(`${'x'.repeat(199)}\u2026`)
+      expect(snapshot.issue).toBe('#38')
+      expect(snapshot.title).toBe('Core snapshot')
+    })
+
+    it.each([
+      ['C0 and C1 controls', '\u0000\u0007\u001f\u007f\u0085'],
+      ['bidi and zero-width marks', '\u202e\u061c\u200b\u200e\ufeff'],
+      ['line separators and tag characters', '\u2028\u2029\u{e0001}'],
+    ])('strips %s from the branch', (_label, unsafe) => {
+      const snapshot = buildSnapshot({ plan: planText(step()), worktreeBranch: `feat/${unsafe}magic-link` }, now)
+      expect(snapshot.worktreeBranch).toBe('feat/magic-link')
+    })
+
+    it('bounds the branch to 200 code points without splitting a code point', () => {
+      const exact = buildSnapshot({ plan: planText(step()), worktreeBranch: 'x'.repeat(200) }, now)
+      expect(exact.worktreeBranch).toBe('x'.repeat(200))
+      const over = buildSnapshot({ plan: planText(step()), worktreeBranch: 'x'.repeat(201) }, now)
+      expect(over.worktreeBranch).toBe(`${'x'.repeat(199)}\u2026`)
+      const emoji = '\u{1f600}'
+      const astral = buildSnapshot({ plan: planText(step()), worktreeBranch: emoji.repeat(201) }, now)
+      expect(astral.worktreeBranch).toBe(`${emoji.repeat(199)}\u2026`)
+    })
+
+    it.each([
+      ['an empty string', ''],
+      ['only control characters', '\u0000\u202e\u0007'],
+      ['no branch', null],
+    ])('gives a null branch for %s', (_label, worktreeBranch) => {
+      const snapshot = buildSnapshot({ plan: planText(step()), worktreeBranch }, now)
+      expect(snapshot.worktreeBranch).toBeNull()
+    })
+  })
+
   it('gives a done step the time between its start and its end and no current step', () => {
     const text = planText(
       step({ status: 'done', startedAt: '2026-10-22T09:00:00Z', endedAt: '2026-10-22T10:15:00Z' }),
@@ -452,6 +503,7 @@ describe('buildSnapshot', () => {
     expectTypeOf<keyof Snapshot>().toEqualTypeOf<
       | 'issue'
       | 'title'
+      | 'worktreeBranch'
       | 'verdict'
       | 'steps'
       | 'stepSource'

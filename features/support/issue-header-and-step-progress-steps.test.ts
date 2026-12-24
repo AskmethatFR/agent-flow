@@ -7,11 +7,12 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 const registered = vi.hoisted(() => [] as string[])
 
 vi.mock('@cucumber/cucumber', () => ({
+  After: () => {},
   Given: (pattern: unknown) => registered.push(`Given ${String(pattern)}`),
   Then: (pattern: unknown) => registered.push(`Then ${String(pattern)}`),
 }))
 
-vi.mock('../support/panel-host', () => ({ stepOf: () => ({}) }))
+vi.mock('../support/panel-host', () => ({ stepOf: () => ({}), writePlan: () => {} }))
 
 import '../steps/issue-header-and-step-progress.steps'
 
@@ -21,8 +22,8 @@ const evidenceRunStarted = Date.now()
 
 describe('issue-header-and-step-progress step definitions', () => {
   it('registers the scenario Given and Then steps', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(3)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(3)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(6)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(7)
   })
 })
 
@@ -46,6 +47,9 @@ describe('issue-header-and-step-progress cucumber evidence', () => {
     expect(report).toContain('"name": "@feature:issue-header-and-step-progress"')
     expect(report).toContain('"name": "@scenario:S1"')
     expect(report).toContain('"name": "@scenario:S2"')
+    expect(report).toContain('"name": "@scenario:S3"')
+    expect(report).toContain('"name": "@scenario:S4"')
+    expect(report).toContain('"name": "@scenario:S5"')
     expect(report).toContain('"name": "@scenario:S6"')
     expect(report).toContain('"status": "passed"')
   })

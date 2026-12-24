@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict'
-import { Given, Then } from '@cucumber/cucumber'
+import * as fs from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { After, Given, Then } from '@cucumber/cucumber'
 import { buildSnapshot } from '@agent-flow/core/snapshot'
 import type { Snapshot } from '@agent-flow/core/snapshot'
+import { createGetSnapshot, createGitBranchRunner } from '@agent-flow/daemon/snapshot'
+import type { AgentSource, ExecFile, GitBranchSource, WorkspaceSource } from '@agent-flow/daemon/snapshot'
 import { getActiveIssuesRpc } from '../../panel/shared/active-issues-rpc'
 import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc'
-import { stepOf } from '../support/panel-host'
+import { stepOf, writePlan } from '../support/panel-host'
 import type { PanelWorld } from '../support/panel-host'
 
 const snapshotAt = new Date('2026-12-01T12:00:00.000Z')
@@ -112,3 +118,110 @@ Then(
     assert.equal(rows.some((row) => row.includes(text)), false, JSON.stringify(rows))
   },
 )
+
+type BranchWorld = PanelWorld & { testHome?: string }
+
+const displayedIssue = '#142'
+const displayedTitle = 'Magic link'
+const headerPrefix = `${displayedIssue} · worktree `
+
+After({ tags: '@feature:issue-header-and-step-progress' }, function (this: BranchWorld): void {
+  if (this.testHome !== undefined) rmSync(this.testHome, { recursive: true, force: true })
+})
+
+const useWorktree = (world: BranchWorld, branch: GitBranchSource): void => {
+  writePlan(world, { issue: displayedIssue, title: displayedTitle, steps: [stepOf('s1', 'Design')] })
+  const home = mkdtempSync(join(tmpdir(), 'issue-header-home-'))
+  world.testHome = home
+  const getSnapshot = createGetSnapshot({
+    io: fs,
+    now: () => new Date('2026-12-01T12:00:00.000Z'),
+    ciStatus: async () => ({ noPullRequest: true as const }),
+    home,
+    gitBranch: branch,
+  })
+  world.daemon = {
+    [getSnapshotRpc.name]: (input, { paseo }) =>
+      getSnapshot(input, paseo.workspaces as WorkspaceSource, paseo.agents as AgentSource),
+  }
+}
+
+Given(
+  'the displayed issue {string} runs in a worktree on branch {string} and the layout is {word}',
+  function (this: BranchWorld, _displayed: string, branch: string, layout: string): void {
+    this.compact = layout === 'compact'
+    useWorktree(this, async () => branch)
+  },
+)
+
+type BranchOutcome = { readonly error: (Error & { code?: unknown }) | null; readonly stdout: string }
+
+const execOf = (outcome: BranchOutcome): ExecFile => (_file, _args, _options, callback) => {
+  callback(outcome.error, outcome.stdout)
+  return undefined
+}
+
+const failureOf = (code: unknown): Error & { code?: unknown } => Object.assign(new Error('git failed'), { code })
+
+const branchSourceOf = (branchRead: string): GitBranchSource => {
+  if (branchRead === 'the checkout is detached') {
+    return createGitBranchRunner(execOf({ error: failureOf(1), stdout: '' }), '/usr/bin/git')
+  }
+  if (branchRead === 'git is not installed') return createGitBranchRunner(execOf({ error: null, stdout: '' }), null)
+  return createGitBranchRunner(execOf({ error: failureOf('ETIMEDOUT'), stdout: '' }), '/usr/bin/git')
+}
+
+Given(
+  /^the displayed issue "#142" runs in a worktree where (the checkout is detached|git is not installed|git fails to answer)$/,
+  function (this: BranchWorld, branchRead: string): void {
+    useWorktree(this, branchSourceOf(branchRead))
+  },
+)
+
+const hostileBranch = `${'x'.repeat(300)}\u0007\u202e\u001b`
+
+Given(
+  'the displayed issue runs in a worktree whose branch name has control characters and 300 code points',
+  function (this: BranchWorld): void {
+    useWorktree(this, async () => hostileBranch)
+  },
+)
+
+const headerText = (world: BranchWorld): string => {
+  const header = world.texts.find((text) => text.startsWith(displayedIssue))
+  assert.ok(header !== undefined, JSON.stringify(world.texts))
+  return header
+}
+
+Then('the header shows {string}', function (this: BranchWorld, expected: string): void {
+  assert.equal(headerText(this), expected, JSON.stringify(this.texts))
+})
+
+Then(
+  'the header shows {string} with no worktree text and no error',
+  function (this: BranchWorld, expected: string): void {
+    assert.equal(headerText(this), expected, JSON.stringify(this.texts))
+    assert.equal(this.texts.some((text) => text.includes('worktree')), false, JSON.stringify(this.texts))
+    assert.equal(this.texts.includes('Snapshot errors'), false, JSON.stringify(this.texts))
+    assert.deepEqual(this.panel.textsIn('snapshot-errors'), [], JSON.stringify(this.texts))
+  },
+)
+
+Then(
+  'the header shows the branch with control characters stripped and bounded to 200 code points',
+  function (this: BranchWorld): void {
+    const header = headerText(this)
+    assert.ok(header.startsWith(headerPrefix), JSON.stringify(header))
+    const branch = header.slice(headerPrefix.length)
+    assert.equal(Array.from(branch).length, 200, JSON.stringify(branch))
+    for (const unsafe of ['\u0007', '\u202e', '\u001b']) {
+      assert.equal(header.includes(unsafe), false, JSON.stringify(header))
+    }
+    assert.equal(branch, `${'x'.repeat(199)}\u2026`)
+  },
+)
+
+Then('the issue and title are still readable', function (this: BranchWorld): void {
+  assert.equal(headerText(this).startsWith(displayedIssue), true, JSON.stringify(this.texts))
+  assert.ok(this.texts.includes(displayedTitle), JSON.stringify(this.texts))
+})

@@ -76,6 +76,8 @@ const SnapshotStepSchema = z.object({
 export const SnapshotSchema = z.object({
   issue: z.string().nullable(),
   title: z.string().nullable(),
+  // #380: additive and optional — the worktree's checked-out branch, bounded and control-free; null when unreadable.
+  worktreeBranch: z.string().nullable().optional(),
   verdict: z.string().optional(),
   steps: z.array(SnapshotStepSchema).readonly(),
   stepSource: z.literal('observed').optional(),
