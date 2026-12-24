@@ -18,11 +18,12 @@ import '../steps/panel-operator-focus.steps'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
-const runScenario = (scenario: string): void => {
-  const reportPath = join(repoRoot, 'reports', 'cucumber', `panel-operator-focus-${scenario}.json`)
+const runScenario = (scenario: string, example = ''): void => {
+  const reportPath = join(repoRoot, 'reports', 'cucumber', `panel-operator-focus-${scenario}${example.replace(/\W/g, '-')}.json`)
+  const tags = ['@feature:panel-operator-focus', `@scenario:${scenario}`, ...(example === '' ? [] : [example])]
   mkdirSync(dirname(reportPath), { recursive: true })
   rmSync(reportPath, { force: true })
-  const run = spawnSync('npm', ['run', 'bdd', '--', '--tags', `@feature:panel-operator-focus and @scenario:${scenario}`], {
+  const run = spawnSync('npm', ['run', 'bdd', '--', '--tags', tags.join(' and ')], {
     cwd: repoRoot,
     encoding: 'utf8',
     timeout: 30_000,
@@ -34,10 +35,24 @@ const runScenario = (scenario: string): void => {
 
 describe('panel-operator-focus step definitions', () => {
   it('registers_the_scenario_steps', () => {
-    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(5)
-    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(4)
-    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(7)
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(7)
+    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(6)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(10)
   })
+})
+
+describe('panel-operator-focus T3 plan', () => {
+  it('long_request_text_expands_in_place', () => {
+    runScenario('S3', '@example:request')
+  }, 30_000)
+
+  it('long_decision_reason_expands_in_place', () => {
+    runScenario('S3', '@example:reason')
+  }, 30_000)
+
+  it('step_detail_heading_contradictions_first', () => {
+    runScenario('S11')
+  }, 30_000)
 })
 
 describe('panel-operator-focus T1 plan', () => {

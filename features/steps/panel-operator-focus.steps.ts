@@ -6,7 +6,7 @@ import { buildSnapshot } from '@agent-flow/core/snapshot'
 import { getActiveIssuesRpc } from '../../panel/shared/active-issues-rpc.ts'
 import { getRunningAgentsRpc } from '../../panel/shared/agent-selection-rpc.ts'
 import { getSnapshotRpc } from '../../panel/shared/snapshot-rpc.ts'
-import { openPanel, stepOf } from '../support/panel-host.ts'
+import { decisionOf, openPanel, stepOf } from '../support/panel-host.ts'
 import type { PanelWorld } from '../support/panel-host.ts'
 
 const NOW = new Date('2026-12-24T12:00:00Z')
@@ -73,6 +73,99 @@ Then(
 )
 
 type OperatorFocusWorld = PanelWorld & { releaseAnswer?: (reply: unknown) => void }
+
+type LongViewWorld = PanelWorld & { longLine?: string }
+
+const LONG_TEXT = `${'Every word of this text matters. '.repeat(10)}END`
+
+const longViewSnapshot = () =>
+  buildSnapshot(
+    {
+      plan: JSON.stringify({
+        issue: '#404',
+        title: 'Operator focus',
+        steps: [stepOf('s1', 'Answer the request', 'in_progress', '2026-12-24T11:00:00Z')],
+      }),
+      requests: JSON.stringify({
+        id: 'r-1',
+        at: '2026-12-24T11:00:00Z',
+        step: 's1',
+        role: 'dev-a',
+        type: 'question',
+        text: LONG_TEXT,
+        options: [],
+        blocking: true,
+      }),
+      decisions: JSON.stringify(decisionOf('s1', 'Use zod', LONG_TEXT)),
+    },
+    NOW,
+  )
+
+const LINE_PREFIX = { 'pending request text': 'Request: ', 'decision reason in the step detail': 'Why: ' } as const
+type LongView = keyof typeof LINE_PREFIX
+
+Given(
+  /^a (pending request text|decision reason in the step detail) longer than 200 characters$/,
+  async function (this: LongViewWorld, view: LongView): Promise<void> {
+    const snapshot = longViewSnapshot()
+    this.daemon = { [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot }) }
+    await openPanel(this)
+    this.longLine = `${LINE_PREFIX[view]}${LONG_TEXT}`
+    assert.ok(!this.panel.texts().includes(this.longLine), JSON.stringify(this.panel.texts()))
+    // The request card's toggle comes first on screen: open it, so the next "Show more" is the reason's.
+    if (view === 'decision reason in the step detail') await this.panel.press('Show more')
+  },
+)
+
+When(
+  /^the operator expands the (?:pending request text|decision reason in the step detail)$/,
+  async function (this: PanelWorld): Promise<void> {
+    await this.panel.press('Show more')
+  },
+)
+
+Then('the entire text is readable', function (this: LongViewWorld): void {
+  assert.ok(this.panel.texts().includes(this.longLine as string), JSON.stringify(this.panel.texts()))
+})
+
+Given('step 3 titled {string} with contradicted facts and decisions', async function (this: PanelWorld, title: string): Promise<void> {
+  const built = buildSnapshot(
+    {
+      plan: JSON.stringify({
+        issue: '#404',
+        title: 'Operator focus',
+        steps: [stepOf('s1', 'Design'), stepOf('s2', 'Plan'), stepOf('s3', title)],
+      }),
+      decisions: JSON.stringify(decisionOf('s3', 'Use zod')),
+    },
+    NOW,
+  )
+  const facts = [
+    { origin: 'verified', source: 'vitest', label: '3 of 5 passed' },
+    { origin: 'contradicted', source: 'vitest', label: 'Marked done, but the latest run failed' },
+  ] as const
+  const snapshot = { ...built, steps: built.steps.map((step) => (step.id === 's3' ? { ...step, facts } : step)) }
+  this.daemon = { [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot }) }
+  this.expectedStep = title
+  await openPanel(this)
+})
+
+When('the operator opens the step', async function (this: PanelWorld): Promise<void> {
+  await this.panel.press(this.expectedStep)
+})
+
+Then('the detail is headed {string}', function (this: PanelWorld, heading: string): void {
+  const detail = this.panel.textsIn('step-detail')
+  assert.equal(detail[0], heading, JSON.stringify(detail))
+  assert.equal(this.panel.textPropsOf(heading).accessibilityRole, 'header')
+})
+
+Then('contradicted facts list before decisions', function (this: PanelWorld): void {
+  const detail = this.panel.textsIn('step-detail')
+  const contradictedAt = detail.indexOf('Contradicted')
+  assert.ok(contradictedAt >= 0 && contradictedAt < detail.indexOf('Use zod'), JSON.stringify(detail))
+  assert.ok(detail.indexOf('Verified') > detail.indexOf('Use zod'), JSON.stringify(detail))
+})
 
 const openWithAnswer = async (world: PanelWorld, answer: string): Promise<void> => {
   const snapshot = snapshotOf()

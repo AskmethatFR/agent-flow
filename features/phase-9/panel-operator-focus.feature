@@ -9,6 +9,29 @@ Feature: Keep operator attention and answering usable
     When the operator opens the Agent Flow panel
     Then the summary and To decide render above the agent picker, issue card and Agents card
 
+  @scenario:S3
+  Scenario Outline: Long request text and decision reasons can be read in full
+    Given a <view> longer than 200 characters
+    When the operator expands the <view>
+    Then the entire text is readable
+
+    @example:request
+    Examples:
+      | view                 |
+      | pending request text |
+
+    @example:reason
+    Examples:
+      | view                               |
+      | decision reason in the step detail |
+
+  @scenario:S11
+  Scenario: Step detail names the step and lists contradictions before decisions
+    Given step 3 titled "Implement" with contradicted facts and decisions
+    When the operator opens the step
+    Then the detail is headed "Step 3 · Implement"
+    And contradicted facts list before decisions
+
   @scenario:S4
   Scenario: Sending and answered states are visible on the answer button
     Given a pending request with a valid answer

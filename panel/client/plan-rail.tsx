@@ -141,8 +141,9 @@ const StepSummary = ({ step, snapshot, textColor, accentColor }: StepSummaryProp
   </>
 )
 
-const detailOf = (step: RailStep, textColor: string) => (
+const detailOf = (step: RailStep, snapshot: Snapshot, textColor: string) => (
   <StepDetail
+    heading={`Step ${snapshot.steps.indexOf(step) + 1} · ${titleOf(step)}`}
     status={step.status}
     ranTool={step.ranTool}
     decisions={step.decisions}
@@ -183,7 +184,7 @@ const StepsRow = ({ snapshot, compact, selectedStepId, onPress, textColor, accen
           >
             <StepSummary step={step} snapshot={snapshot} textColor={textColor} accentColor={accentColor} />
           </Pressable>
-          {compact && step.id === selectedStepId ? detailOf(step, textColor) : null}
+          {compact && step.id === selectedStepId ? detailOf(step, snapshot, textColor) : null}
         </View>
       ))}
     </View>
@@ -313,7 +314,7 @@ export const PlanRail = ({ snapshot, toDecide, compact, textColor, errorColor, a
           <ToDecideCard toDecide={toDecide} compact={compact} />
           {!compact && selectedStep !== undefined ? (
             <View testID="step-detail" style={{ ...card, flex: 2 }}>
-              {detailOf(selectedStep, textColor)}
+              {detailOf(selectedStep, snapshot, textColor)}
             </View>
           ) : null}
         </View>

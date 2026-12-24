@@ -380,6 +380,33 @@ describe('AgentFlowPanel agent text', () => {
     await panel.unmount()
   })
 
+  it('expanded_hostile_stripped_others_bounded', async () => {
+    const long = `\u202e${'y'.repeat(300)}\u0007`
+    const panel = await renderPanel(async () => snapshotReply({ queue: [queued('r-1', long), queued('r-2', long)] }))
+
+    await panel.press('Show more')
+
+    const texts = panel.texts()
+    expect(texts).toContain(`Request: ${'y'.repeat(300)}`)
+    expect(texts).toContain(`Request: ${'y'.repeat(199)}…`)
+    expect(texts.filter((text) => text === 'Show less')).toHaveLength(1)
+    expect(panel.pressablePropsOf('Show less').accessibilityState).toEqual({ expanded: true })
+
+    await panel.press('Show less')
+
+    expect(panel.texts()).not.toContain(`Request: ${'y'.repeat(300)}`)
+    expect(panel.texts().filter((text) => text === 'Show more')).toHaveLength(2)
+    await panel.unmount()
+  })
+
+  it('offers no toggle for text that only loses control characters', async () => {
+    const panel = await renderPanel(async () => snapshotReply({ queue: [queued('r-1', `\u202e${'y'.repeat(200)}\u0007`)] }))
+
+    expect(panel.texts()).toContain(`Request: ${'y'.repeat(200)}`)
+    expect(panel.texts()).not.toContain('Show more')
+    await panel.unmount()
+  })
+
   it('bounds the error row once, as a whole', async () => {
     const errors = [{ file: 'f'.repeat(150), location: null, field: null, message: 'm'.repeat(150) }]
     const panel = await renderPanel(async () => snapshotReply({ errors }))
@@ -448,7 +475,7 @@ describe('AgentFlowPanel time spent', () => {
   it('shows the time label of the step in progress and marks it as current in the accent colour', async () => {
     const panel = await renderPanel(async () => snapshotReply({ steps: [inProgress], currentStepId: 's1' }))
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'Step 1 · Implement', 'No decisions yet.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current'])
     expect(panel.styleOf('Current')?.color).toBe('#08f')
     expect(panel.styleOf('38 min')?.color).toBe('#fff')
     await panel.unmount()
@@ -585,6 +612,7 @@ describe('AgentFlowPanel step detail', () => {
       'Add login',
       'Design',
       'Upcoming',
+      'Step 1 · Design',
       'Use zod',
       'Why: one schema for both sides',
       'Rejected: io-ts · yup',
@@ -882,6 +910,7 @@ describe('AgentFlowPanel step facts', () => {
       'No active issues.',
       'To decide',
       'Nothing to decide.',
+      'Step 1 · Design',
       'Use zod',
       'Why: one schema for both sides',
       'Rejected: io-ts',
@@ -938,13 +967,14 @@ describe('AgentFlowPanel step facts', () => {
     await panel.press('Design')
 
     const texts = panel.texts()
-    const start = texts.indexOf('Verified')
-    expect(texts.slice(start, start + 6)).toEqual([
-      'Verified',
-      '3 of 5 passed',
-      'Source: vitest',
+    const start = texts.indexOf('Contradicted')
+    expect(texts.slice(start, start + 7)).toEqual([
       'Contradicted',
       label,
+      'Source: vitest',
+      'No decisions yet.',
+      'Verified',
+      '3 of 5 passed',
       'Source: vitest',
     ])
     await panel.unmount()
@@ -965,7 +995,7 @@ describe('AgentFlowPanel step facts', () => {
 
     await panel.press('Design')
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Design', 'Upcoming'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'Step 1 · Design', 'No decisions yet.', '#42', 'Add login', 'Design', 'Upcoming'])
     await panel.unmount()
   })
 
@@ -979,6 +1009,7 @@ describe('AgentFlowPanel step facts', () => {
       'No active issues.',
       'To decide',
       'Nothing to decide.',
+      'Step 1 · Design',
       'No decisions yet.',
       'No test or mutation tool ran in this step, so it has no verified fact.',
       '#42',
@@ -999,6 +1030,7 @@ describe('AgentFlowPanel step facts', () => {
       'No active issues.',
       'To decide',
       'Nothing to decide.',
+      'Step 1 · Design',
       'No decisions yet.',
       'Declared',
       'scenario 4 is almost done',
@@ -1021,7 +1053,7 @@ describe('AgentFlowPanel step facts', () => {
 
     await panel.press('Design')
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Design', expected])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'Step 1 · Design', 'No decisions yet.', '#42', 'Add login', 'Design', expected])
     await panel.unmount()
   })
 
@@ -1031,7 +1063,7 @@ describe('AgentFlowPanel step facts', () => {
 
     await panel.press('Design')
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Design', 'Done'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'Step 1 · Design', 'No decisions yet.', '#42', 'Add login', 'Design', 'Done'])
     await panel.unmount()
   })
 
@@ -1045,6 +1077,7 @@ describe('AgentFlowPanel step facts', () => {
       'No active issues.',
       'To decide',
       'Nothing to decide.',
+      'Step 1 · Design',
       'No decisions yet.',
       'Verified',
       '3 of 5 passing',
@@ -1551,14 +1584,14 @@ describe('AgentFlowPanel current agent', () => {
   it.each(['running', 'stopped', 'unknown'])('shows the role and the %s state right after the Current marker', async (state) => {
     const panel = await renderPanel(async () => withAgent(agentOf(state)))
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current', 'Agent: dev-a', state])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'Step 1 · Implement', 'No decisions yet.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current', 'Agent: dev-a', state])
     await panel.unmount()
   })
 
   it('shows no agent line and keeps the row intact when the snapshot has no current agent', async () => {
     const panel = await renderPanel(async () => withAgent(null))
 
-    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'No decisions yet.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current'])
+    expect(panel.texts()).toEqual(['No active issues.', 'To decide', 'Nothing to decide.', 'Step 1 · Implement', 'No decisions yet.', '#42', 'Add login', 'Implement', 'In progress', '38 min', 'Current'])
     await panel.unmount()
   })
 
