@@ -458,6 +458,20 @@ Then('the texts wrap inside the screen width', function (this: PanelMobileWorld)
   )
 })
 
+// r-3 is the two-option request of the compact snapshot (panel-mobile-summary.steps.ts).
+Then(
+  'each option, the answer field and Send have a hit area of at least {int} px',
+  function (this: PanelMobileWorld, least: number): void {
+    const styles = [
+      ...['Yes', 'No', 'Send'].map((label) => this.panel.pressableStyleOf(label)),
+      this.panel.propsOf('answer-r-3').style as Record<string, unknown>,
+    ]
+    for (const style of styles) {
+      assert.ok(typeof style.minHeight === 'number' && style.minHeight >= least, JSON.stringify(style))
+    }
+  },
+)
+
 const rowContent: Record<string, string> = {
   'step row': rowOf('Pick the store'),
   'agent choice': agentChoice.label,
