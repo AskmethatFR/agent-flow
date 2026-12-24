@@ -8,6 +8,7 @@ import { agentReadingOf, statusOfReading } from './agent-status'
 import type { AgentReading, AgentSource } from './agent-status'
 import { ciStatusErrorOf, ciStatusOf } from './ci-status'
 import type { CiStatusRead, CiStatusSource } from './ci-status'
+import type { GitBranchSource } from './git-branch'
 import { gitChangesErrorOf } from './git-changes'
 import type { GitChangesRead, GitChangesSource } from './git-changes'
 import type { ReadIo } from './read-agent-flow-file'
@@ -36,6 +37,8 @@ export type GetSnapshotDeps = {
   readonly env?: Readonly<Record<string, string | undefined>>
   // Lists the paths changed since the merge-base of HEAD and the recorded target ref, and the untracked ones; without it none is listed.
   readonly gitChanges?: GitChangesSource
+  // Reads the checked-out branch of the worktree; without it the snapshot carries no branch.
+  readonly gitBranch?: GitBranchSource
   // The host's offset from UTC in minutes at an instant; without it no journal entry shows a time.
   readonly offsetMinutesAt?: OffsetMinutesAt
 }
@@ -85,6 +88,19 @@ const gitChangesOf = async (source: GitChangesSource, worktree: string, target: 
     return await source(worktree, target, base)
   } catch {
     return { unavailable: 'git-failed' }
+  }
+}
+
+// A branch source that rejects or throws reads as no branch, never an error (S4).
+const branchReadOf = async (
+  source: GitBranchSource | undefined,
+  worktree: string,
+): Promise<string | null | undefined> => {
+  if (source === undefined) return undefined
+  try {
+    return await source(worktree)
+  } catch {
+    return null
   }
 }
 
@@ -172,12 +188,14 @@ const filesOf = (
   observed: readonly TimelineEntry[] | undefined,
   ci: CiStatusRead,
   git: GitChangesRead | null,
+  worktreeBranch: string | null | undefined,
   offsetMinutesAt: OffsetMinutesAt | undefined,
 ): SnapshotFiles => ({
   ...inputs,
   ...(observed === undefined ? {} : { observed }),
   ...('status' in ci ? { ciStatus: ci.status } : {}),
   ...gitFilesOf(git),
+  ...(worktreeBranch === undefined ? {} : { worktreeBranch }),
   ...(offsetMinutesAt === undefined ? {} : { offsetMinutesAt }),
 })
 
@@ -198,7 +216,7 @@ const gitErrorsOf = (git: GitChangesRead | null): ContractError[] => {
 export const hostOffsetMinutesAt = (instant: number): number => 0 - new Date(instant).getTimezoneOffset()
 
 export const createGetSnapshot =
-  ({ io, now, ciStatus, home, env, gitChanges, offsetMinutesAt }: GetSnapshotDeps) =>
+  ({ io, now, ciStatus, home, env, gitChanges, gitBranch, offsetMinutesAt }: GetSnapshotDeps) =>
   async (
     request: unknown,
     workspaces: WorkspaceSource,
@@ -210,13 +228,14 @@ export const createGetSnapshot =
     if (realWorktree === null) return refused
     const snapshotInputs = readSnapshotFiles({ io, home, env }, realWorktree)
     const { record } = scopeRecordOf(snapshotInputs.scopeRuns)
-    const [agentReading, ci, git] = await Promise.all([
+    const [agentReading, ci, git, worktreeBranch] = await Promise.all([
       agentReadingOf(agents, io, realWorktree),
       ciStatusOf(ciStatus, realWorktree),
       readChanges(gitChanges, realWorktree, record),
+      branchReadOf(gitBranch, realWorktree),
     ])
     const observed = isPlanLess(snapshotInputs.plan) ? await timelineOf(agents, agentReading) : undefined
-    const files = filesOf(snapshotInputs, observed, ci, git, offsetMinutesAt)
+    const files = filesOf(snapshotInputs, observed, ci, git, worktreeBranch, offsetMinutesAt)
     const snapshot = buildSnapshot(files, now(), statusOfReading(agentReading))
     return {
       kind: 'snapshot',

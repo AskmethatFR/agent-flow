@@ -1,5 +1,6 @@
 import { act } from 'react'
 import { describe, expect, it } from 'vitest'
+import { buildSnapshot } from '@agent-flow/core/snapshot'
 import { ActiveIssueStrip } from './active-issue-strip'
 import type { ActiveIssuesState } from './use-active-issues'
 import { renderElement } from './testing/render-element'
@@ -15,6 +16,7 @@ const entry = (
   issue: string,
   title: string,
   attention: ActiveIssueEntry['attention'],
+  stepPosition?: string,
 ): ActiveIssueEntry => ({
   workspaceId,
   attention,
@@ -31,6 +33,7 @@ const entry = (
     omittedRequests: 0,
     requestsUnreadable: false,
     errors: [],
+    ...(stepPosition === undefined ? {} : { stepPosition }),
   },
 })
 
@@ -76,6 +79,90 @@ describe('ActiveIssueStrip', () => {
       '#45',
       'Read snapshot',
       'Unknown',
+    ])
+    await act(async () => renderer.unmount())
+  })
+
+  it('card_shows_step_n_of_m_with_issue_title_and_attention', async () => {
+    const renderer = await renderStrip({
+      kind: 'reply',
+      reply: {
+        kind: 'active-issues',
+        scope: 'current-project',
+        attentionRefresh: 'poll',
+        entries: [entry('w1', '#42', 'Add login', 'waiting_on_you', 'Step 3/6')],
+        omittedActiveIssues: 0,
+      },
+    })
+
+    expect(textsOf(renderer.json())).toEqual(['#42', 'Add login', 'Step 3/6', 'Waiting on you'])
+    await act(async () => renderer.unmount())
+  })
+
+  it.each([
+    ['no step started', 'todo'],
+    ['every step done', 'done'],
+  ] as const)('card_shows_no_step_text_without_a_step_position (%s)', async (_, status) => {
+    const issue = entry('w1', '#42', 'Add login', 'waiting_on_you')
+    const snapshot = buildSnapshot(
+      {
+        plan: JSON.stringify({
+          issue: '#42',
+          title: 'Add login',
+          steps: Array.from({ length: 6 }, (_, index) => ({
+            id: `s${index + 1}`,
+            title: `Step ${index + 1}`,
+            role: 'dev-a',
+            status,
+            origin: 'planned',
+            startedAt: null,
+            endedAt: null,
+          })),
+        }),
+      },
+      new Date('2026-12-01T12:00:00Z'),
+    )
+    const renderer = await renderStrip({
+      kind: 'reply',
+      reply: {
+        kind: 'active-issues',
+        scope: 'current-project',
+        attentionRefresh: 'poll',
+        entries: [{ ...issue, snapshot }],
+        omittedActiveIssues: 0,
+      },
+    })
+
+    const texts = textsOf(renderer.json())
+    expect(texts).toEqual(['#42', 'Add login', 'Waiting on you'])
+    expect(texts.some((text) => text.includes('Step'))).toBe(false)
+    await act(async () => renderer.unmount())
+  })
+
+  it('cards_each_show_their_own_step_position_in_reply_order', async () => {
+    const renderer = await renderStrip({
+      kind: 'reply',
+      reply: {
+        kind: 'active-issues',
+        scope: 'current-project',
+        attentionRefresh: 'poll',
+        entries: [
+          entry('w1', '#42', 'Add login', 'waiting_on_you', 'Step 3/6'),
+          entry('w2', '#43', 'Fix queue', 'looping', 'Step 4/6'),
+        ],
+        omittedActiveIssues: 0,
+      },
+    })
+
+    expect(textsOf(renderer.json())).toEqual([
+      '#42',
+      'Add login',
+      'Step 3/6',
+      'Waiting on you',
+      '#43',
+      'Fix queue',
+      'Step 4/6',
+      'Looping',
     ])
     await act(async () => renderer.unmount())
   })

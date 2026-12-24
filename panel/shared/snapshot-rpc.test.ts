@@ -86,6 +86,27 @@ describe('getSnapshotRpc', () => {
     expect(getSnapshotRpc.output.parse(refused)).toEqual(refused)
   })
 
+  it('step_position_survives_the_snapshot_wire', () => {
+    const positioned = { ...snapshot, stepPosition: 'Step 3/6' }
+    expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot: positioned })).toEqual({
+      kind: 'snapshot',
+      snapshot: positioned,
+    })
+    expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot }).success).toBe(true)
+    expect(
+      getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: { ...snapshot, stepPosition: 3 } }).success,
+    ).toBe(false)
+  })
+
+  it('branch_survives_the_snapshot_wire', () => {
+    const withBranch = (worktreeBranch: unknown) => ({ kind: 'snapshot', snapshot: { ...snapshot, worktreeBranch } })
+    expect(getSnapshotRpc.output.parse(withBranch('feat/magic-link'))).toEqual(withBranch('feat/magic-link'))
+    expect(getSnapshotRpc.output.parse(withBranch(null))).toEqual(withBranch(null))
+    for (const worktreeBranch of [1, true, {}, []]) {
+      expect(getSnapshotRpc.output.safeParse(withBranch(worktreeBranch)).success).toBe(false)
+    }
+  })
+
   // Q8: an issue-level drift item has no step; its role is empty.
   it('accepts an issue-level queued item, whose step is null, and rejects a missing step', () => {
     const issueLevel = { ...snapshot, queue: [{ ...snapshot.queue[1], step: null, role: '' }] }

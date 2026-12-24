@@ -111,6 +111,49 @@ describe('AgentFlowPanel', () => {
   })
 })
 
+describe('AgentFlowPanel issue header', () => {
+  it('header_shows_issue_and_worktree_branch_on_wide_and_compact', async () => {
+    for (const compact of [false, true]) {
+      const panel = await renderPanel(
+        async () => snapshotReply({ issue: '#142', title: 'Magic link', worktreeBranch: 'feat/magic-link' }),
+        { compact },
+      )
+
+      expect(panel.texts()).toContain('#142 · worktree feat/magic-link')
+      expect(panel.texts()).toContain('Magic link')
+      await panel.unmount()
+    }
+  })
+
+  it('header_shows_issue_only_when_branch_is_null', async () => {
+    const panel = await renderPanel(
+      async () => snapshotReply({ issue: '#142', title: 'Magic link', worktreeBranch: null, errors: [] }),
+    )
+
+    expect(panel.texts()).toContain('#142')
+    expect(panel.texts().some((text) => text.includes('worktree'))).toBe(false)
+    expect(panel.texts()).not.toContain('Snapshot errors')
+    await panel.unmount()
+  })
+
+  it('header_shows_bounded_branch_with_issue_and_title_readable', async () => {
+    const hostile = `${'x'.repeat(300)}\u0007\u202e`
+    const panel = await renderPanel(
+      async () => snapshotReply({ issue: '#142', title: 'Magic link', worktreeBranch: hostile }),
+    )
+
+    const texts = panel.texts()
+    const header = texts.find((text) => text.startsWith('#142')) ?? ''
+    const branch = header.slice('#142 · worktree '.length)
+    expect(Array.from(branch)).toHaveLength(200)
+    expect(branch).toBe(`${'x'.repeat(199)}\u2026`)
+    expect(header).not.toContain('\u0007')
+    expect(header).not.toContain('\u202e')
+    expect(texts).toContain('Magic link')
+    await panel.unmount()
+  })
+})
+
 const settle = async (ms: number) => {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms)
