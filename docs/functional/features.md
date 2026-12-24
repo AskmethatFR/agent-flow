@@ -468,7 +468,7 @@ detail opened for the previously selected agent.
 
 | Situation | Behaviour | Outcome |
 |---|---|---|
-| A current-project plan-less worktree with a running or initializing host agent | Offered as `Running agent · <workspaceId>` and selectable. | The panel shows it selected with state `running`. |
+| A current-project plan-less worktree with a running or initializing host agent | Offered with the workspace title, else its name, else `Unnamed workspace`, over the workspace id, and selectable. | The panel shows it selected with state `running`. |
 | The operator presses the selected plan-less row | The panel opens that worktree's detail. | The detail shows the selected worktree's snapshot and polls it for changes. |
 | The operator chooses another eligible running agent | The accepted choice replaces the selection and closes the previous agent's detail. | Only the newly chosen agent is selected. |
 | The operator clears the selection, or the panel workspace changes | The panel forgets the selection and closes its open detail. | No selected agent or agent worktree detail carries over. |

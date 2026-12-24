@@ -3,7 +3,7 @@ id: "running-agent-selection"
 type: "technical"
 owner: "architect"
 status: "current"
-updated: "2026-12-19"
+updated: "2026-12-24"
 relations:
   depends-on: ["active-issue-discovery", "snapshot-agent-state", "snapshot-rpc", "host-adapter-boundary"]
   related: ["glossary", "feature-catalog"]
@@ -16,7 +16,7 @@ decided_in:
 
 # Running agent selection: eligible plan-less running agents, re-validated on selection
 
-> **One-liner**: Core accepts a running agent of the current project only on a worktree with no accepted plan and a host agent whose display state is running; the daemon offers those as `Running agent · <workspaceId>` choices and re-validates every chosen workspace before returning a selection or a refusal.
+> **One-liner**: Core accepts a running agent of the current project only on a worktree with no accepted plan and a host agent whose display state is running; the daemon offers those as choices labelled with the workspace title, else its name, else `Unnamed workspace`, and re-validates every chosen workspace before returning a selection or a refusal.
 > **Links**: [[active-issue-discovery]] (workspaceId addressing, descriptor projection, host refusal as a value), [[snapshot-agent-state]] (host status to display state), [[snapshot-rpc]] (reply validation), [[host-adapter-boundary]] (paths stay in the daemon), [[glossary]], [[feature-catalog]].
 
 ## Context
@@ -35,7 +35,7 @@ A candidate is eligible when all three hold:
 | Plan | the worktree is plan-less: its `plan.json` read is not an accepted plan (missing, unreadable, malformed) |
 | Agent | its host agent status maps through the snapshot display state to `running` (`running` or `initializing`) |
 
-An eligible candidate becomes one choice `{ workspaceId, label: "Running agent · <workspaceId>", state: "running" }`. The choice list keeps candidate order and is capped at twenty (`MAX_RUNNING_AGENTS`); candidates past the cap are not listed and no omitted count is carried in this slice.
+An eligible candidate becomes one choice `{ workspaceId, label, state: "running" }`. The label is the trimmed workspace title, else its trimmed name, else `Unnamed workspace`; a blank value or one equal to the workspace id is skipped. The choice list keeps candidate order and is capped at twenty (`MAX_RUNNING_AGENTS`); candidates past the cap are not listed and no omitted count is carried in this slice.
 
 ### RPC contracts (`panel/shared/agent-selection-rpc.ts`)
 
@@ -57,7 +57,7 @@ Every reply object is strict; a choice is `{ workspaceId, label, state: 'running
 
 ### Panel behaviour (`panel/client/use-running-agent-selection.ts`, `running-agent-picker.tsx`)
 
-The hook loads the choices of the current workspace when the panel opens and holds the selection in memory. `select-agent` is called on a choice press: a `selected` reply replaces the selection; a refusal or a failed call leaves the current selection unchanged. The picker renders the selected agent (`Selected agent`, its label and state in the accent colour) above the remaining choices; a choice whose workspace id is selected is not offered again. With no choice and no selection it renders nothing. Agent-supplied labels pass the same control-stripping and 200-code-point bound as the other panel text, and each choice offers a 44-point touch target.
+The hook loads the choices of the current workspace when the panel opens and holds the selection in memory. `select-agent` is called on a choice press: a `selected` reply replaces the selection; a refusal or a failed call leaves the current selection unchanged. The picker renders the selected agent (`Selected agent`, its label, state and workspace id, in a 2-point accent frame with or without an open action) above the remaining choices; a choice whose workspace id is selected is not offered again. Every row shows the label as primary text and the workspace id as 12-point secondary text, is full-width and at least 44 points tall. With no choice and no selection it renders nothing. Labels and workspace ids pass the same control-stripping and 200-code-point bound as the other panel text.
 
 ### Considered and rejected
 

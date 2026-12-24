@@ -66,7 +66,7 @@ describe('RunningAgentPicker', () => {
 
   it('lists every choice in order and reports the pressed workspace id', async () => {
     const { renderer, onChoose } = await renderPicker({ choices: [choice('w7'), choice('w8')], selected: null })
-    expect(textsOf(renderer.json())).toEqual(['Running agents', 'Running agent · w7', 'Running agent · w8'])
+    expect(textsOf(renderer.json())).toEqual(['Running agents', 'Running agent · w7', 'w7', 'Running agent · w8', 'w8'])
 
     const pressables = pressablesOf(renderer)
     expect(pressables.map((node) => node.props.testID)).toEqual(['running-agent-w7', 'running-agent-w8'])
@@ -86,6 +86,45 @@ describe('RunningAgentPicker', () => {
     await act(async () => renderer.unmount())
   })
 
+  it.each([
+    ['with', vi.fn()],
+    ['without', undefined],
+  ])('frames the selection in the accent colour %s onOpen and keeps every row full-width', async (_, onOpen) => {
+    const renderer = await renderElement(
+      <RunningAgentPicker
+        choices={[choice('w8')]}
+        selected={choice('w7')}
+        onChoose={vi.fn()}
+        onOpen={onOpen}
+        onClear={vi.fn()}
+        textColor="#fff"
+        accentColor="#08f"
+      />,
+    )
+    const rows = renderer.findAll(
+      (node) => ['Pressable', 'View'].includes(node.type as string) && 'minHeight' in (node.props.style as object),
+    )
+    const row = { minHeight: 44, alignSelf: 'stretch' }
+
+    expect(rows.map((node) => node.props.style)).toMatchObject([
+      { ...row, borderColor: '#08f', borderWidth: 2 },
+      { ...row, borderWidth: 1 },
+      { ...row, borderWidth: 1 },
+    ])
+    await act(async () => renderer.unmount())
+  })
+
+  it('writes each workspace id as bounded secondary text under its label', async () => {
+    const hostile = `\u202e${'i'.repeat(300)}`
+    const { renderer } = await renderPicker({ choices: [choice('w8'), choice(hostile)], selected: choice('w7') })
+    const json = renderer.json()
+
+    expect(styleOf(json, 'w7')).toEqual({ color: '#fff', fontSize: 12 })
+    expect(styleOf(json, 'w8')).toEqual({ color: '#fff', fontSize: 12 })
+    expect(textsOf(json)).toContain(`${'i'.repeat(199)}…`)
+    await act(async () => renderer.unmount())
+  })
+
   it('shows the selected agent with its state and keeps it out of the offered choices', async () => {
     const selected = choice('w7')
     const { renderer } = await renderPicker({ choices: [choice('w7'), choice('w8')], selected })
@@ -95,7 +134,9 @@ describe('RunningAgentPicker', () => {
       'Selected agent',
       'Running agent · w7',
       'running',
+      'w7',
       'Running agent · w8',
+      'w8',
     ])
     expect(pressablesOf(renderer).map((node) => node.props.testID)).toEqual(['running-agent-w8'])
     await act(async () => renderer.unmount())
@@ -135,7 +176,7 @@ describe('RunningAgentPicker', () => {
 
   it('keeps showing a selection when the choice list no longer offers it', async () => {
     const { renderer } = await renderPicker({ choices: [], selected: choice('w7') })
-    expect(textsOf(renderer.json())).toEqual(['Running agents', 'Selected agent', 'Running agent · w7', 'running'])
+    expect(textsOf(renderer.json())).toEqual(['Running agents', 'Selected agent', 'Running agent · w7', 'running', 'w7'])
     await act(async () => renderer.unmount())
   })
 
