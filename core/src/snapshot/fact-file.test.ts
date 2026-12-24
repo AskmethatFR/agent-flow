@@ -559,6 +559,18 @@ describe('buildSnapshot, the age of a verified fact (#381)', () => {
     expect(factsAt(factLine({ at }), now)?.[0]?.age).toBe(age)
   })
 
+  it.each([
+    ['59 minutes', '2026-11-23T11:01:00.000Z', '59 min ago'],
+    ['60 minutes', '2026-11-23T11:00:00.000Z', '1 h ago'],
+    ['23 hours', '2026-11-22T13:00:00.000Z', '23 h ago'],
+  ])('words_an_age_from_60_minutes_in_whole_hours: %s', (_name, at, age) => {
+    expect(factsAt(factLine({ at }), now)?.[0]?.age).toBe(age)
+  })
+
+  it('words_an_age_from_24_hours_in_whole_days', () => {
+    expect(factsAt(factLine({ at: '2026-11-22T12:00:00.000Z' }), now)?.[0]?.age).toBe('1 d ago')
+  })
+
   it('words_a_run_time_after_now_just_now', () => {
     expect(factsAt(factLine({ at: '2026-11-23T12:10:00.000Z' }), now)?.[0]?.age).toBe('just now')
   })

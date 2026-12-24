@@ -24,8 +24,8 @@ const lineOf = (tool: string, at: Date): string =>
   })
 
 // Core reads the host-recorded line and computes the age; only the label is the scenario's own text.
-const listVerifiedFact = (world: AgeWorld, label: string, tool: string, minutes: number): void => {
-  const line = lineOf(tool, minutesFromSnapshot(minutes))
+const listVerifiedFact = (world: AgeWorld, label: string, tool: string, at: Date): void => {
+  const line = lineOf(tool, at)
   world.expectedStep = stepTitle
   world.factLabel = label
   world.replyAt = (now) => {
@@ -46,14 +46,23 @@ const factRow = (world: AgeWorld, badge: string): string[] => {
 Given(
   'a step whose snapshot lists the verified fact {string} from {string}, recorded {int} minutes before the snapshot',
   function (this: AgeWorld, label: string, tool: string, minutes: number) {
-    listVerifiedFact(this, label, tool, -minutes)
+    listVerifiedFact(this, label, tool, minutesFromSnapshot(-minutes))
+  },
+)
+
+Given(
+  'a step whose snapshot lists a verified fact from {string}, recorded {int} {word} before the snapshot',
+  function (this: AgeWorld, tool: string, amount: number, unit: string) {
+    const elapsed: number | undefined = { seconds: 1000, minutes: 60_000, hours: 3_600_000 }[unit]
+    assert.ok(elapsed)
+    listVerifiedFact(this, '3 of 5 passed', tool, new Date(snapshotAt.getTime() - amount * elapsed))
   },
 )
 
 Given(
   'a step whose snapshot lists a verified fact from {string}, recorded {int} minutes after the snapshot',
   function (this: AgeWorld, tool: string, minutes: number) {
-    listVerifiedFact(this, '3 of 5 passed', tool, minutes)
+    listVerifiedFact(this, '3 of 5 passed', tool, minutesFromSnapshot(minutes))
   },
 )
 

@@ -2,6 +2,7 @@ import { readJsonl } from '../contracts/jsonl'
 import { verifiedFactsContract } from '../contracts/verified-facts'
 import type { ParsedMutationReport } from './mutation-report'
 import type { ParsedTestReport } from './test-report'
+import { ageLabelOf } from './time-spent'
 
 export type ReadFactLineResult =
   | { readonly accepted: true; readonly at: string; readonly report: ParsedTestReport | ParsedMutationReport }
@@ -38,7 +39,7 @@ export const readFactLine = (text: string, step: string): ReadFactLineResult => 
 // impossible day such as 02-30 over to the next month, so a time that does not read back as itself gives no age.
 export const ageOf = (at: string, now: Date): string | null => {
   const ranAt = new Date(at)
-  const minutes = Math.floor((now.getTime() - ranAt.getTime()) / 60_000)
-  if (ranAt.toJSON() !== at || Number.isNaN(minutes)) return null
-  return minutes < 1 ? 'just now' : `${minutes} min ago`
+  const elapsed = now.getTime() - ranAt.getTime()
+  if (ranAt.toJSON() !== at || Number.isNaN(elapsed)) return null
+  return ageLabelOf(elapsed)
 }
