@@ -88,6 +88,8 @@ export const AgentFlowPanel = ({ workspaceId, theme, layout }: PluginWorkspacePa
   return (
     <ThemeColorsContext.Provider value={theme.colors}>
       <ScrollView
+        testID="panel-scroll"
+        keyboardShouldPersistTaps="handled"
         style={{ flex: 1, backgroundColor: theme.colors.surface0 }}
         contentContainerStyle={{ padding: layout.compact ? 16 : 24, gap: 20, maxWidth: 1360, width: '100%', alignSelf: 'center' }}
       >

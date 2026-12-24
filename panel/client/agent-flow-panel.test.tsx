@@ -1731,6 +1731,21 @@ describe('AgentFlowPanel answer form', () => {
     await panel.unmount()
   })
 
+  it('one_tap_send_keyboard_open', async () => {
+    const { calls, invoke } = hostAnswering({ kind: 'answered', delivered: true }, () => [queued('r-1', 'Which database?')])
+    const panel = await renderPanel(invoke, { compact: true })
+
+    expect(panel.propsOf('panel-scroll').keyboardShouldPersistTaps).toBe('handled')
+    await panel.changeText('answer-r-1', 'Use Postgres')
+    await panel.pressId('send-r-1')
+
+    expect(calls.filter(({ method }) => method === 'answer-request')).toEqual([
+      { method: 'answer-request', input: { workspaceId: 'w1', requestId: 'r-1', answer: 'Use Postgres' } },
+    ])
+    expect(panel.texts()).toContain('Answer sent.')
+    await panel.unmount()
+  })
+
   it.each([
     ['Which database?', 'Answer to Which database?'],
     ['‮evil\u0007', 'Answer to evil'],

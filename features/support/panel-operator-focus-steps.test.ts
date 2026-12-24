@@ -1,0 +1,47 @@
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it, vi } from 'vitest'
+
+const registered = vi.hoisted(() => [] as string[])
+
+vi.mock('@cucumber/cucumber', () => ({
+  Given: (pattern: unknown) => registered.push(`Given ${String(pattern)}`),
+  Then: (pattern: unknown) => registered.push(`Then ${String(pattern)}`),
+  When: (pattern: unknown) => registered.push(`When ${String(pattern)}`),
+}))
+
+vi.mock('../support/panel-host', () => ({}))
+
+import '../steps/panel-operator-focus.steps'
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+
+const runScenario = (scenario: string): void => {
+  const reportPath = join(repoRoot, 'reports', 'cucumber', `panel-operator-focus-${scenario}.json`)
+  mkdirSync(dirname(reportPath), { recursive: true })
+  rmSync(reportPath, { force: true })
+  const run = spawnSync('npm', ['run', 'bdd', '--', '--tags', `@feature:panel-operator-focus and @scenario:${scenario}`], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    timeout: 30_000,
+    env: { ...process.env, CUCUMBER_REPORT_PATH: reportPath },
+  })
+  expect(run.status, `${run.stdout}${run.stderr}`).toBe(0)
+  expect(readFileSync(reportPath, 'utf8')).toContain(`"name": "@scenario:${scenario}"`)
+}
+
+describe('panel-operator-focus step definitions', () => {
+  it('registers_the_scenario_steps', () => {
+    expect(registered.filter((entry) => entry.startsWith('Given '))).toHaveLength(1)
+    expect(registered.filter((entry) => entry.startsWith('When '))).toHaveLength(1)
+    expect(registered.filter((entry) => entry.startsWith('Then '))).toHaveLength(1)
+  })
+})
+
+describe('panel-operator-focus T1 plan', () => {
+  it('one_tap_send_keyboard_open', () => {
+    runScenario('S7')
+  }, 30_000)
+})
