@@ -2,6 +2,8 @@ import { worktreeRootOf } from '../snapshot/worktree-root'
 
 export type ActiveIssueDescriptor = {
   readonly id: string
+  readonly name?: string | undefined
+  readonly title?: string | null | undefined
   readonly projectId: string
   readonly status: string
   readonly project?: {
@@ -11,6 +13,8 @@ export type ActiveIssueDescriptor = {
 
 export type WorkspaceDescriptor = {
   readonly workspaceId: string
+  readonly name?: string | undefined
+  readonly title?: string | null | undefined
   readonly projectId: string
   readonly status: string
   readonly worktreeRoot: string
@@ -21,6 +25,8 @@ export const workspaceDescriptorOf = (descriptor: ActiveIssueDescriptor): Worksp
   if (worktreeRoot === null) return null
   return {
     workspaceId: descriptor.id,
+    name: descriptor.name,
+    title: descriptor.title,
     projectId: descriptor.projectId,
     status: descriptor.status,
     worktreeRoot,

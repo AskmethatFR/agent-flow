@@ -263,7 +263,8 @@ describe('getActiveIssues', () => {
       }),
     }
     const source = sourceOf(currentDescriptor(current), [
-      descriptorOf('w-plain', currentProjectId, 'running', plain),
+      { ...descriptorOf('w-plain', currentProjectId, 'running', plain), name: 'fix-login', title: 'Fix the login form' },
+      { ...descriptorOf('w-named', currentProjectId, 'running', plain), name: 'fix-login', title: null },
     ])
 
     expect(await getActiveIssues(source, { workspaceId: currentWorkspaceId }, agents)).toEqual({
@@ -272,7 +273,13 @@ describe('getActiveIssues', () => {
       entries: [
         {
           workspaceId: 'w-plain',
-          label: 'Running agent · w-plain',
+          label: 'Fix the login form',
+          attention: 'progressing',
+          snapshot: expect.objectContaining({ issue: null, title: null, errors: [] }),
+        },
+        {
+          workspaceId: 'w-named',
+          label: 'fix-login',
           attention: 'progressing',
           snapshot: expect.objectContaining({ issue: null, title: null, errors: [] }),
         },

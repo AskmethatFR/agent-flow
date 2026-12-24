@@ -64,6 +64,8 @@ const refused: ActiveIssuesReply = { kind: 'refused', reason: 'unknown-worktree'
 
 type Candidate = WorktreeCandidate & {
   readonly workspaceId: string
+  readonly name?: string | undefined
+  readonly title?: string | null | undefined
   readonly realWorktree: string
 }
 
@@ -101,6 +103,8 @@ const candidateOf = async (
   const agentStatus = agents === undefined ? undefined : await agentStatusOf(agents, io, realWorktree)
   return {
     workspaceId: projected.workspaceId,
+    name: projected.name,
+    title: projected.title,
     projectId: projected.projectId,
     hostStatus: projected.status,
     agentStatus: typeof agentStatus === 'string' ? agentStatus : null,
@@ -181,13 +185,13 @@ export const createGetActiveIssues =
     const candidates = await candidatesOf(io, listed, projectId, agents)
     const { kept, omitted } = activeWorktreesOf(candidates, projectId)
     const entries = kept.map(
-      ({ workspaceId, projectId: candidateProjectId, realWorktree, plan, hostStatus, agentStatus }) => {
+      ({ workspaceId, name, title, projectId: candidateProjectId, realWorktree, plan, hostStatus, agentStatus }) => {
         const snapshot = buildSnapshot(
           { ...readSnapshotFiles({ io, home, env }, realWorktree, plan), ...(offsetMinutesAt === undefined ? {} : { offsetMinutesAt }) },
           now(),
         )
         const runningAgent = runningAgentChoiceOf(
-          { workspaceId, projectId: candidateProjectId, agentStatus: agentStatus ?? '', plan },
+          { workspaceId, name, title, projectId: candidateProjectId, agentStatus: agentStatus ?? '', plan },
           projectId,
         )
         return {

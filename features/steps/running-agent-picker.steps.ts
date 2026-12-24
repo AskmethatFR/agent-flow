@@ -76,6 +76,7 @@ const setUpPicker = (
       mkdirSync(join(targetRoot, '.agent-flow'), { recursive: true })
       descriptors.push({
         id,
+        name: `Running agent · ${id}`,
         projectId: projectOf(context),
         status: 'running',
         project: { checkout: { worktreeRoot: targetRoot } },

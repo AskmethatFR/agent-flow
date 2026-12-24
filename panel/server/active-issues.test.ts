@@ -39,6 +39,7 @@ const activeIssuesHandler = (): Handler => {
 
 const descriptorOf = (id: string, projectId: string, status: string, worktreeRoot: string) => ({
   id,
+  name: `Name of ${id}`,
   projectId,
   status,
   project: { checkout: { worktreeRoot } },
@@ -97,7 +98,7 @@ describe('active issues registration', () => {
       entries: [
         {
           workspaceId: 'w-plain',
-          label: 'Running agent · w-plain',
+          label: 'Name of w-plain',
           snapshot: { issue: null, title: null },
         },
       ],

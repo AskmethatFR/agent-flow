@@ -45,6 +45,7 @@ const planOf = (status: 'todo' | 'in_progress' | 'done'): unknown => ({
 
 const descriptorOf = (id: string, projectId: string, worktreeRoot: string): ActiveIssueDescriptor => ({
   id,
+  name: `Name of ${id}`,
   projectId,
   status: 'running',
   project: { checkout: { worktreeRoot } },
@@ -123,7 +124,7 @@ describe('selectAgent', () => {
 
     expect(await select({ workspaceId: 'w-current', chosenWorkspaceId: 'w7' }, workspaces, agents)).toEqual({
       kind: 'selected',
-      selection: { workspaceId: 'w7', label: 'Running agent · w7', state: 'running' },
+      selection: { workspaceId: 'w7', label: 'Name of w7', state: 'running' },
     })
   })
 
@@ -138,7 +139,7 @@ describe('selectAgent', () => {
 
     expect(await select({ workspaceId: 'w-current', chosenWorkspaceId: 'w7' }, workspaces, agents)).toEqual({
       kind: 'selected',
-      selection: { workspaceId: 'w7', label: 'Running agent · w7', state: 'running' },
+      selection: { workspaceId: 'w7', label: 'Name of w7', state: 'running' },
     })
   })
 
@@ -221,7 +222,7 @@ describe('listRunningAgents', () => {
     writeFileSync(join(malformed, '.agent-flow', 'plan.json'), '{not json')
     const entries = [
       descriptorOf('w-current', currentProjectId, current),
-      descriptorOf('w-running', currentProjectId, running),
+      { ...descriptorOf('w-running', currentProjectId, running), title: 'Title of w-running' },
       descriptorOf('w-initializing', currentProjectId, initializing),
       descriptorOf('w-idle', currentProjectId, idle),
       descriptorOf('w-foreign', otherProjectId, foreign),
@@ -242,9 +243,9 @@ describe('listRunningAgents', () => {
     expect(await list({ workspaceId: 'w-current' }, workspacesOf(entries), agents)).toEqual({
       kind: 'running-agents',
       choices: [
-        { workspaceId: 'w-running', label: 'Running agent · w-running', state: 'running' },
-        { workspaceId: 'w-initializing', label: 'Running agent · w-initializing', state: 'running' },
-        { workspaceId: 'w-malformed', label: 'Running agent · w-malformed', state: 'running' },
+        { workspaceId: 'w-running', label: 'Title of w-running', state: 'running' },
+        { workspaceId: 'w-initializing', label: 'Name of w-initializing', state: 'running' },
+        { workspaceId: 'w-malformed', label: 'Name of w-malformed', state: 'running' },
       ],
     })
   })

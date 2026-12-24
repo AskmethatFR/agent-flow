@@ -81,6 +81,8 @@ const candidateOf = async (
   if (realWorktree === null) return null
   return {
     workspaceId: workspace.workspaceId,
+    name: workspace.name,
+    title: workspace.title,
     projectId: workspace.projectId,
     agentStatus: await agentStatusOn(agents, io, realWorktree),
     plan: readAgentFlowFile(io, realWorktree, 'plan.json'),
