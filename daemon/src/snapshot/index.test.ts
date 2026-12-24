@@ -67,6 +67,7 @@ describe('the daemon snapshot wiring', () => {
     if (reply.kind !== 'snapshot') throw new Error('expected a snapshot')
     expect(reply.snapshot.queue.map(({ type, text, step: itemStep }) => [type, text, itemStep])).toEqual([['out_of_scope', 'main.ts', null]])
     expect(reply.snapshot.errors).toEqual([{ file: 'ci-status', location: null, field: null, message: 'gh is not installed' }])
+    expect(reply.snapshot.worktreeBranch).toBe('work')
     expect(reply.snapshot.steps[0]?.timeSpent?.milliseconds).toBeGreaterThan(0)
   })
 })

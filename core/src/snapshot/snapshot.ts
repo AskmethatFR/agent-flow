@@ -39,6 +39,42 @@ export const MAX_DECISIONS_PER_STEP = 50
 export const MAX_REPORTS_PER_BUILD = 200
 export const MAX_UNATTACHED_FACTS = 50
 export const MAX_QUEUED_REQUESTS = 50
+const MAX_BRANCH_LENGTH = 200
+
+const UNSAFE_BRANCH_RANGES: readonly (readonly [number, number])[] = [
+  [0x0000, 0x001f],
+  [0x007f, 0x009f],
+  [0x061c, 0x061c],
+  [0x200b, 0x200f],
+  [0x2028, 0x202e],
+  [0x2060, 0x2064],
+  [0x2066, 0x206f],
+  [0xfeff, 0xfeff],
+  [0xe0000, 0xe007f],
+]
+
+const unsafeBranchCodePoint = (codePoint: number): boolean =>
+  UNSAFE_BRANCH_RANGES.some(([low, high]) => codePoint >= low && codePoint <= high)
+
+const safeBranchCodePointsOf = (branch: string): string[] => {
+  const kept: string[] = []
+  for (const character of branch) {
+    if (!unsafeBranchCodePoint(character.codePointAt(0) ?? 0)) kept.push(character)
+  }
+  return kept
+}
+
+const branchOf = (branch: string | null | undefined): string | null => {
+  if (typeof branch !== 'string') return null
+  const codePoints = safeBranchCodePointsOf(branch)
+  if (codePoints.length === 0) return null
+  return codePoints.length > MAX_BRANCH_LENGTH
+    ? `${codePoints.slice(0, MAX_BRANCH_LENGTH - 1).join('')}\u2026`
+    : codePoints.join('')
+}
+
+const branchFieldsOf = (branch: string | null | undefined): Pick<Snapshot, 'worktreeBranch'> =>
+  branch === undefined ? {} : { worktreeBranch: branchOf(branch) }
 
 export type { AgentFlowFile, FileUnavailable }
 
@@ -59,6 +95,8 @@ export type VerifiedFactEntry = StepReport
 
 export type SnapshotFiles = {
   readonly plan: AgentFlowFile
+  // The worktree's checked-out branch as the daemon read it; untrusted text, bounded by branchOf.
+  readonly worktreeBranch?: string | null
   readonly decisions?: AgentFlowFile
   readonly testReports?: readonly TestReport[]
   readonly mutationReports?: readonly MutationReport[]
@@ -265,7 +303,7 @@ export type SnapshotDecision = {
 }
 
 export type SnapshotFact = {
-  readonly origin: 'verified' | 'declared' | 'observed'
+  readonly origin: 'verified' | 'declared' | 'observed' | 'contradicted'
   readonly source: string
   readonly label: string
   // #381: how long before the snapshot the tool ran; absent when no host-recorded run time is usable.
@@ -306,11 +344,15 @@ export type CurrentAgent = {
 export type Snapshot = {
   readonly issue: string | null
   readonly title: string | null
+  // #380: absent from older readers; null when no branch could be read.
+  readonly worktreeBranch?: string | null
   readonly verdict?: string
   readonly scenarios?: { readonly green: number; readonly total: number }
   readonly steps: readonly SnapshotStep[]
   readonly stepSource?: 'observed'
   readonly currentStepId: string | null
+  // #379: additive and optional — absent without a step in progress; proposed steps count in the total.
+  readonly stepPosition?: string
   readonly currentAgent: CurrentAgent | null
   // The Agents card rows (#355): absent when no plan is readable.
   readonly agents?: readonly AgentRow[]
@@ -341,6 +383,21 @@ const verifiedFactOf = (report: ParsedTestReport): SnapshotFact => ({
   label: `${report.passed} of ${report.total} passed${runFailedSuffixOf(report)}`,
 })
 
+const testRunFailed = ({ passed, total, failedSuites }: ParsedTestReport): boolean => passed < total || failedSuites > 0
+
+const contradictedFactOf = (fact: SnapshotFact): SnapshotFact => ({
+  origin: 'contradicted',
+  source: fact.source,
+  label: `Marked done, but the latest run failed: ${fact.label}`,
+})
+
+const contradictedFactsOf = (status: PlanStep['status'], verified: readonly VerifiedFact[]): readonly SnapshotFact[] => {
+  if (status !== 'done') return []
+  const latestBySource = new Map<string, VerifiedFact>()
+  for (const entry of verified) latestBySource.set(entry.fact.source, entry)
+  return [...latestBySource.values()].filter(({ failed }) => failed).map(({ fact }) => contradictedFactOf(fact))
+}
+
 const mutationFactOf = (report: ParsedMutationReport): SnapshotFact => ({
   origin: 'verified',
   source: report.source,
@@ -350,8 +407,8 @@ const mutationFactOf = (report: ParsedMutationReport): SnapshotFact => ({
 const latestVerifiedFacts = (
   stepId: string,
   verified: readonly VerifiedFact[],
-): { readonly kept: readonly SnapshotFact[]; readonly omitted: number } => {
-  const facts = verified.filter((entry) => entry.step === stepId).map(({ fact }) => fact)
+): { readonly kept: readonly VerifiedFact[]; readonly omitted: number } => {
+  const facts = verified.filter((entry) => entry.step === stepId)
   const omitted = Math.max(0, facts.length - MAX_DECISIONS_PER_STEP)
   return { kept: facts.slice(omitted), omitted }
 }
@@ -366,6 +423,7 @@ const toSnapshotStep = (
   pendingByStep: ReadonlyMap<string, number>,
 ): SnapshotStep => {
   const { kept, omitted: omittedFacts } = latestVerifiedFacts(step.id, verified)
+  const contradicted = contradictedFactsOf(step.status, kept)
   const pendingCount = pendingByStep.get(step.id)
   return {
     id: step.id,
@@ -376,7 +434,11 @@ const toSnapshotStep = (
     timeSpent: timeSpentOf(step, now),
     decisions,
     omittedDecisions: omitted,
-    facts: [...decisions.map(declaredFactOf), ...kept],
+    facts: [
+      ...decisions.map(declaredFactOf),
+      ...kept.map(({ fact }) => fact),
+      ...contradicted,
+    ],
     omittedFacts,
     ranTool: ranSteps.has(step.id),
     ...(looping.has(step.id) ? { looping: true } : {}),
@@ -398,6 +460,12 @@ const currentStepOf = (steps: readonly PlanStep[]): PlanStep | null => {
     }
   }
   return current
+}
+
+const stepPositionFieldOf = (steps: readonly PlanStep[], current: PlanStep | null): Pick<Snapshot, 'stepPosition'> => {
+  if (current === null) return {}
+  const index = steps.findIndex(({ id }) => id === current.id)
+  return { stepPosition: `Step ${index + 1}/${steps.length}` }
 }
 
 const currentAgentOf = (
@@ -500,7 +568,11 @@ const testReportFile = 'test-report'
 const mutationReportFile = 'mutation-report'
 const verifiedFactEntryLabel = 'verified-fact'
 
+<<<<<<< HEAD
 type VerifiedFact = { readonly step: string; readonly fact: SnapshotFact; readonly scenarios?: ScenarioCount }
+=======
+type VerifiedFact = { readonly step: string; readonly fact: SnapshotFact; readonly failed: boolean }
+>>>>>>> origin/main
 
 type ReadReports = {
   readonly ranSteps: readonly string[]
@@ -510,18 +582,24 @@ type ReadReports = {
 
 type ReportOutcome = { readonly verified: VerifiedFact } | { readonly error: ContractError }
 
+<<<<<<< HEAD
 type FactReading = { readonly fact: SnapshotFact; readonly scenarios?: ScenarioCount } | { readonly message: string }
+=======
+type FactReading = { readonly fact: SnapshotFact; readonly failed: boolean } | { readonly message: string }
+>>>>>>> origin/main
 
 type ReportReader = (text: string, step: string) => FactReading
 
 const readTestReportFact: ReportReader = (text) => {
   const result = readTestReport(text)
-  return result.accepted ? { fact: verifiedFactOf(result.report) } : { message: result.message }
+  return result.accepted
+    ? { fact: verifiedFactOf(result.report), failed: testRunFailed(result.report) }
+    : { message: result.message }
 }
 
 const readMutationReportFact: ReportReader = (text) => {
   const result = readMutationReport(text)
-  return result.accepted ? { fact: mutationFactOf(result.report) } : { message: result.message }
+  return result.accepted ? { fact: mutationFactOf(result.report), failed: false } : { message: result.message }
 }
 
 const factLineReaderAt = (now: Date): ReportReader => (text, step) => {
@@ -529,11 +607,16 @@ const factLineReaderAt = (now: Date): ReportReader => (text, step) => {
   if (!result.accepted) return { message: result.message }
   const { at, report } = result
   const fact = report.source === 'stryker' ? mutationFactOf(report) : verifiedFactOf(report)
+  const failed = report.source !== 'stryker' && testRunFailed(report)
   const age = ageOf(at, now)
+<<<<<<< HEAD
   return {
     fact: age === null ? fact : { ...fact, age },
     scenarios: report.source === 'cucumber-js' ? { green: report.passed, total: report.total } : undefined,
   }
+=======
+  return { fact: age === null ? fact : { ...fact, age }, failed }
+>>>>>>> origin/main
 }
 
 const outcomeOfReport = (
@@ -550,6 +633,7 @@ const outcomeOfReport = (
   if ('message' in reading) {
     return { error: { file, location, field: null, message: reading.message } }
   }
+<<<<<<< HEAD
   return {
     verified: {
       step,
@@ -557,6 +641,9 @@ const outcomeOfReport = (
       ...(reading.scenarios === undefined ? {} : { scenarios: reading.scenarios }),
     },
   }
+=======
+  return { verified: { step, fact: reading.fact, failed: reading.failed } }
+>>>>>>> origin/main
 }
 
 const boundErrorsOf = (file: string, skipped: number): readonly ContractError[] =>
@@ -704,6 +791,7 @@ const planlessSnapshotOf = (files: SnapshotFiles, parts: PlanlessParts): Snapsho
   return {
     issue: null,
     title: null,
+    ...branchFieldsOf(files.worktreeBranch),
     steps: observed === null ? [] : observed.steps,
     ...(observed === null ? {} : { stepSource: 'observed' as const }),
     currentStepId: observed === null ? null : observed.currentStepId,
@@ -813,10 +901,12 @@ export const buildSnapshot = (
   return {
     issue: plan.issue,
     title: plan.title,
+    ...branchFieldsOf(files.worktreeBranch),
     ...verdictFieldsOf(steps, current, shownQueue, omitted, requestsUnreadable),
     ...scenariosFieldOf(factLines.verified),
     steps,
     currentStepId: current?.id ?? null,
+    ...stepPositionFieldOf(plan.steps, current),
     currentAgent,
     agents: agentsOf(plan.steps, roleContextOf(queue, currentAgent, current, looping), models),
     ci,

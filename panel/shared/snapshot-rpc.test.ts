@@ -86,6 +86,7 @@ describe('getSnapshotRpc', () => {
     expect(getSnapshotRpc.output.parse(refused)).toEqual(refused)
   })
 
+<<<<<<< HEAD
   it('snapshot_wire_keeps_scenarios_and_accepts_absent_key', () => {
     const withScenarios = { ...snapshot, scenarios: { green: 3, total: 5 } }
     expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot: withScenarios })).toEqual({
@@ -93,6 +94,27 @@ describe('getSnapshotRpc', () => {
       snapshot: withScenarios,
     })
     expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot })).toEqual({ kind: 'snapshot', snapshot })
+=======
+  it('step_position_survives_the_snapshot_wire', () => {
+    const positioned = { ...snapshot, stepPosition: 'Step 3/6' }
+    expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot: positioned })).toEqual({
+      kind: 'snapshot',
+      snapshot: positioned,
+    })
+    expect(getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot }).success).toBe(true)
+    expect(
+      getSnapshotRpc.output.safeParse({ kind: 'snapshot', snapshot: { ...snapshot, stepPosition: 3 } }).success,
+    ).toBe(false)
+  })
+
+  it('branch_survives_the_snapshot_wire', () => {
+    const withBranch = (worktreeBranch: unknown) => ({ kind: 'snapshot', snapshot: { ...snapshot, worktreeBranch } })
+    expect(getSnapshotRpc.output.parse(withBranch('feat/magic-link'))).toEqual(withBranch('feat/magic-link'))
+    expect(getSnapshotRpc.output.parse(withBranch(null))).toEqual(withBranch(null))
+    for (const worktreeBranch of [1, true, {}, []]) {
+      expect(getSnapshotRpc.output.safeParse(withBranch(worktreeBranch)).success).toBe(false)
+    }
+>>>>>>> origin/main
   })
 
   // Q8: an issue-level drift item has no step; its role is empty.
@@ -262,6 +284,18 @@ describe('getSnapshotRpc', () => {
   it('keeps the facts of a step intact', () => {
     const parsed = getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot })
     expect(parsed).toMatchObject({ snapshot: { steps: [{ facts: snapshot.steps[0]?.facts }] } })
+  })
+
+  it('wire_parses_a_contradicted_fact_and_types_stay_pinned', () => {
+    const contradicted = {
+      origin: 'contradicted',
+      source: 'vitest',
+      label: 'Marked done, but the latest run failed: 3 of 5 passed',
+    } as const
+    const withContradicted = { ...snapshot, steps: [{ ...snapshot.steps[0], facts: [contradicted] }] }
+    const reply = { kind: 'snapshot', snapshot: withContradicted }
+    expect(getSnapshotRpc.output.parse(reply)).toEqual(reply)
+    expectTypeOf<SchemaSnapshot>().toEqualTypeOf<Snapshot>()
   })
 
   it('rejects an unknown fact origin', () => {

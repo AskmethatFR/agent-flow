@@ -29,6 +29,9 @@ const IssueCard = ({ entry, compact, textColor, errorColor }: IssueCardProps) =>
       {entry.snapshot.title === null ? null : (
         <Text style={{ color: textColor }}>{toDisplayText(entry.snapshot.title)}</Text>
       )}
+      {entry.snapshot.stepPosition === undefined ? null : (
+        <Text style={{ color: textColor }}>{toDisplayText(entry.snapshot.stepPosition)}</Text>
+      )}
       <Text style={{ color: textColor }}>{attentionLabelOf(entry.attention)}</Text>
       {snapshotErrorLines(entry.snapshot.errors).map((row) => (
         <Text key={row.key} style={{ color: errorColor }}>

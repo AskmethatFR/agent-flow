@@ -216,6 +216,7 @@ describe('getSnapshot', () => {
           },
         ],
         currentStepId: 's1',
+        stepPosition: 'Step 1/1',
         currentAgent: null,
         // The Agents card rows core builds (agents.test.ts) pass through as they are.
         agents: expect.any(Array),
@@ -247,6 +248,46 @@ describe('getSnapshot', () => {
     symlinkSync(worktree, link)
     const reply = await getSnapshot({ workspaceId: 'w1' }, sourceOf({ w1: at(link) }))
     expect(reply).toMatchObject({ kind: 'snapshot', snapshot: { issue: '#1' } })
+  })
+
+  it('carries the worktree branch read from the resolved worktree', async () => {
+    const worktree = worktreeWith('a', planWith('#142', 'todo'))
+    const asked: string[] = []
+    const withBranch = createGetSnapshot({
+      io,
+      now: () => now,
+      ciStatus,
+      home: homeOf(),
+      gitBranch: async (path) => {
+        asked.push(path)
+        return 'feat/magic-link'
+      },
+    })
+    const reply = await withBranch({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }), noAgents)
+    expect(reply).toMatchObject({
+      kind: 'snapshot',
+      snapshot: { issue: '#142', worktreeBranch: 'feat/magic-link', errors: [] },
+    })
+    expect(asked).toEqual([worktree])
+  })
+
+  it.each([
+    ['no branch', async () => null],
+    ['a failing read', async () => { throw new Error('git exploded') }],
+  ])('leaves the worktree branch null and adds no error for %s', async (_label, source) => {
+    const worktree = worktreeWith('a', planWith('#142', 'todo'))
+    const withBranch = createGetSnapshot({
+      io,
+      now: () => now,
+      ciStatus,
+      home: homeOf(),
+      gitBranch: source as () => Promise<string | null>,
+    })
+    const reply = await withBranch({ workspaceId: 'w1' }, sourceOf({ w1: at(worktree) }), noAgents)
+    expect(reply).toMatchObject({
+      kind: 'snapshot',
+      snapshot: { issue: '#142', worktreeBranch: null, errors: [] },
+    })
   })
 
   it('serves a snapshot with no steps or errors when plan.json is missing', async () => {

@@ -22,7 +22,7 @@ const SnapshotDecisionSchema = z.object({
 }).readonly()
 
 const SnapshotFactSchema = z.object({
-  origin: z.enum(['verified', 'declared', 'observed']),
+  origin: z.enum(['verified', 'declared', 'observed', 'contradicted']),
   source: z.string(),
   label: z.string(),
   // #381: additive and optional — how long before the snapshot the tool ran; absent when no run time is known.
@@ -76,11 +76,15 @@ const SnapshotStepSchema = z.object({
 export const SnapshotSchema = z.object({
   issue: z.string().nullable(),
   title: z.string().nullable(),
+  // #380: additive and optional — the worktree's checked-out branch, bounded and control-free; null when unreadable.
+  worktreeBranch: z.string().nullable().optional(),
   verdict: z.string().optional(),
   scenarios: z.object({ green: z.number(), total: z.number() }).readonly().optional(),
   steps: z.array(SnapshotStepSchema).readonly(),
   stepSource: z.literal('observed').optional(),
   currentStepId: z.string().nullable(),
+  // #379: additive and optional — absent when no plan step is in progress.
+  stepPosition: z.string().optional(),
   currentAgent: z
     .object({ role: z.string(), state: z.enum(['running', 'stopped', 'unknown']) })
     .readonly()

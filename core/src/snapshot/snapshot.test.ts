@@ -131,6 +131,70 @@ describe('buildSnapshot', () => {
     expect(snapshot.currentStepId).toBe('s1')
   })
 
+  it('snapshot_derives_step_position_from_the_whole_plan', () => {
+    const steps = Array.from({ length: 6 }, (_, index) =>
+      step({
+        id: `s${index + 1}`,
+        status: index === 2 ? 'in_progress' : 'todo',
+        origin: index >= 4 ? 'proposed' : 'planned',
+        startedAt: index === 2 ? '2026-10-22T10:00:00Z' : null,
+      }),
+    )
+    const snapshot = buildSnapshot({ plan: planText(...steps) }, now)
+    expect(snapshot.stepPosition).toBe('Step 3/6')
+  })
+
+  it('carries the worktree branch from the files and omits it when none was read', () => {
+    const withBranch = buildSnapshot({ plan: planText(step()), worktreeBranch: 'feat/magic-link' }, now)
+    expect(withBranch.worktreeBranch).toBe('feat/magic-link')
+    expect(withBranch.issue).toBe('#38')
+    expect(withBranch.title).toBe('Core snapshot')
+    expect(buildSnapshot({ plan: planText(step()) }, now).worktreeBranch).toBeUndefined()
+    expect(
+      buildSnapshot({ plan: { unavailable: 'missing' }, worktreeBranch: 'feat/planless' }, now).worktreeBranch,
+    ).toBe('feat/planless')
+    expect(buildSnapshot({ plan: planText(step()), worktreeBranch: null }, now).worktreeBranch).toBeNull()
+  })
+
+  describe('the worktree branch trust boundary (#380)', () => {
+    it('branch_is_bounded_and_control_free_while_issue_and_title_stay_readable', () => {
+      const hostile = `${'x'.repeat(300)}\u0007\u202e\u001b`
+      const snapshot = buildSnapshot({ plan: planText(step()), worktreeBranch: hostile }, now)
+      expect(Array.from(snapshot.worktreeBranch ?? '')).toHaveLength(200)
+      expect(snapshot.worktreeBranch).toBe(`${'x'.repeat(199)}\u2026`)
+      expect(snapshot.issue).toBe('#38')
+      expect(snapshot.title).toBe('Core snapshot')
+    })
+
+    it.each([
+      ['C0 and C1 controls', '\u0000\u0007\u001f\u007f\u0085'],
+      ['bidi and zero-width marks', '\u202e\u061c\u200b\u200e\ufeff'],
+      ['line separators and tag characters', '\u2028\u2029\u{e0001}'],
+    ])('strips %s from the branch', (_label, unsafe) => {
+      const snapshot = buildSnapshot({ plan: planText(step()), worktreeBranch: `feat/${unsafe}magic-link` }, now)
+      expect(snapshot.worktreeBranch).toBe('feat/magic-link')
+    })
+
+    it('bounds the branch to 200 code points without splitting a code point', () => {
+      const exact = buildSnapshot({ plan: planText(step()), worktreeBranch: 'x'.repeat(200) }, now)
+      expect(exact.worktreeBranch).toBe('x'.repeat(200))
+      const over = buildSnapshot({ plan: planText(step()), worktreeBranch: 'x'.repeat(201) }, now)
+      expect(over.worktreeBranch).toBe(`${'x'.repeat(199)}\u2026`)
+      const emoji = '\u{1f600}'
+      const astral = buildSnapshot({ plan: planText(step()), worktreeBranch: emoji.repeat(201) }, now)
+      expect(astral.worktreeBranch).toBe(`${emoji.repeat(199)}\u2026`)
+    })
+
+    it.each([
+      ['an empty string', ''],
+      ['only control characters', '\u0000\u202e\u0007'],
+      ['no branch', null],
+    ])('gives a null branch for %s', (_label, worktreeBranch) => {
+      const snapshot = buildSnapshot({ plan: planText(step()), worktreeBranch }, now)
+      expect(snapshot.worktreeBranch).toBeNull()
+    })
+  })
+
   it('gives a done step the time between its start and its end and no current step', () => {
     const text = planText(
       step({ status: 'done', startedAt: '2026-10-22T09:00:00Z', endedAt: '2026-10-22T10:15:00Z' }),
@@ -439,11 +503,13 @@ describe('buildSnapshot', () => {
     expectTypeOf<keyof Snapshot>().toEqualTypeOf<
       | 'issue'
       | 'title'
+      | 'worktreeBranch'
       | 'verdict'
       | 'scenarios'
       | 'steps'
       | 'stepSource'
       | 'currentStepId'
+      | 'stepPosition'
       | 'currentAgent'
       | 'agents'
       | 'ci'
@@ -964,6 +1030,140 @@ describe('buildSnapshot with test reports', () => {
     expect(snapshot.steps[0]?.facts).toHaveLength(2)
     expect(JSON.stringify(snapshot)).not.toContain('AssertionError')
     expect(JSON.stringify(snapshot)).not.toContain('secret.ts')
+  })
+})
+
+describe('buildSnapshot with a contradicted done claim', () => {
+  const vitestReport = (stepId: string, total: number, passed: number, failedSuites = passed === total ? 0 : 1) => ({
+    step: stepId,
+    text: JSON.stringify({ numTotalTests: total, numPassedTests: passed, numFailedTestSuites: failedSuites }),
+  })
+
+  const cucumberReport = (stepId: string, total: number, passed: number) => ({
+    step: stepId,
+    text: JSON.stringify([
+      {
+        elements: Array.from({ length: total }, (_, index) => ({
+          steps: [{ result: { status: index < passed ? 'passed' : 'failed' } }],
+        })),
+      },
+    ]),
+  })
+
+  const strykerReport = (stepId: string) => ({
+    step: stepId,
+    text: JSON.stringify({
+      schemaVersion: '1.0',
+      files: { 'src/a.ts': { mutants: [{ status: 'Killed' }, { status: 'Survived' }] } },
+    }),
+  })
+
+  const donePlan = () => planText(step({ status: 'done' }))
+
+  it('done_step_with_failed_vitest_run_gets_contradicted_fact_after_its_verified_fact', () => {
+    const snapshot = buildSnapshot({ plan: donePlan(), testReports: [vitestReport('s1', 5, 3)] }, now)
+    expect(snapshot.steps[0]?.facts).toEqual([
+      { origin: 'verified', source: 'vitest', label: '3 of 5 passed' },
+      {
+        origin: 'contradicted',
+        source: 'vitest',
+        label: 'Marked done, but the latest run failed: 3 of 5 passed',
+      },
+    ])
+  })
+
+  it('done_step_with_all_passed_but_failed_suite_is_contradicted', () => {
+    const snapshot = buildSnapshot({ plan: donePlan(), testReports: [vitestReport('s1', 5, 5, 1)] }, now)
+    expect(snapshot.steps[0]?.facts).toEqual([
+      { origin: 'verified', source: 'vitest', label: '5 of 5 passed, run failed' },
+      {
+        origin: 'contradicted',
+        source: 'vitest',
+        label: 'Marked done, but the latest run failed: 5 of 5 passed, run failed',
+      },
+    ])
+  })
+
+  it('done_step_with_failed_cucumber_js_run_is_contradicted', () => {
+    const snapshot = buildSnapshot({ plan: donePlan(), testReports: [cucumberReport('s1', 4, 2)] }, now)
+    expect(snapshot.steps[0]?.facts).toEqual([
+      { origin: 'verified', source: 'cucumber-js', label: '2 of 4 passed' },
+      {
+        origin: 'contradicted',
+        source: 'cucumber-js',
+        label: 'Marked done, but the latest run failed: 2 of 4 passed',
+      },
+    ])
+  })
+
+  it('in_progress_step_with_failed_run_has_no_contradicted_fact', () => {
+    const plan = planText(step({ status: 'in_progress' }))
+    const snapshot = buildSnapshot({ plan, testReports: [vitestReport('s1', 5, 3)] }, now)
+    expect(snapshot.steps[0]?.facts).toEqual([{ origin: 'verified', source: 'vitest', label: '3 of 5 passed' }])
+  })
+
+  it('done_step_with_passed_run_or_no_run_has_no_contradicted_fact', () => {
+    const passed = buildSnapshot(
+      { plan: donePlan(), testReports: [vitestReport('s1', 5, 3), vitestReport('s1', 5, 5)] },
+      now,
+    )
+    const noRun = buildSnapshot({ plan: donePlan() }, now)
+    expect(passed.steps[0]?.facts).toEqual([
+      { origin: 'verified', source: 'vitest', label: '3 of 5 passed' },
+      { origin: 'verified', source: 'vitest', label: '5 of 5 passed' },
+    ])
+    expect(noRun.steps[0]?.facts).toEqual([])
+  })
+
+  it('later_passing_vitest_run_lifts_the_contradiction', () => {
+    const snapshot = buildSnapshot(
+      { plan: donePlan(), testReports: [vitestReport('s1', 5, 3), vitestReport('s1', 5, 5)] },
+      now,
+    )
+    expect(snapshot.steps[0]?.facts).toEqual([
+      { origin: 'verified', source: 'vitest', label: '3 of 5 passed' },
+      { origin: 'verified', source: 'vitest', label: '5 of 5 passed' },
+    ])
+  })
+
+  it('later_passing_cucumber_run_leaves_the_failed_vitest_contradiction', () => {
+    const snapshot = buildSnapshot(
+      { plan: donePlan(), testReports: [vitestReport('s1', 5, 3), cucumberReport('s1', 5, 5)] },
+      now,
+    )
+    expect(snapshot.steps[0]?.facts).toEqual([
+      { origin: 'verified', source: 'vitest', label: '3 of 5 passed' },
+      { origin: 'verified', source: 'cucumber-js', label: '5 of 5 passed' },
+      {
+        origin: 'contradicted',
+        source: 'vitest',
+        label: 'Marked done, but the latest run failed: 3 of 5 passed',
+      },
+    ])
+  })
+
+  it('done_step_with_stryker_survivors_only_has_no_contradicted_fact', () => {
+    const snapshot = buildSnapshot({ plan: donePlan(), mutationReports: [strykerReport('s1')] }, now)
+    expect(snapshot.steps[0]?.facts).toEqual([
+      { origin: 'verified', source: 'stryker', label: '50.00% mutation score, 1 surviving' },
+    ])
+  })
+
+  it('unattached_failed_run_contradicts_no_done_step', () => {
+    const entry = JSON.stringify({
+      at: '2026-11-23T10:00:00.000Z',
+      tool: 'vitest',
+      step: null,
+      attachment: 'unattached',
+      role: null,
+      roleFrom: null,
+      passed: 3,
+      total: 5,
+      failedSuites: 1,
+    })
+    const snapshot = buildSnapshot({ plan: donePlan(), unattachedEntries: [entry] }, now)
+    expect(snapshot.steps[0]?.facts).toEqual([])
+    expect(snapshot.unattachedFacts).toEqual([{ origin: 'verified', source: 'vitest', label: '3 of 5 passed' }])
   })
 })
 

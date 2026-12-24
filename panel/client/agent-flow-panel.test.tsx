@@ -111,6 +111,49 @@ describe('AgentFlowPanel', () => {
   })
 })
 
+describe('AgentFlowPanel issue header', () => {
+  it('header_shows_issue_and_worktree_branch_on_wide_and_compact', async () => {
+    for (const compact of [false, true]) {
+      const panel = await renderPanel(
+        async () => snapshotReply({ issue: '#142', title: 'Magic link', worktreeBranch: 'feat/magic-link' }),
+        { compact },
+      )
+
+      expect(panel.texts()).toContain('#142 · worktree feat/magic-link')
+      expect(panel.texts()).toContain('Magic link')
+      await panel.unmount()
+    }
+  })
+
+  it('header_shows_issue_only_when_branch_is_null', async () => {
+    const panel = await renderPanel(
+      async () => snapshotReply({ issue: '#142', title: 'Magic link', worktreeBranch: null, errors: [] }),
+    )
+
+    expect(panel.texts()).toContain('#142')
+    expect(panel.texts().some((text) => text.includes('worktree'))).toBe(false)
+    expect(panel.texts()).not.toContain('Snapshot errors')
+    await panel.unmount()
+  })
+
+  it('header_shows_bounded_branch_with_issue_and_title_readable', async () => {
+    const hostile = `${'x'.repeat(300)}\u0007\u202e`
+    const panel = await renderPanel(
+      async () => snapshotReply({ issue: '#142', title: 'Magic link', worktreeBranch: hostile }),
+    )
+
+    const texts = panel.texts()
+    const header = texts.find((text) => text.startsWith('#142')) ?? ''
+    const branch = header.slice('#142 · worktree '.length)
+    expect(Array.from(branch)).toHaveLength(200)
+    expect(branch).toBe(`${'x'.repeat(199)}\u2026`)
+    expect(header).not.toContain('\u0007')
+    expect(header).not.toContain('\u202e')
+    expect(texts).toContain('Magic link')
+    await panel.unmount()
+  })
+})
+
 const settle = async (ms: number) => {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms)
@@ -877,6 +920,33 @@ describe('AgentFlowPanel step facts', () => {
       'Source: decisions.jsonl',
     ])
     expect(panel.styleOf('2 min ago')?.color).toBe('#fff')
+    await panel.unmount()
+  })
+
+  it('step_detail_shows_contradicted_badge_label_and_source', async () => {
+    const label = 'Marked done, but the latest run failed: 3 of 5 passed'
+    const completed = {
+      ...step('s1', 'Design', 'done'),
+      ranTool: true,
+      facts: [
+        { origin: 'verified', source: 'vitest', label: '3 of 5 passed' },
+        { origin: 'contradicted', source: 'vitest', label },
+      ],
+    }
+    const panel = await renderPanel(async () => snapshotReply({ steps: [completed] }))
+
+    await panel.press('Design')
+
+    const texts = panel.texts()
+    const start = texts.indexOf('Verified')
+    expect(texts.slice(start, start + 6)).toEqual([
+      'Verified',
+      '3 of 5 passed',
+      'Source: vitest',
+      'Contradicted',
+      label,
+      'Source: vitest',
+    ])
     await panel.unmount()
   })
 
@@ -1910,6 +1980,51 @@ describe('AgentFlowPanel answer form', () => {
       expect(panel.texts().some((text) => text.startsWith('Last answer to:'))).toBe(false)
       await panel.unmount()
     })
+  })
+})
+
+describe('AgentFlowPanel, the contradicted claim mark (S5)', () => {
+  const contradictedStep = (id: string, title: string) => ({
+    ...step(id, title, 'done'),
+    facts: [
+      {
+        origin: 'contradicted' as const,
+        source: 'vitest',
+        label: 'Marked done, but the latest run failed: 3 of 5 passed',
+      },
+    ],
+  })
+
+  it('shows_claim_contradicted_on_the_contradicted_step_only', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({
+        steps: [contradictedStep('s1', 'Write tests'), step('s2', 'Implement', 'done')],
+      }),
+    )
+
+    const row = panel.textsIn('plan-steps-row')
+    const mark = '1 claim contradicted'
+    expect(row.filter((text) => text === mark)).toHaveLength(1)
+    expect(row.indexOf(mark)).toBeGreaterThan(row.indexOf('Write tests'))
+    expect(row.indexOf(mark)).toBeLessThan(row.indexOf('Implement'))
+    await panel.unmount()
+  })
+
+  it('shows_no_claim_contradicted_when_no_step_is_contradicted', async () => {
+    const panel = await renderPanel(async () =>
+      snapshotReply({
+        steps: [
+          {
+            ...step('s1', 'Write tests', 'done'),
+            facts: [{ origin: 'verified' as const, source: 'vitest', label: '5 of 5 passed' }],
+          },
+          step('s2', 'Implement', 'done'),
+        ],
+      }),
+    )
+
+    expect(panel.textsIn('plan-steps-row').filter((text) => text.endsWith('claim contradicted'))).toEqual([])
+    await panel.unmount()
   })
 })
 

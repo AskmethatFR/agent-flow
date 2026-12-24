@@ -45,7 +45,16 @@ const ObservedRole = ({ step }: { step: RailStep }) => {
   ) : null
 }
 
+const headerIssueLineOf = (snapshot: Snapshot): string | null => {
+  if (snapshot.issue === null) return null
+  const issue = toDisplayText(snapshot.issue)
+  const rawBranch = snapshot.worktreeBranch
+  const branch = rawBranch === null || rawBranch === undefined ? '' : toDisplayText(rawBranch)
+  return branch === '' ? issue : `${issue} · worktree ${branch}`
+}
+
 // The issue id and empty copy keep the foreground colour the tests pin; only size and weight follow the type scale.
+<<<<<<< HEAD
 const PlanHeader = ({ snapshot, compact, textColor }: { snapshot: Snapshot; compact: boolean; textColor: string }) => (
   <>
     {snapshot.issue === null ? null : <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(snapshot.issue)}</Text>}
@@ -62,6 +71,27 @@ const PlanHeader = ({ snapshot, compact, textColor }: { snapshot: Snapshot; comp
     ) : null}
   </>
 )
+=======
+const PlanHeader = ({ snapshot, compact, textColor }: { snapshot: Snapshot; compact: boolean; textColor: string }) => {
+  const issueLine = headerIssueLineOf(snapshot)
+  return (
+    <>
+      {issueLine === null ? null : <Text style={{ color: textColor, fontSize: 12 }}>{issueLine}</Text>}
+      {snapshot.title === null ? null : (
+        <Text style={{ color: textColor, fontSize: compact ? 22 : 26, fontWeight: '600' }}>{toDisplayText(snapshot.title)}</Text>
+      )}
+      {snapshot.verdict === undefined ? null : (
+        <View testID="panel-verdict">
+          <Text style={{ color: textColor, fontSize: 14 }}>{toDisplayText(snapshot.verdict)}</Text>
+        </View>
+      )}
+      {snapshot.steps.length === 0 ? (
+        <Text style={{ color: textColor, fontSize: 14 }}>{emptyStepsCopyOf(snapshot.stepSource)}</Text>
+      ) : null}
+    </>
+  )
+}
+>>>>>>> origin/main
 
 const titleOf = (step: RailStep): string => {
   const title = toDisplayText(step.title)
@@ -95,6 +125,9 @@ const StepPills = ({ step, snapshot, accentColor }: { step: RailStep; snapshot: 
       ) : null}
       {step.looping === true ? (
         <Text style={{ ...pillStyle, color: colors.surface0, backgroundColor: warning }}>Looping</Text>
+      ) : null}
+      {step.facts.some((fact) => fact.origin === 'contradicted') ? (
+        <Text style={{ ...pillStyle, color: colors.surface0, backgroundColor: colors.statusDanger }}>1 claim contradicted</Text>
       ) : null}
       {step.pendingCount === undefined || step.pendingCount === 0 ? null : (
         <Text style={{ ...pillStyle, color: colors.surface0, backgroundColor: warning }}>
