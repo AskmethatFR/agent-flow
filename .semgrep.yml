@@ -48,3 +48,19 @@ rules:
   pattern: "`$AGENT.run(...)`"
   paths:
     include: ["daemon/src/snapshot/**"]
+# R7 constrains "panel/client/**"
+- id: "R7"
+  message: "the panel never reads a clock, because the clock enters only core's buildSnapshot as `now`"
+  severity: "ERROR"
+  languages: ["typescript"]
+  pattern: "Date.now()"
+  paths:
+    include: ["panel/client/**"]
+# R8 constrains "panel/client/**"
+- id: "R8"
+  message: "the panel never builds a Date to compute an age or a time, because elapsed times are computed in core from `now`"
+  severity: "ERROR"
+  languages: ["typescript"]
+  pattern: "new Date(...)"
+  paths:
+    include: ["panel/client/**"]
