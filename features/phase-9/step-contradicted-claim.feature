@@ -28,6 +28,18 @@ Feature: A done step whose latest run failed shows a Contradicted fact
       | a step marked done whose only run is a Stryker run with survivors |
       | a failed vitest run that matched no step, and a step marked done  |
 
+  @scenario:S3
+  Scenario: A later passing run lifts the contradiction
+    Given a step marked done whose vitest run failed and whose next vitest run passed
+    When the operator selects the step in the Agent Flow panel
+    Then the step detail shows no Contradicted fact
+
+  @scenario:S4
+  Scenario: Each tool is judged by its own latest run
+    Given a step marked done whose latest vitest run failed and whose later cucumber-js run passed
+    When the operator selects the step in the Agent Flow panel
+    Then the step detail shows one Contradicted fact, with source vitest
+
   @scenario:S5
   Scenario: The step row carries the contradiction mark, on that step only
     Given a plan with two steps marked done, only one with a failed latest run

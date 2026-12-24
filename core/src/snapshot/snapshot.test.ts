@@ -1048,6 +1048,33 @@ describe('buildSnapshot with a contradicted done claim', () => {
     expect(noRun.steps[0]?.facts).toEqual([])
   })
 
+  it('later_passing_vitest_run_lifts_the_contradiction', () => {
+    const snapshot = buildSnapshot(
+      { plan: donePlan(), testReports: [vitestReport('s1', 5, 3), vitestReport('s1', 5, 5)] },
+      now,
+    )
+    expect(snapshot.steps[0]?.facts).toEqual([
+      { origin: 'verified', source: 'vitest', label: '3 of 5 passed' },
+      { origin: 'verified', source: 'vitest', label: '5 of 5 passed' },
+    ])
+  })
+
+  it('later_passing_cucumber_run_leaves_the_failed_vitest_contradiction', () => {
+    const snapshot = buildSnapshot(
+      { plan: donePlan(), testReports: [vitestReport('s1', 5, 3), cucumberReport('s1', 5, 5)] },
+      now,
+    )
+    expect(snapshot.steps[0]?.facts).toEqual([
+      { origin: 'verified', source: 'vitest', label: '3 of 5 passed' },
+      { origin: 'verified', source: 'cucumber-js', label: '5 of 5 passed' },
+      {
+        origin: 'contradicted',
+        source: 'vitest',
+        label: 'Marked done, but the latest run failed: 3 of 5 passed',
+      },
+    ])
+  })
+
   it('done_step_with_stryker_survivors_only_has_no_contradicted_fact', () => {
     const snapshot = buildSnapshot({ plan: donePlan(), mutationReports: [strykerReport('s1')] }, now)
     expect(snapshot.steps[0]?.facts).toEqual([

@@ -12,7 +12,7 @@ import '../steps/step-contradicted-claim.steps'
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 describe('step-contradicted-claim scenarios', () => {
-  it('feature_contradicted_fact_through_daemon_and_panel', () => {
+  it('feature_latest_run_rules_through_daemon_and_panel', () => {
     const reportPath = join(repoRoot, 'reports', 'cucumber', 'step-contradicted-claim.json')
     mkdirSync(dirname(reportPath), { recursive: true })
     rmSync(reportPath, { force: true })
@@ -26,6 +26,8 @@ describe('step-contradicted-claim scenarios', () => {
     const report = readFileSync(reportPath, 'utf8')
     expect(report).toContain('"name": "@scenario:S1"')
     expect(report).toContain('"name": "@scenario:S2"')
+    expect(report).toContain('"name": "@scenario:S3"')
+    expect(report).toContain('"name": "@scenario:S4"')
     expect(report).toContain('"status": "passed"')
   }, 120_000)
 

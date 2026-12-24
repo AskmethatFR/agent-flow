@@ -29,9 +29,9 @@ const runs: Readonly<Record<string, TestCounts>> = {
   '2 of 4 passed': { passed: 2, total: 4, failedSuites: 0 },
 }
 
-const testLine = (tool: string, step: string | null, counts: TestCounts): string =>
+const testLine = (tool: string, step: string | null, counts: TestCounts, at = '2026-12-01T12:00:00.000Z'): string =>
   JSON.stringify({
-    at: '2026-12-01T12:00:00.000Z',
+    at,
     tool,
     step,
     attachment: step === null ? 'unattached' : 'role',
@@ -105,6 +105,20 @@ Given('a step marked done whose latest vitest run passed', function (this: Contr
   prepare(this, 'done', [testLine('vitest', 's1', runs['5 of 5 passed'] as TestCounts)])
 })
 
+Given('a step marked done whose vitest run failed and whose next vitest run passed', function (this: ContradictedWorld) {
+  prepare(this, 'done', [
+    testLine('vitest', 's1', runs['3 of 5 passed'] as TestCounts),
+    testLine('vitest', 's1', runs['5 of 5 passed'] as TestCounts, '2026-12-01T12:01:00.000Z'),
+  ])
+})
+
+Given('a step marked done whose latest vitest run failed and whose later cucumber-js run passed', function (this: ContradictedWorld) {
+  prepare(this, 'done', [
+    testLine('vitest', 's1', runs['3 of 5 passed'] as TestCounts),
+    testLine('cucumber-js', 's1', runs['5 of 5 passed'] as TestCounts, '2026-12-01T12:01:00.000Z'),
+  ])
+})
+
 Given('a step marked done that ran no tool', function (this: ContradictedWorld) {
   prepare(this, 'done', [])
 })
@@ -160,4 +174,16 @@ Then('{string} shows on the contradicted step and on no other step', function (t
   const markAt = row.indexOf(mark)
   assert.ok(contradictedAt >= 0 && otherAt >= 0 && markAt > contradictedAt && markAt < otherAt, JSON.stringify(row))
   assert.equal(row.filter((text) => text === mark).length, 1, JSON.stringify(row))
+})
+
+Then('the step detail shows one Contradicted fact, with source vitest', function (this: ContradictedWorld) {
+  const detail = this.panel.textsIn('step-detail')
+  const start = detail.indexOf('Contradicted')
+  assert.ok(start >= 0, JSON.stringify(detail))
+  assert.deepEqual(detail.slice(start, start + 3), [
+    'Contradicted',
+    'Marked done, but the latest run failed: 3 of 5 passed',
+    'Source: vitest',
+  ])
+  assert.equal(detail.filter((text) => text === 'Contradicted').length, 1)
 })

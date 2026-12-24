@@ -346,6 +346,13 @@ const contradictedFactOf = (fact: SnapshotFact): SnapshotFact => ({
   label: `Marked done, but the latest run failed: ${fact.label}`,
 })
 
+const contradictedFactsOf = (status: PlanStep['status'], verified: readonly VerifiedFact[]): readonly SnapshotFact[] => {
+  if (status !== 'done') return []
+  const latestBySource = new Map<string, VerifiedFact>()
+  for (const entry of verified) latestBySource.set(entry.fact.source, entry)
+  return [...latestBySource.values()].filter(({ failed }) => failed).map(({ fact }) => contradictedFactOf(fact))
+}
+
 const mutationFactOf = (report: ParsedMutationReport): SnapshotFact => ({
   origin: 'verified',
   source: report.source,
@@ -371,8 +378,7 @@ const toSnapshotStep = (
   pendingByStep: ReadonlyMap<string, number>,
 ): SnapshotStep => {
   const { kept, omitted: omittedFacts } = latestVerifiedFacts(step.id, verified)
-  const latest = kept.at(-1)
-  const contradicted = step.status === 'done' && latest?.failed === true ? contradictedFactOf(latest.fact) : null
+  const contradicted = contradictedFactsOf(step.status, kept)
   const pendingCount = pendingByStep.get(step.id)
   return {
     id: step.id,
@@ -386,7 +392,7 @@ const toSnapshotStep = (
     facts: [
       ...decisions.map(declaredFactOf),
       ...kept.map(({ fact }) => fact),
-      ...(contradicted === null ? [] : [contradicted]),
+      ...contradicted,
     ],
     omittedFacts,
     ranTool: ranSteps.has(step.id),
