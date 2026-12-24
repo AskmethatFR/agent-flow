@@ -57,3 +57,21 @@ Feature: Keep operator attention and answering usable
     Given a phone with its keyboard open and a valid answer entered
     When the operator taps Send once
     Then one answer is saved and its reply is shown
+
+  @scenario:S8
+  Scenario Outline: The contradiction pill counts and pluralises contradicted claims
+    Given a step with <count> contradicted claims
+    When the operator opens the plan
+    Then the step's contradiction pill reads "<label>"
+
+    Examples:
+      | count | label                 |
+      | 1     | 1 claim contradicted  |
+      | 2     | 2 claims contradicted |
+
+  @scenario:S21
+  Scenario: Summary segments differ by more than colour and have labels
+    Given a compact summary with upcoming, in-progress, done and contradicted step segments
+    When the operator opens the Agent Flow panel
+    Then the segments differ by shape or pattern as well as colour
+    And each segment has an accessibility label naming its step and status

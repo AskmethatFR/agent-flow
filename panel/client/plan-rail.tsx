@@ -93,6 +93,16 @@ const markerStyleOf = (step: RailStep, colors: ThemeColors) => {
 
 const StepMarker = ({ step }: { step: RailStep }) => <View {...decorative} style={markerStyleOf(step, useThemeColors())} />
 
+const ContradictionPill = ({ facts }: { facts: RailStep['facts'] }) => {
+  const colors = useThemeColors()
+  const claims = facts.filter((fact) => fact.origin === 'contradicted').length
+  return claims === 0 ? null : (
+    <Text style={{ ...pillStyle, color: colors.surface0, backgroundColor: colors.statusDanger }}>
+      {`${claims} ${claims === 1 ? 'claim' : 'claims'} contradicted`}
+    </Text>
+  )
+}
+
 // The Current pill keeps the accent as its text colour, so it is outlined rather than filled.
 const StepPills = ({ step, snapshot, accentColor }: { step: RailStep; snapshot: Snapshot; accentColor: string }) => {
   const colors = useThemeColors()
@@ -108,9 +118,7 @@ const StepPills = ({ step, snapshot, accentColor }: { step: RailStep; snapshot: 
       {step.looping === true ? (
         <Text style={{ ...pillStyle, color: colors.surface0, backgroundColor: warning }}>Looping</Text>
       ) : null}
-      {step.facts.some((fact) => fact.origin === 'contradicted') ? (
-        <Text style={{ ...pillStyle, color: colors.surface0, backgroundColor: colors.statusDanger }}>1 claim contradicted</Text>
-      ) : null}
+      <ContradictionPill facts={step.facts} />
       {step.pendingCount === undefined || step.pendingCount === 0 ? null : (
         <Text style={{ ...pillStyle, color: colors.surface0, backgroundColor: warning }}>
           {`${step.pendingCount} to decide`}

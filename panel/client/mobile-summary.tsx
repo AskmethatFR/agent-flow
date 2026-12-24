@@ -1,6 +1,6 @@
 import { Text, View } from 'react-native'
 import { toDisplayText } from './display-text.ts'
-import { decorative, useThemeColors } from './theme-context'
+import { useThemeColors } from './theme-context'
 import type { ThemeColors } from './theme-context'
 import type { SnapshotReply } from './use-snapshot-polling.ts'
 
@@ -26,10 +26,18 @@ const segmentColorOf = (segment: Segment, colors: ThemeColors, accentColor: stri
   return colors.border
 }
 
+// Each status has its own height and corner, so segments still differ without colour.
+const SEGMENT_LOOKS: Record<Segment, { word: string; height: number; borderRadius: number }> = {
+  todo: { word: 'Upcoming', height: 3, borderRadius: 1.5 },
+  in_progress: { word: 'In progress', height: 10, borderRadius: 5 },
+  done: { word: 'Done', height: 6, borderRadius: 3 },
+  contradicted: { word: 'Contradicted', height: 10, borderRadius: 0 },
+}
+
 const segmentStyleOf = (segment: Segment, colors: ThemeColors, accentColor: string) => ({
   flex: 1,
-  height: 6,
-  borderRadius: 3,
+  height: SEGMENT_LOOKS[segment].height,
+  borderRadius: SEGMENT_LOOKS[segment].borderRadius,
   backgroundColor: segmentColorOf(segment, colors, accentColor),
 })
 
@@ -47,10 +55,16 @@ const Heading = ({ issueLine, title, textColor, colors }: HeadingProps) => (
 type SegmentsProps = { segments: Summary['segments']; colors: ThemeColors; accentColor: string }
 
 const StepSegments = ({ segments, colors, accentColor }: SegmentsProps) => (
-  <View testID="mobile-step-segments" style={{ flexDirection: 'row', gap: 4, marginVertical: 2 }}>
+  <View testID="mobile-step-segments" style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginVertical: 2 }}>
     {segments.map((segment, at) => (
-      // biome-ignore lint/suspicious/noArrayIndexKey: segments carry no id; their order is the plan step order
-      <View key={at} testID="mobile-step-segment" {...decorative} style={segmentStyleOf(segment, colors, accentColor)} />
+      <View
+        // biome-ignore lint/suspicious/noArrayIndexKey: segments carry no id; their order is the plan step order
+        key={at}
+        testID="mobile-step-segment"
+        accessible
+        accessibilityLabel={`Step ${at + 1}: ${SEGMENT_LOOKS[segment].word}`}
+        style={segmentStyleOf(segment, colors, accentColor)}
+      />
     ))}
   </View>
 )

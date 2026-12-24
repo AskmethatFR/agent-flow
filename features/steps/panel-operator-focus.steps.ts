@@ -278,3 +278,54 @@ Then('one answer is saved and its reply is shown', function (this: PanelWorld): 
   assert.deepEqual(this.answers, [{ workspaceId: 'w1', requestId: 'r-1', answer: 'Use Postgres' }])
   assert.ok(this.texts.includes('Answer sent.'), JSON.stringify(this.texts))
 })
+
+Given('a step with {int} contradicted claims', function (this: PanelWorld, count: number): void {
+  const built = snapshotOf()
+  const facts = Array.from({ length: count }, (_, at) => ({
+    origin: 'contradicted' as const,
+    source: 'vitest',
+    label: `Claim ${at + 1} failed`,
+  }))
+  const snapshot = { ...built, steps: built.steps.map((step) => ({ ...step, facts })) }
+  this.daemon = { [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot }) }
+})
+
+When('the operator opens the plan', async function (this: PanelWorld): Promise<void> {
+  await openPanel(this)
+})
+
+Then("the step's contradiction pill reads {string}", function (this: PanelWorld, label: string): void {
+  const row = this.panel.textsIn('plan-steps-row')
+  assert.ok(row.includes(label), JSON.stringify(row))
+})
+
+Given('a compact summary with upcoming, in-progress, done and contradicted step segments', function (this: PanelWorld): void {
+  const built = snapshotOf()
+  assert.ok(built.summary !== undefined)
+  const segments = ['todo', 'in_progress', 'done', 'contradicted'] as const
+  const snapshot = { ...built, summary: { ...built.summary, segments } }
+  this.compact = true
+  this.daemon = { [getSnapshotRpc.name]: async () => ({ kind: 'snapshot', snapshot }) }
+})
+
+type SegmentElement = { props: { style: Record<string, unknown>; accessible?: boolean; accessibilityLabel?: string } }
+
+const segmentsOf = (world: PanelWorld): SegmentElement[] =>
+  world.panel.propsOf('mobile-step-segments').children as SegmentElement[]
+
+Then('the segments differ by shape or pattern as well as colour', function (this: PanelWorld): void {
+  const shapes = segmentsOf(this).map(({ props }) => {
+    const { backgroundColor, borderColor, ...shape } = props.style
+    return JSON.stringify(shape)
+  })
+  assert.equal(new Set(shapes).size, 4, JSON.stringify(shapes))
+})
+
+Then('each segment has an accessibility label naming its step and status', function (this: PanelWorld): void {
+  const segments = segmentsOf(this)
+  assert.deepEqual(
+    segments.map(({ props }) => props.accessibilityLabel),
+    ['Step 1: Upcoming', 'Step 2: In progress', 'Step 3: Done', 'Step 4: Contradicted'],
+  )
+  assert.ok(segments.every(({ props }) => props.accessible === true))
+})
