@@ -346,3 +346,36 @@ qa (no gaming scan, lint or impacted-run evidence). Separately, a worktree has n
 checkout's core unless the links are rebuilt by hand. Fix: add a vitest/Stryker
 adapter to both tools and a worktree bootstrap that links `@agent-flow/*` to the
 worktree.
+
+## 2026-12-24 — `team-mutate` baseline is red because its copy links `@agent-flow/*` to the main clone (observed on #402)
+
+`team-mutate` stops with `BASELINE_RED(vitest package . is not a pass)` before any
+mutant. It reproduces on an unchanged base (6a3a4d7) with a comment-only edit in
+`capture/opencode/src/step-timing/plugin.ts`: 38 failures, all in the `features`
+tests that spawn cucumber.
+
+Cause, in the agentic-team plugin 1.15.0: `_link()` in
+`claude/hooks/_mutate_typescript_judge.py` links each `node_modules` entry of the
+copy to the primary checkout. `@agent-flow` is one entry, so its workspace links
+lead to the primary checkout's sources, not the copy's. In a `plan-less-panel` run,
+cucumber loaded 88 workspace files from the main clone and 8 from the copy.
+`cucumber.js` swaps `node:child_process` for its double only when the importer is
+the copy's own `daemon/src/snapshot/index.ts`; the importer is now the main
+clone's file, so the double is never used and the panel stays on "Loading the
+plan…". It also means cucumber judges the main clone's workspace code, not the
+lane's or the mutant's.
+
+Fix, in the plugin: in `_link()`, make a scope folder (`@x`) a real folder and
+link its entries one by one; when an entry is a symlink that resolves inside the
+primary checkout and outside `node_modules` (a workspace package), link it to the
+same path in the copy. Checked with a patched private copy of the tool: the
+baseline passes and the one mutant is killed, on the unchanged base and on the
+#402 change. The plugin's own tests were not run.
+
+Not done here: pointing `cucumber.js` at
+`import.meta.resolve('@agent-flow/daemon/snapshot')` also turns the unchanged
+base green, but cucumber would still judge the main clone's code.
+
+Separately, under heavy machine load (load average near 600) the baseline can
+also go red on the 30 s timeout of `capture/claude-code/src/step-timing/hook.test.ts`.
+The same run passed alone.
