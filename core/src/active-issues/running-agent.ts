@@ -4,6 +4,8 @@ import { readPlanFile } from '../snapshot/agent-flow-file'
 
 export type RunningAgentCandidate = {
   readonly workspaceId: string
+  readonly name?: string | undefined
+  readonly title?: string | null | undefined
   readonly projectId: string
   readonly agentStatus: string
   readonly plan: AgentFlowFile
@@ -17,7 +19,12 @@ export type RunningAgentChoice = {
 
 export const MAX_RUNNING_AGENTS = 20
 
-export const runningAgentLabelOf = (workspaceId: string): string => `Running agent · ${workspaceId}`
+export const runningAgentLabelOf = ({
+  workspaceId,
+  name,
+  title,
+}: Pick<RunningAgentCandidate, 'workspaceId' | 'name' | 'title'>): string =>
+  [title, name].map((text) => text?.trim()).find((text) => text && text !== workspaceId) ?? 'Unnamed workspace'
 
 export const isPlanLess = (plan: AgentFlowFile): boolean => !readPlanFile(plan).accepted
 
@@ -35,7 +42,7 @@ export const runningAgentChoiceOf = (
 ): RunningAgentChoice | null => {
   const eligible = isEligibleRunningAgent(candidate, currentProjectId)
   return eligible
-    ? { workspaceId: candidate.workspaceId, label: runningAgentLabelOf(candidate.workspaceId), state: 'running' }
+    ? { workspaceId: candidate.workspaceId, label: runningAgentLabelOf(candidate), state: 'running' }
     : null
 }
 

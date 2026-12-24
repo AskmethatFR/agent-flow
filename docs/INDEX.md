@@ -22,7 +22,7 @@
 | `queue-snapshot` | Queue in the snapshot: two additive fields, kept on a rejected plan | current | 2026-12-08 | [[queue-core]], [[snapshot-contract]], [[host-adapter-boundary]], [[snapshot-rpc]] | `docs/technical/decisions/queue-snapshot.md` |
 | `request-capture` | Request capture: one checked writer, a template the agent cannot forge, end the turn without waiting | current | 2026-12-08 | [[request-scope-contracts]], [[agent-rules]], [[queue-core]], [[plan-writer-confinement]], [[decisions-jsonl-schema]] | `docs/technical/decisions/request-capture.md` |
 | `request-scope-contracts` | Frozen requests/responses/scope contracts: id bound, glob dialect, path rules | current | 2026-11-02 | [[decisions-jsonl-schema]], [[scope-origin]], [[paseo-messaging]], [[host-adapter-boundary]], [[workspace-layout-core-boundary]] | `docs/technical/decisions/request-scope-contracts.md` |
-| `running-agent-selection` | Running agent picker: eligible plan-less running agents, re-validated selection | current | 2026-12-19 | [[active-issue-discovery]], [[snapshot-agent-state]], [[snapshot-rpc]], [[host-adapter-boundary]], [[glossary]] | `docs/technical/decisions/running-agent-selection.md` |
+| `running-agent-selection` | Running agent picker: eligible plan-less running agents, re-validated selection | current | 2026-12-24 | [[active-issue-discovery]], [[snapshot-agent-state]], [[snapshot-rpc]], [[host-adapter-boundary]], [[glossary]] | `docs/technical/decisions/running-agent-selection.md` |
 | `scope-runs` | Scope runs: each writer run recorded in host state with the invoker the hook marked, the recorded base and the target ref; base-branch fork; binding format | current | 2026-12-10 | [[drift-detection]], [[scope-origin]], [[verified-facts]] | `docs/technical/decisions/scope-runs.md` |
 | `snapshot-agent-state` | Snapshot agent state: raw status in, display state and current agent out | current | 2026-11-07 | [[snapshot-contract]], [[host-adapter-boundary]], [[paseo-agent-state]], [[snapshot-rpc]], [[snapshot-decisions]] | `docs/technical/decisions/snapshot-agent-state.md` |
 | `snapshot-contract` | Core snapshot contract: shape, failure codes, instant rule | current | 2026-11-02 | [[host-adapter-boundary]], [[workspace-layout-core-boundary]], [[decisions-jsonl-schema]], [[feature-catalog]] | `docs/technical/decisions/snapshot-contract.md` |
@@ -108,7 +108,7 @@
 
 | ID | Title | Status | Updated | Links | Path |
 |---|---|---|---|---|---|
-| `feature-catalog` | Capabilities: contracts, snapshot, decisions, facts, capture, agent state, active issues | current | 2026-12-18 | `glossary`, `real-issue-run`, `verified-facts`, `active-issue-discovery` | `docs/functional/features.md` |
+| `feature-catalog` | Capabilities: contracts, snapshot, decisions, facts, capture, agent state, active issues | current | 2026-12-24 | `glossary`, `real-issue-run`, `verified-facts`, `active-issue-discovery` | `docs/functional/features.md` |
 | `glossary` | Ubiquitous language: run records, snapshot, facts, capture, contracts, active issues | current | 2026-12-18 | `feature-catalog`, `verified-facts`, `active-issue-discovery` | `docs/functional/glossary.md` |
 
 - `features/phase-0/plan-contract.feature` — #23 Frozen data contracts: plan.json schema (S1, S2)

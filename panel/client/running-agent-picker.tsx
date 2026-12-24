@@ -16,7 +16,14 @@ type RunningAgentPickerProps = {
   accentColor: string
 }
 
-const ROW = { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 8, borderWidth: 1 } as const
+const ROW = {
+  minHeight: 44,
+  alignSelf: 'stretch',
+  justifyContent: 'center',
+  paddingHorizontal: 14,
+  borderRadius: 8,
+  borderWidth: 1,
+} as const
 
 type SelectedAgentProps = Pick<RunningAgentPickerProps, 'onOpen' | 'onClear' | 'textColor' | 'accentColor'> & {
   selected: RunningAgentSelection
@@ -25,23 +32,25 @@ type SelectedAgentProps = Pick<RunningAgentPickerProps, 'onOpen' | 'onClear' | '
 
 // The selected agent, which opens its workspace, and the way to drop it.
 const SelectedAgent = ({ selected, onOpen, onClear, textColor, accentColor, row }: SelectedAgentProps) => {
+  const frame = { ...row, borderColor: accentColor, borderWidth: 2 }
   const content = (
-    <View>
+    <>
       <Text style={{ color: accentColor, fontSize: 12 }}>Selected agent</Text>
       <Text style={{ color: accentColor }}>{toDisplayText(selected.label)}</Text>
       <Text style={{ color: textColor, fontSize: 12 }}>{selected.state}</Text>
-    </View>
+      <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(selected.workspaceId)}</Text>
+    </>
   )
   return (
     <>
       {onOpen === undefined ? (
-        content
+        <View style={frame}>{content}</View>
       ) : (
         <Pressable
           accessibilityRole="button"
           testID={`running-agent-${selected.workspaceId}`}
           onPress={() => onOpen(selected.workspaceId)}
-          style={{ ...row, borderColor: accentColor }}
+          style={frame}
         >
           {content}
         </Pressable>
@@ -98,6 +107,7 @@ export const RunningAgentPicker = ({
           style={row}
         >
           <Text style={{ color: textColor }}>{toDisplayText(choice.label)}</Text>
+          <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(choice.workspaceId)}</Text>
         </Pressable>
       ))}
     </View>

@@ -28,6 +28,7 @@ const worktreeOf = (name: string, plan?: unknown): string => {
 
 const descriptorOf = (id: string, projectId: string, worktreeRoot: string) => ({
   id,
+  name: `Name of ${id}`,
   projectId,
   status: 'running',
   project: { checkout: { worktreeRoot } },
@@ -125,8 +126,8 @@ describe('agent selection handlers', () => {
     ).toEqual({
       kind: 'running-agents',
       choices: [
-        { workspaceId: 'w-running', label: 'Running agent · w-running', state: 'running' },
-        { workspaceId: 'w-initializing', label: 'Running agent · w-initializing', state: 'running' },
+        { workspaceId: 'w-running', label: 'Name of w-running', state: 'running' },
+        { workspaceId: 'w-initializing', label: 'Name of w-initializing', state: 'running' },
       ],
     })
   })
@@ -142,7 +143,7 @@ describe('agent selection handlers', () => {
       ),
     ).toEqual({
       kind: 'selected',
-      selection: { workspaceId: 'w-running', label: 'Running agent · w-running', state: 'running' },
+      selection: { workspaceId: 'w-running', label: 'Name of w-running', state: 'running' },
     })
     expect(
       await select({ workspaceId: 'w-current', chosenWorkspaceId: 'w-idle' }, { paseo: { workspaces, agents } }),

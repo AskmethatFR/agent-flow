@@ -24,6 +24,8 @@ const planOf = (statuses: readonly ('todo' | 'in_progress' | 'done')[]): string 
 
 const candidateOf = (extra: Partial<RunningAgentCandidate> = {}): RunningAgentCandidate => ({
   workspaceId: 'w7',
+  name: 'fix-login',
+  title: 'Fix the login form',
   projectId: 'project-current',
   agentStatus: 'running',
   plan: { unavailable: 'missing' },
@@ -34,8 +36,23 @@ const choiceOf = (extra: Partial<RunningAgentCandidate> = {}) =>
   runningAgentChoiceOf(candidateOf(extra), 'project-current')
 
 describe('runningAgentLabelOf', () => {
-  it('builds the label from the workspace id', () => {
-    expect(runningAgentLabelOf('w7')).toBe('Running agent · w7')
+  it('builds the label from the workspace title', () => {
+    expect(runningAgentLabelOf({ workspaceId: 'w7', name: 'fix-login', title: 'Fix the login form' })).toBe(
+      'Fix the login form',
+    )
+  })
+
+  it.each([
+    ['a missing title', { name: 'fix-login' }, 'fix-login'],
+    ['a null title', { name: 'fix-login', title: null }, 'fix-login'],
+    ['a blank title', { name: 'fix-login', title: '  ' }, 'fix-login'],
+    ['a padded title that is the workspace id', { name: 'fix-login', title: ' w7 ' }, 'fix-login'],
+    ['a padded name', { name: ' fix-login ' }, 'fix-login'],
+    ['neither title nor name', {}, 'Unnamed workspace'],
+    ['a blank title and name', { name: ' ', title: '' }, 'Unnamed workspace'],
+    ['a name that is the workspace id', { name: 'w7', title: null }, 'Unnamed workspace'],
+  ])('labels a workspace with %s', (_, names, label) => {
+    expect(runningAgentLabelOf({ workspaceId: 'w7', ...names })).toBe(label)
   })
 })
 
@@ -44,7 +61,7 @@ describe('runningAgentChoiceOf', () => {
     for (const agentStatus of ['running', 'initializing']) {
       expect(choiceOf({ agentStatus })).toEqual({
         workspaceId: 'w7',
-        label: 'Running agent · w7',
+        label: 'Fix the login form',
         state: 'running',
       })
     }
@@ -91,12 +108,12 @@ describe('runningAgentChoicesOf', () => {
       candidateOf({ workspaceId: 'w2', agentStatus: 'idle' }),
       candidateOf({ workspaceId: 'w3', projectId: 'project-other' }),
       candidateOf({ workspaceId: 'w4', plan: planOf(['todo']) }),
-      candidateOf({ workspaceId: 'w5', agentStatus: 'initializing' }),
+      candidateOf({ workspaceId: 'w5', title: 'Add the export', agentStatus: 'initializing' }),
     ]
 
     expect(runningAgentChoicesOf(candidates, 'project-current')).toEqual([
-      { workspaceId: 'w1', label: 'Running agent · w1', state: 'running' },
-      { workspaceId: 'w5', label: 'Running agent · w5', state: 'running' },
+      { workspaceId: 'w1', label: 'Fix the login form', state: 'running' },
+      { workspaceId: 'w5', label: 'Add the export', state: 'running' },
     ])
   })
 
