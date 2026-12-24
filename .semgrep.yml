@@ -64,3 +64,11 @@ rules:
   pattern: "new Date(...)"
   paths:
     include: ["panel/client/**"]
+# R9 constrains "capture/opencode/**"
+- id: "R9"
+  message: "capture adds no session hook toward agent-facing context"
+  severity: "ERROR"
+  languages: ["typescript"]
+  pattern: "`$CONTEXT.session.hook(...)`"
+  paths:
+    include: ["capture/opencode/**"]

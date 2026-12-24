@@ -40,3 +40,24 @@ Feature: Step timing capture
     Examples:
       | runtime     |
       | OpenCode v2 |
+
+  # origin: #399
+  @scenario:S5
+  Scenario: A started todo becomes Current
+    When a Paseo-launched OpenCode agent with a valid worktree plan moves "Implementation" to in_progress
+    Then the panel shows "Implementation" as Current within one poll
+
+  @scenario:S6
+  Scenario: A completed todo becomes Done
+    When a Paseo-launched OpenCode agent with a valid worktree plan moves "Implementation" to completed
+    Then the panel shows "Implementation" as Done within one poll
+
+  @scenario:S7
+  Scenario: No todo update leaves the rail unchanged
+    When a Paseo-launched OpenCode agent with a valid worktree plan finishes a turn without updating todos
+    Then the panel shows the same steps in the same states
+
+  @scenario:S8
+  Scenario: Capture adds no agent-facing setup
+    When the operator inspects a Paseo-launched OpenCode session after a todo reached the panel
+    Then the agent has no Agent Flow capture instruction, rule shim or plan-seed request
