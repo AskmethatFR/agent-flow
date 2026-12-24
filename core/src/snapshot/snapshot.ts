@@ -749,7 +749,7 @@ const roleContextOf = (
 })
 
 const scenariosFieldOf = (facts: readonly VerifiedFact[]): { readonly scenarios?: ScenarioCount } => {
-  const scenarios = facts.find((entry) => entry.scenarios !== undefined)?.scenarios
+  const scenarios = [...facts].reverse().find((entry) => entry.scenarios !== undefined)?.scenarios
   return scenarios === undefined ? {} : { scenarios }
 }
 

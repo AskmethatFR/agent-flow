@@ -341,6 +341,22 @@ describe('buildSnapshot verified-facts entries', () => {
     expect(snapshot).toMatchObject({ scenarios: { green: 3, total: 5 } })
   })
 
+  it('build_snapshot_takes_last_cucumber_line_in_file_order', () => {
+    const first = factLine({ tool: 'cucumber-js', passed: 3, total: 5 })
+    const later = factLine({ tool: 'cucumber-js', passed: 4, total: 5 })
+    const snapshot = factsOf([
+      { step: 's1', text: first },
+      { step: 's1', text: later },
+    ], 's1')
+    expect(snapshot.scenarios).toEqual({ green: 4, total: 5 })
+  })
+
+  it('build_snapshot_ignores_vitest_line_for_scenarios', () => {
+    const text = factLine({ tool: 'vitest', passed: 3, total: 5 })
+    const snapshot = factsOf([{ step: 's1', text }], 's1')
+    expect(snapshot.scenarios).toBeUndefined()
+  })
+
   it('build_snapshot_has_no_scenarios_without_fact_or_plan', () => {
     const text = factLine({ tool: 'cucumber-js', passed: 3, total: 5 })
     const withoutPlan = buildSnapshot(
