@@ -54,24 +54,6 @@ const headerIssueLineOf = (snapshot: Snapshot): string | null => {
 }
 
 // The issue id and empty copy keep the foreground colour the tests pin; only size and weight follow the type scale.
-<<<<<<< HEAD
-const PlanHeader = ({ snapshot, compact, textColor }: { snapshot: Snapshot; compact: boolean; textColor: string }) => (
-  <>
-    {snapshot.issue === null ? null : <Text style={{ color: textColor, fontSize: 12 }}>{toDisplayText(snapshot.issue)}</Text>}
-    {snapshot.title === null ? null : (
-      <Text style={{ color: textColor, fontSize: compact ? 22 : 26, fontWeight: '600' }}>{toDisplayText(snapshot.title)}</Text>
-    )}
-    {snapshot.verdict === undefined ? null : (
-      <View testID="panel-verdict">
-        <Text style={{ color: textColor, fontSize: 14 }}>{toDisplayText(verdictTextOf(snapshot.verdict, snapshot.scenarios))}</Text>
-      </View>
-    )}
-    {snapshot.steps.length === 0 ? (
-      <Text style={{ color: textColor, fontSize: 14 }}>{emptyStepsCopyOf(snapshot.stepSource)}</Text>
-    ) : null}
-  </>
-)
-=======
 const PlanHeader = ({ snapshot, compact, textColor }: { snapshot: Snapshot; compact: boolean; textColor: string }) => {
   const issueLine = headerIssueLineOf(snapshot)
   return (
@@ -82,7 +64,7 @@ const PlanHeader = ({ snapshot, compact, textColor }: { snapshot: Snapshot; comp
       )}
       {snapshot.verdict === undefined ? null : (
         <View testID="panel-verdict">
-          <Text style={{ color: textColor, fontSize: 14 }}>{toDisplayText(snapshot.verdict)}</Text>
+          <Text style={{ color: textColor, fontSize: 14 }}>{toDisplayText(verdictTextOf(snapshot.verdict, snapshot.scenarios))}</Text>
         </View>
       )}
       {snapshot.steps.length === 0 ? (
@@ -91,7 +73,6 @@ const PlanHeader = ({ snapshot, compact, textColor }: { snapshot: Snapshot; comp
     </>
   )
 }
->>>>>>> origin/main
 
 const titleOf = (step: RailStep): string => {
   const title = toDisplayText(step.title)

@@ -86,7 +86,6 @@ describe('getSnapshotRpc', () => {
     expect(getSnapshotRpc.output.parse(refused)).toEqual(refused)
   })
 
-<<<<<<< HEAD
   it('snapshot_wire_keeps_scenarios_and_accepts_absent_key', () => {
     const withScenarios = { ...snapshot, scenarios: { green: 3, total: 5 } }
     expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot: withScenarios })).toEqual({
@@ -94,7 +93,8 @@ describe('getSnapshotRpc', () => {
       snapshot: withScenarios,
     })
     expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot })).toEqual({ kind: 'snapshot', snapshot })
-=======
+  })
+
   it('step_position_survives_the_snapshot_wire', () => {
     const positioned = { ...snapshot, stepPosition: 'Step 3/6' }
     expect(getSnapshotRpc.output.parse({ kind: 'snapshot', snapshot: positioned })).toEqual({
@@ -114,7 +114,6 @@ describe('getSnapshotRpc', () => {
     for (const worktreeBranch of [1, true, {}, []]) {
       expect(getSnapshotRpc.output.safeParse(withBranch(worktreeBranch)).success).toBe(false)
     }
->>>>>>> origin/main
   })
 
   // Q8: an issue-level drift item has no step; its role is empty.

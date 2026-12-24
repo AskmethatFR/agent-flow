@@ -568,11 +568,12 @@ const testReportFile = 'test-report'
 const mutationReportFile = 'mutation-report'
 const verifiedFactEntryLabel = 'verified-fact'
 
-<<<<<<< HEAD
-type VerifiedFact = { readonly step: string; readonly fact: SnapshotFact; readonly scenarios?: ScenarioCount }
-=======
-type VerifiedFact = { readonly step: string; readonly fact: SnapshotFact; readonly failed: boolean }
->>>>>>> origin/main
+type VerifiedFact = {
+  readonly step: string
+  readonly fact: SnapshotFact
+  readonly failed: boolean
+  readonly scenarios?: ScenarioCount
+}
 
 type ReadReports = {
   readonly ranSteps: readonly string[]
@@ -582,11 +583,9 @@ type ReadReports = {
 
 type ReportOutcome = { readonly verified: VerifiedFact } | { readonly error: ContractError }
 
-<<<<<<< HEAD
-type FactReading = { readonly fact: SnapshotFact; readonly scenarios?: ScenarioCount } | { readonly message: string }
-=======
-type FactReading = { readonly fact: SnapshotFact; readonly failed: boolean } | { readonly message: string }
->>>>>>> origin/main
+type FactReading =
+  | { readonly fact: SnapshotFact; readonly failed: boolean; readonly scenarios?: ScenarioCount }
+  | { readonly message: string }
 
 type ReportReader = (text: string, step: string) => FactReading
 
@@ -609,14 +608,11 @@ const factLineReaderAt = (now: Date): ReportReader => (text, step) => {
   const fact = report.source === 'stryker' ? mutationFactOf(report) : verifiedFactOf(report)
   const failed = report.source !== 'stryker' && testRunFailed(report)
   const age = ageOf(at, now)
-<<<<<<< HEAD
   return {
     fact: age === null ? fact : { ...fact, age },
-    scenarios: report.source === 'cucumber-js' ? { green: report.passed, total: report.total } : undefined,
+    failed,
+    ...(report.source === 'cucumber-js' ? { scenarios: { green: report.passed, total: report.total } } : {}),
   }
-=======
-  return { fact: age === null ? fact : { ...fact, age }, failed }
->>>>>>> origin/main
 }
 
 const outcomeOfReport = (
@@ -633,17 +629,14 @@ const outcomeOfReport = (
   if ('message' in reading) {
     return { error: { file, location, field: null, message: reading.message } }
   }
-<<<<<<< HEAD
   return {
     verified: {
       step,
       fact: reading.fact,
+      failed: reading.failed,
       ...(reading.scenarios === undefined ? {} : { scenarios: reading.scenarios }),
     },
   }
-=======
-  return { verified: { step, fact: reading.fact, failed: reading.failed } }
->>>>>>> origin/main
 }
 
 const boundErrorsOf = (file: string, skipped: number): readonly ContractError[] =>
