@@ -80,6 +80,8 @@ export const SnapshotSchema = z.object({
   steps: z.array(SnapshotStepSchema).readonly(),
   stepSource: z.literal('observed').optional(),
   currentStepId: z.string().nullable(),
+  // #379: additive and optional — absent when no plan step is in progress.
+  stepPosition: z.string().optional(),
   currentAgent: z
     .object({ role: z.string(), state: z.enum(['running', 'stopped', 'unknown']) })
     .readonly()

@@ -131,6 +131,19 @@ describe('buildSnapshot', () => {
     expect(snapshot.currentStepId).toBe('s1')
   })
 
+  it('snapshot_derives_step_position_from_the_whole_plan', () => {
+    const steps = Array.from({ length: 6 }, (_, index) =>
+      step({
+        id: `s${index + 1}`,
+        status: index === 2 ? 'in_progress' : 'todo',
+        origin: index >= 4 ? 'proposed' : 'planned',
+        startedAt: index === 2 ? '2026-10-22T10:00:00Z' : null,
+      }),
+    )
+    const snapshot = buildSnapshot({ plan: planText(...steps) }, now)
+    expect(snapshot.stepPosition).toBe('Step 3/6')
+  })
+
   it('gives a done step the time between its start and its end and no current step', () => {
     const text = planText(
       step({ status: 'done', startedAt: '2026-10-22T09:00:00Z', endedAt: '2026-10-22T10:15:00Z' }),
@@ -443,6 +456,7 @@ describe('buildSnapshot', () => {
       | 'steps'
       | 'stepSource'
       | 'currentStepId'
+      | 'stepPosition'
       | 'currentAgent'
       | 'agents'
       | 'ci'

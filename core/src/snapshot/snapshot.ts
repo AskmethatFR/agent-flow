@@ -310,6 +310,8 @@ export type Snapshot = {
   readonly steps: readonly SnapshotStep[]
   readonly stepSource?: 'observed'
   readonly currentStepId: string | null
+  // #379: additive and optional — absent without a step in progress; proposed steps count in the total.
+  readonly stepPosition?: string
   readonly currentAgent: CurrentAgent | null
   // The Agents card rows (#355): absent when no plan is readable.
   readonly agents?: readonly AgentRow[]
@@ -395,6 +397,12 @@ const currentStepOf = (steps: readonly PlanStep[]): PlanStep | null => {
     }
   }
   return current
+}
+
+const stepPositionFieldOf = (steps: readonly PlanStep[], current: PlanStep | null): Pick<Snapshot, 'stepPosition'> => {
+  if (current === null) return {}
+  const index = steps.findIndex(({ id }) => id === current.id)
+  return { stepPosition: `Step ${index + 1}/${steps.length}` }
 }
 
 const currentAgentOf = (
@@ -799,6 +807,7 @@ export const buildSnapshot = (
     ...verdictFieldsOf(steps, current, shownQueue, omitted, requestsUnreadable),
     steps,
     currentStepId: current?.id ?? null,
+    ...stepPositionFieldOf(plan.steps, current),
     currentAgent,
     agents: agentsOf(plan.steps, roleContextOf(queue, currentAgent, current, looping), models),
     ci,
